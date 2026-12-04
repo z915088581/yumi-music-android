@@ -1,0 +1,120 @@
+name: Android Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "发布版本号（不带 v）"
+        required: true
+        default: "2.1.0"
+  push:
+    branches:
+      - main
+      - feat/compose-afterglow-ui
+    paths-ignore:
+      - "README.md"
+      - "docs/**"
+      - "*.md"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build & Release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK
+        run: |
+          export ANDROID_HOME="$HOME/android-sdk"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -sSL -o /tmp/cmdline-tools.zip \
+            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Ensure debug keystore
+        run: |
+          # 仓库无正式签名时 release 会 initWith signingConfigs.debug；
+          # runner 上没有预生成的 debug.keystore，这里补一个（覆盖 AGP 的 XDG 路径）。
+          for DIR in "$HOME/.android" "$HOME/.config/.android"; do
+            KS="$DIR/debug.keystore"
+            mkdir -p "$DIR"
+            if [ ! -f "$KS" ]; then
+              keytool -genkeypair -keystore "$KS" -storepass android \
+                -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+                -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          done
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build release APK
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Prepare artifact
+        run: |
+          mkdir -p dist
+          APK=$(find app/build/outputs/apk/release -name "*.apk" | head -1)
+          if [ -z "$APK" ]; then
+            echo "No APK produced"
+            exit 1
+          fi
+          VERSION="${{ github.event.inputs.version }}"
+          if [ -z "$VERSION" ]; then VERSION="2.1.0"; fi
+          cp "$APK" "dist/YUMI-MUSIC-${VERSION}.apk"
+          ls -lh dist
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yumi-music-apk
+          path: dist/*.apk
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.event.inputs.version }}
+          name: YUMI MUSIC ${{ github.event.inputs.version }} · Afterglow
+          body: |
+            ## YUMI MUSIC ${{ github.event.inputs.version }} · Afterglow
+
+            Android 10+ 前端重构版本，保留原有 SourceHub / MusicService 后端。
+
+            - Jetpack Compose + Material 3 自适应界面
+            - Liquid Glass 液态玻璃主题（调音台可开关）
+            - 手机竖屏底部导航 / 车机横屏侧边导航
+            - 全屏播放页：黑胶、滚动歌词、播放队列
+            - 收藏、歌单、最近播放、五源搜索
+
+            APK 使用仓库默认签名（无 keystore.properties 时为 debug 签名），便于直接侧载测试。
+          files: dist/*.apk
+          draft: false
+          prerelease: false
+          generate_release_notes: true

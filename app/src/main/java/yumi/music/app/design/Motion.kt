@@ -10,12 +10,19 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -133,3 +140,61 @@ fun Modifier.liquidLongClickable(
         onClick = onClick,
         onLongClick = onLongClick,
     )
+
+/**
+ * 跟手高光：按下时光点跟着手指走，而不是整块均匀泛白。
+ * 这是参考 AndroidLiquidGlass 的 InteractiveHighlight 做的轻量版：
+ * 只观察指针事件、不消费，因此可以叠在任意 clickable / 长按手势之上。
+ */
+@Composable
+fun Modifier.liquidTouchGlow(
+    glow: Float = 0.12f,
+    radius: Dp = 36.dp,
+): Modifier {
+    val reduce = rememberReduceMotion()
+    var point by remember { mutableStateOf(Offset.Zero) }
+    var active by remember { mutableStateOf(false) }
+    val progress by animateFloatAsState(
+        targetValue = if (active && !reduce) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f),
+        label = "touchGlow",
+    )
+    return this
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull() ?: continue
+                    if (change.pressed) {
+                        point = change.position
+                        active = true
+                    } else {
+                        active = false
+                    }
+                }
+            }
+        }
+        .drawWithContent {
+            drawContent()
+            if (progress <= 0.01f) return@drawWithContent
+            val r = radius.toPx()
+            val center = Offset(
+                point.x.coerceIn(0f, size.width),
+                point.y.coerceIn(0f, size.height),
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = glow * progress),
+                        Color.White.copy(alpha = glow * 0.25f * progress),
+                        Color.Transparent,
+                    ),
+                    center = center,
+                    radius = r,
+                ),
+                radius = r,
+                center = center,
+                blendMode = BlendMode.Plus,
+            )
+        }
+}

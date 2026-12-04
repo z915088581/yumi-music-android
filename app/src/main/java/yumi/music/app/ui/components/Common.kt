@@ -54,6 +54,7 @@ import coil.compose.AsyncImage
 import yumi.music.app.design.grainOverlay
 import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.liquidLongClickable
+import yumi.music.app.design.liquidTouchGlow
 import yumi.music.app.design.yumiColors
 import yumi.music.model.Song
 import kotlin.math.abs
@@ -182,17 +183,17 @@ fun SectionHeader(
                 style = MaterialTheme.typography.labelSmall,
                 color = c.accent,
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.headlineSmall,
                 color = c.text,
             )
         }
         if (action != null && onAction != null) {
             Text(
                 text = action,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.bodySmall,
                 color = c.textDim,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
@@ -202,7 +203,7 @@ fun SectionHeader(
                         glow = 0.07f,
                         radius = 50.dp,
                     )
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
             )
         }
     }
@@ -266,6 +267,7 @@ fun RoundIconButton(
             .size(size)
             .clip(CircleShape)
             .background(background)
+            .liquidTouchGlow(glow = 0.16f, radius = size)
             .liquidClickable(
                 onClick = onClick,
                 pressedScale = 0.93f,
@@ -312,11 +314,11 @@ fun SongRow(
                 glow = 0.05f,
                 radius = 16.dp,
             )
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.width(26.dp),
+            modifier = Modifier.width(24.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             if (isCurrent) {
@@ -333,8 +335,8 @@ fun SongRow(
         CoverArt(
             url = song.picUrl,
             seed = song.name + song.artist,
-            modifier = Modifier.size(48.dp),
-            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.size(44.dp),
+            shape = RoundedCornerShape(11.dp),
             showNote = true,
         )
         Spacer(Modifier.width(12.dp))
@@ -378,7 +380,7 @@ fun SongRow(
             RoundIconButton(
                 icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 contentDescription = if (isFavorite) "取消收藏" else "收藏",
-                size = 38.dp,
+                size = 34.dp,
                 tint = if (isFavorite) c.ember else c.textFaint,
                 onClick = onFavorite,
             )

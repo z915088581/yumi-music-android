@@ -103,16 +103,16 @@ fun MiniPlayer(
                         glow = 0.06f,
                         radius = 22.dp,
                     )
-                    .padding(start = 10.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
+                    .padding(start = 8.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CoverArt(
                     url = song.picUrl,
                     seed = song.name + song.artist,
-                    modifier = Modifier.size(46.dp),
-                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.size(40.dp),
+                    shape = RoundedCornerShape(12.dp),
                 )
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = song.name,
@@ -143,7 +143,7 @@ fun MiniPlayer(
                 RoundIconButton(
                     icon = if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (state.playing) "暂停" else "播放",
-                    size = 42.dp,
+                    size = 38.dp,
                     tint = c.accentInk,
                     background = c.accent,
                     onClick = onToggle,
@@ -151,7 +151,7 @@ fun MiniPlayer(
                 RoundIconButton(
                     icon = Icons.Rounded.SkipNext,
                     contentDescription = "下一首",
-                    size = 42.dp,
+                    size = 38.dp,
                     tint = c.textDim,
                     onClick = onNext,
                 )

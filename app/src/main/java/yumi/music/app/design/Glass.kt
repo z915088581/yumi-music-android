@@ -314,6 +314,10 @@ fun Modifier.glassClickable(
             glow = if (c.isDark) 0.12f else 0.20f,
             radius = radius,
         )
+        .liquidTouchGlow(
+            glow = if (c.isDark) 0.14f else 0.22f,
+            radius = radius * 1.6f,
+        )
         .clickable(
             interactionSource = source,
             indication = null,

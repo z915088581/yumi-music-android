@@ -7,6 +7,8 @@ plugins {
 android {
     namespace 'yumi.music'
     compileSdk 35
+    // 显式固定：避免 AGP 默认要求本机未安装的 Build Tools 34.0.0
+    buildToolsVersion '35.0.0'
 
     defaultConfig {
         applicationId "yumi.music"

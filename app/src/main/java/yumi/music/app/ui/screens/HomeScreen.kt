@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import yumi.music.app.HomeUiState
 import yumi.music.app.Tab
 import yumi.music.app.design.liquidClickable
+import yumi.music.app.design.liquidTouchGlow
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
 import yumi.music.app.playback.PlaybackUiState
@@ -91,12 +92,12 @@ fun HomeScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = if (wide) 40.dp else 20.dp,
-            end = if (wide) 40.dp else 20.dp,
-            top = if (wide) 30.dp else 14.dp,
+            start = if (wide) 36.dp else 18.dp,
+            end = if (wide) 36.dp else 18.dp,
+            top = if (wide) 26.dp else 12.dp,
             bottom = bottomPadding,
         ),
-        verticalArrangement = Arrangement.spacedBy(if (wide) 30.dp else 24.dp),
+        verticalArrangement = Arrangement.spacedBy(if (wide) 26.dp else 20.dp),
     ) {
         item {
             AnimatedVisibility(
@@ -118,21 +119,22 @@ fun HomeScreen(
                                 )
                                 .background(c.surface)
                                 .border(1.dp, c.hairline, CircleShape)
-                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                                .liquidTouchGlow(glow = 0.18f, radius = 42.dp)
+                                .padding(horizontal = 11.dp, vertical = 7.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     Icons.Rounded.Search,
                                     contentDescription = null,
                                     tint = c.textDim,
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(14.dp),
                                 )
-                                Spacer(Modifier.width(7.dp))
-                                Text("搜索音乐", style = MaterialTheme.typography.labelLarge, color = c.textDim)
+                                Spacer(Modifier.width(6.dp))
+                                Text("搜索音乐", style = MaterialTheme.typography.labelMedium, color = c.textDim)
                             }
                         }
                     }
-                    Spacer(Modifier.height(if (wide) 18.dp else 14.dp))
+                    Spacer(Modifier.height(if (wide) 14.dp else 10.dp))
                     Row(verticalAlignment = Alignment.Bottom) {
                         Column(Modifier.weight(1f)) {
                             Text(
@@ -142,8 +144,8 @@ fun HomeScreen(
                             )
                             Text(
                                 text = "把夜晚\n调成一首歌。",
-                                style = if (wide) MaterialTheme.typography.displayMedium
-                                else MaterialTheme.typography.displaySmall,
+                                style = if (wide) MaterialTheme.typography.displaySmall
+                                else MaterialTheme.typography.headlineMedium,
                                 color = c.text,
                             )
                         }
@@ -161,12 +163,12 @@ fun HomeScreen(
                                         onPlaySongs(list, if (i >= 0) i else 0)
                                     }
                                 },
-                                modifier = Modifier.width(340.dp),
+                                modifier = Modifier.width(300.dp),
                             )
                         }
                     }
                     if (!wide && heroSong != null) {
-                        Spacer(Modifier.height(20.dp))
+                        Spacer(Modifier.height(16.dp))
                         HeroCard(
                             song = heroSong,
                             label = heroLabel,
@@ -207,7 +209,7 @@ fun HomeScreen(
                         SongCard(
                             song = song,
                             playing = playing,
-                            width = if (wide) 190.dp else 152.dp,
+                            width = if (wide) 168.dp else 130.dp,
                             onClick = {
                                 val i = topSongs.indexOf(song)
                                 onPlaySongs(topSongs, if (i >= 0) i else 0)
@@ -308,20 +310,21 @@ private fun HeroCard(
     val c = yumiColors
     Box(
         modifier = modifier
-            .height(206.dp)
-            .yumiPanel(28.dp)
+            .height(168.dp)
+            .yumiPanel(24.dp)
+            .liquidTouchGlow(glow = 0.09f, radius = 110.dp)
             .liquidClickable(
                 onClick = onOpen,
                 pressedScale = 0.98f,
                 glow = 0.09f,
-                radius = 28.dp,
+                radius = 24.dp,
             ),
     ) {
         CoverArt(
             url = song.picUrl,
             seed = song.name + song.artist,
             modifier = Modifier.fillMaxSize(),
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(24.dp),
             showNote = true,
         )
         Box(
@@ -338,12 +341,12 @@ private fun HeroCard(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(20.dp),
+                .padding(15.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (playing) {
                     PlayingBars(playing = true, color = c.accent)
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
                 }
                 Text(
                     text = label.uppercase(),
@@ -351,15 +354,15 @@ private fun HeroCard(
                     color = c.accent,
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = song.name.ifBlank { "未知曲目" },
-                style = MaterialTheme.typography.headlineLarge,
+                style = MaterialTheme.typography.headlineSmall,
                 color = Color.White,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = "${song.artist.ifBlank { "未知歌手" }} · ${song.sourceName()}",
                 style = MaterialTheme.typography.bodySmall,
@@ -369,15 +372,16 @@ private fun HeroCard(
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(18.dp)
-                .size(54.dp)
+                .padding(14.dp)
+                .size(42.dp)
                 .clip(CircleShape)
                 .background(c.accent)
+                .liquidTouchGlow(glow = 0.24f, radius = 36.dp)
                 .liquidClickable(
                     onClick = onPlay,
                     pressedScale = 0.90f,
                     glow = 0.16f,
-                    radius = 28.dp,
+                    radius = 21.dp,
                 ),
             contentAlignment = Alignment.Center,
         ) {
@@ -385,7 +389,7 @@ private fun HeroCard(
                 imageVector = Icons.Rounded.PlayArrow,
                 contentDescription = "播放",
                 tint = c.accentInk,
-                modifier = Modifier.size(30.dp),
+                modifier = Modifier.size(24.dp),
             )
         }
     }
@@ -402,13 +406,14 @@ private fun SongCard(
     Column(
         modifier = Modifier
             .width(width)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(18.dp))
             .liquidClickable(
                 onClick = onClick,
                 pressedScale = 0.97f,
                 glow = 0.06f,
-                radius = 20.dp,
-            ),
+                radius = 18.dp,
+            )
+            .liquidTouchGlow(glow = 0.10f, radius = 80.dp),
     ) {
         Box {
             CoverArt(
@@ -417,7 +422,7 @@ private fun SongCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(width),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(18.dp),
             )
             if (playing) {
                 Box(
@@ -432,7 +437,7 @@ private fun SongCard(
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             text = song.name,
             style = MaterialTheme.typography.titleSmall,
@@ -440,7 +445,7 @@ private fun SongCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(1.dp))
         Text(
             text = song.artist,
             style = MaterialTheme.typography.bodySmall,
@@ -460,13 +465,14 @@ private fun PlaylistCard(
     val c = yumiColors
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(20.dp))
             .liquidClickable(
                 onClick = onClick,
                 pressedScale = 0.97f,
                 glow = 0.06f,
-                radius = 22.dp,
-            ),
+                radius = 20.dp,
+            )
+            .liquidTouchGlow(glow = 0.10f, radius = 90.dp),
     ) {
         CoverArt(
             url = item.picUrl,
@@ -474,9 +480,9 @@ private fun PlaylistCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f),
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(20.dp),
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = item.name ?: "歌单",
