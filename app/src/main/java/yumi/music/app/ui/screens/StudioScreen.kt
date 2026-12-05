@@ -1,16 +1,10 @@
 package yumi.music.app.ui.screens
 
-import android.content.Intent
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -23,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
@@ -38,8 +31,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -55,29 +46,6 @@ import yumi.music.app.ui.components.Label
 import yumi.music.app.ui.components.YumiPill
 import java.io.File
 
-private val effectOptions = listOf(
-    "关闭", "流行", "摇滚", "古典", "人声", "爵士", "电子", "低音",
-)
-
-private val speedOptions = listOf(
-    0.75f to "0.75×",
-    1f to "1.0×",
-    1.25f to "1.25×",
-    1.5f to "1.5×",
-    2f to "2.0×",
-)
-
-private val sleepOptions = listOf(0, 15, 30, 45, 60, 90)
-
-private val accentOptions = listOf(
-    0xFF0A84FF.toInt(),
-    0xFF34C759.toInt(),
-    0xFFFF9F0A.toInt(),
-    0xFFFF375F.toInt(),
-    0xFFAF52DE.toInt(),
-    0xFF2FC6C6.toInt(),
-)
-
 /** 设置页：原「调音台」的全部内容 + 方控 + 在线更新，集中在一页。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -86,23 +54,10 @@ fun StudioScreen(
     sourceIndex: Int,
     qualityLabels: List<String>,
     qualityIndex: Int,
-    effectMode: Int,
-    speed: Float,
-    sleepRemainingMs: Long,
-    lyricWindowOn: Boolean,
-    wallpaperPath: String,
-    accentColor: Int,
     wide: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
     onSource: (Int) -> Unit,
     onQuality: (Int) -> Unit,
-    onEffect: (Int) -> Unit,
-    onSpeed: (Float) -> Unit,
-    onSleepTimer: (Int) -> Unit,
-    onLyricWindow: (Boolean) -> Unit,
-    onPickWallpaper: (Uri) -> Unit,
-    onClearWallpaper: () -> Unit,
-    onAccent: (Int) -> Unit,
 ) {
     val c = yumiColors
     LazyColumn(
@@ -116,19 +71,22 @@ fun StudioScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
-            Text(
-                text = "设置",
-                style = if (wide) MaterialTheme.typography.displayMedium
-                else MaterialTheme.typography.displaySmall,
-                color = c.text,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "让音乐更合心意",
-                style = MaterialTheme.typography.bodySmall,
-                color = c.textDim,
-            )
-            Spacer(Modifier.height(6.dp))
+            Column {
+                Label("Settings · 设置")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "让 YUMI\n更顺手。",
+                    style = if (wide) MaterialTheme.typography.displayMedium
+                    else MaterialTheme.typography.displaySmall,
+                    color = c.text,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "音源、音质、方控、更新和关于都在这一页；播放内核仍沿用 1.x 后端。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textDim,
+                )
+            }
         }
 
         item {
@@ -185,45 +143,12 @@ fun StudioScreen(
             }
         }
 
-        item {
-            AudioEffectCard(
-                effectMode = effectMode,
-                speed = speed,
-                onEffect = onEffect,
-                onSpeed = onSpeed,
-            )
-        }
-
-        item {
-            SleepTimerCard(
-                remainingMs = sleepRemainingMs,
-                onSelect = onSleepTimer,
-            )
-        }
-
-        item {
-            LyricWindowCard(
-                enabled = lyricWindowOn,
-                onToggle = onLyricWindow,
-            )
-        }
-
-        item {
-            WallpaperCard(
-                wallpaperPath = wallpaperPath,
-                accentColor = accentColor,
-                onPick = onPickWallpaper,
-                onClear = onClearWallpaper,
-                onAccent = onAccent,
-            )
-        }
-
         item { SteeringPanel() }
 
-        item { UpdateCard(number = "07") }
+        item { UpdateCard(number = "06") }
 
         item {
-            SettingCard(number = "08", title = "关于 YUMI 2.9", desc = "") {
+            SettingCard(number = "07", title = "关于 YUMI 2.9", desc = "") {
                 InfoRow("版本", "2.9.9 · 通透玻璃")
                 InfoRow("最低系统", "Android 10（API 29）")
                 InfoRow("界面", "Jetpack Compose · Material 3")
@@ -233,232 +158,6 @@ fun StudioScreen(
                     text = "音乐版权归各平台与版权方所有。本项目仅用于个人学习与技术研究，请支持正版音乐。",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textFaint,
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AudioEffectCard(
-    effectMode: Int,
-    speed: Float,
-    onEffect: (Int) -> Unit,
-    onSpeed: (Float) -> Unit,
-) {
-    val c = yumiColors
-    SettingCard(
-        number = "03",
-        title = "音频效果",
-        desc = "均衡器预设与播放倍速，选中立即生效。",
-    ) {
-        Text("均衡预设", style = MaterialTheme.typography.bodySmall, color = c.textFaint)
-        Spacer(Modifier.height(8.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            effectOptions.forEachIndexed { index, label ->
-                YumiPill(
-                    text = label,
-                    selected = index == effectMode,
-                    onClick = { onEffect(index) },
-                )
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        Text("播放速度", style = MaterialTheme.typography.bodySmall, color = c.textFaint)
-        Spacer(Modifier.height(8.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            speedOptions.forEach { (value, label) ->
-                YumiPill(
-                    text = label,
-                    selected = kotlin.math.abs(speed - value) < 0.01f,
-                    onClick = { onSpeed(value) },
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SleepTimerCard(
-    remainingMs: Long,
-    onSelect: (Int) -> Unit,
-) {
-    val c = yumiColors
-    var chosen by remember { mutableStateOf(0) }
-    val remainMinutes = ((remainingMs + 59_999L) / 60_000L).toInt()
-    SettingCard(
-        number = "04",
-        title = "睡眠定时",
-        desc = "到点自动暂停播放，睡前听歌不用起身关。",
-    ) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            sleepOptions.forEach { minutes ->
-                YumiPill(
-                    text = if (minutes == 0) "关闭" else "$minutes 分钟",
-                    selected = chosen == minutes,
-                    onClick = {
-                        chosen = minutes
-                        onSelect(minutes)
-                    },
-                )
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = if (remainingMs > 0) {
-                "剩余约 $remainMinutes 分钟，到点会自动暂停"
-            } else {
-                "当前未开启睡眠定时"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = if (remainingMs > 0) c.sage else c.textFaint,
-        )
-    }
-}
-
-@Composable
-private fun LyricWindowCard(
-    enabled: Boolean,
-    onToggle: (Boolean) -> Unit,
-) {
-    val c = yumiColors
-    val context = LocalContext.current
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) {
-        onToggle(Settings.canDrawOverlays(context))
-    }
-    SettingCard(
-        number = "05",
-        title = "桌面歌词",
-        desc = "回到桌面后把当前歌词与翻译悬浮在最上层，可拖动，点一下隐藏。",
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = if (enabled) "桌面歌词已开启" else "桌面歌词未开启",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = c.text,
-                )
-                Text(
-                    text = if (enabled) {
-                        "回到桌面即可看到歌词条"
-                    } else {
-                        "需要「显示在其他应用上层」权限"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.textFaint,
-                )
-            }
-            YumiPill(
-                text = if (enabled) "关闭" else "开启",
-                selected = enabled,
-                onClick = {
-                    if (enabled) {
-                        onToggle(false)
-                    } else if (Settings.canDrawOverlays(context)) {
-                        onToggle(true)
-                    } else {
-                        permissionLauncher.launch(
-                            Intent(
-                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:${context.packageName}"),
-                            ),
-                        )
-                    }
-                },
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun WallpaperCard(
-    wallpaperPath: String,
-    accentColor: Int,
-    onPick: (Uri) -> Unit,
-    onClear: () -> Unit,
-    onAccent: (Int) -> Unit,
-) {
-    val c = yumiColors
-    val picker = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent(),
-    ) { uri ->
-        if (uri != null) onPick(uri)
-    }
-    SettingCard(
-        number = "06",
-        title = "壁纸与主题",
-        desc = "自定义强调色和氛围壁纸，选完立即应用到整个界面。",
-    ) {
-        Text("主题色", style = MaterialTheme.typography.bodySmall, color = c.textFaint)
-        Spacer(Modifier.height(10.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            accentOptions.forEach { color ->
-                val selected = color == accentColor
-                Box(
-                    Modifier
-                        .size(if (selected) 40.dp else 36.dp)
-                        .clip(CircleShape)
-                        .border(
-                            width = if (selected) 2.dp else 1.dp,
-                            color = if (selected) c.text else c.hairline,
-                            shape = CircleShape,
-                        )
-                        .padding(3.dp)
-                        .clip(CircleShape)
-                        .background(Color(color))
-                        .liquidClickable(
-                            onClick = { onAccent(color) },
-                            pressedScale = 0.9f,
-                            glow = 0.12f,
-                            radius = 20.dp,
-                        ),
-                )
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        Text("氛围壁纸", style = MaterialTheme.typography.bodySmall, color = c.textFaint)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = if (wallpaperPath.isBlank()) {
-                "当前使用默认的渐变氛围背景"
-            } else {
-                "已启用自定义图片壁纸"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = if (wallpaperPath.isBlank()) c.textFaint else c.sage,
-        )
-        Spacer(Modifier.height(10.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            YumiPill(
-                text = "选择壁纸",
-                selected = false,
-                onClick = { picker.launch("image/*") },
-            )
-            if (wallpaperPath.isNotBlank()) {
-                YumiPill(
-                    text = "恢复默认",
-                    selected = false,
-                    onClick = onClear,
                 )
             }
         }

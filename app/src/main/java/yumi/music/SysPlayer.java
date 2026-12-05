@@ -46,8 +46,6 @@ public class SysPlayer {
     private volatile int positionMs = 0;
     private int durationHintMs = 0;
     private int effectMode = 0;
-    /** 播放倍速：0.5–2.0，默认 1.0 */
-    private float speed = 1f;
     private Thread dlThread;
     private volatile int token = 0;
     private int seekAfterPrepared = -1;
@@ -64,27 +62,6 @@ public class SysPlayer {
     public void setEffect(int n) {
         effectMode = n;
         applyEffect();
-    }
-
-    /** 设置倍速；暂停时先记住，恢复播放后生效。 */
-    public void setSpeed(float s) {
-        if (s < 0.5f) s = 0.5f;
-        if (s > 2f) s = 2f;
-        speed = s;
-        applySpeed();
-    }
-
-    public float getSpeed() {
-        return speed;
-    }
-
-    private void applySpeed() {
-        if (mp == null || !prepared) return;
-        try {
-            if (!mp.isPlaying()) return;
-            mp.setPlaybackParams(new android.media.PlaybackParams().setSpeed(speed));
-        } catch (Throwable ig) {
-        }
     }
 
     public void setSource(String url, File cacheFile) {
@@ -147,10 +124,7 @@ public class SysPlayer {
                     applyEffect();
                     try {
                         m.setVolume(1.0f, 1.0f);
-                        if (!startPaused) {
-                            m.start();
-                            applySpeed();
-                        }
+                        if (!startPaused) m.start();
                     } catch (Throwable ig) {}
                     if (seekAfterPrepared >= 0) {
                         try { m.seekTo(seekAfterPrepared); positionMs = seekAfterPrepared; } catch (Throwable ig) {}
@@ -250,10 +224,7 @@ public class SysPlayer {
         try {
             if (mp != null) {
                 mp.setVolume(1.0f, 1.0f);
-                if (!mp.isPlaying() && prepared && !completed) {
-                    mp.start();
-                    applySpeed();
-                }
+                if (!mp.isPlaying() && prepared && !completed) mp.start();
             }
         } catch (Throwable ig) {}
     }

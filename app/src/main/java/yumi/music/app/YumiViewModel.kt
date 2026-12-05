@@ -3,7 +3,6 @@ package yumi.music.app
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
-import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +20,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import yumi.music.CloudAccount
-import yumi.music.MusicService
 import yumi.music.PlaylistImporter
 import yumi.music.app.data.HomeFeed
 import yumi.music.app.data.MusicRepository
@@ -35,8 +33,6 @@ import yumi.music.model.Lyric
 import yumi.music.model.Song
 import yumi.music.store.FavoritesStore
 import yumi.music.store.PlaylistStore
-import yumi.music.store.SkinStore
-import java.io.File
 import java.security.MessageDigest
 
 /** 旧版资料里 avatar_<id> 可能是 int（资源下标），读成 String 会抛 ClassCastException。 */
@@ -148,19 +144,6 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     private val _glassStyle = MutableStateFlow(GlassStyle.Clear)
     val glassStyle: StateFlow<GlassStyle> = _glassStyle.asStateFlow()
 
-    private val skin = SkinStore(app)
-    private val wallpaperFile = File(app.filesDir, "custom_wallpaper.jpg")
-
-    private val _accentColor = MutableStateFlow(
-        prefs.getInt("accent_color", DEFAULT_ACCENT),
-    )
-    val accentColor: StateFlow<Int> = _accentColor.asStateFlow()
-
-    private val _wallpaperPath = MutableStateFlow(
-        if (wallpaperFile.exists()) wallpaperFile.absolutePath else "",
-    )
-    val wallpaperPath: StateFlow<String> = _wallpaperPath.asStateFlow()
-
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
@@ -172,8 +155,6 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         CloudAccount.attach(app)
         _account.value = readAccountState()
         player.start()
-        player.applyEffect(skin.effect)
-        player.setSpeed(prefs.getFloat("playback_speed", 1f))
         refreshHome(initial = true)
         refreshLibrary()
         viewModelScope.launch {
@@ -719,64 +700,6 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         _messages.tryEmit("玻璃质感：${style.label}")
     }
 
-    // ---------------- 音频效果 / 睡眠 / 桌面歌词 ----------------
-
-    fun setEffect(mode: Int) {
-        skin.setEffect(mode)
-        player.applyEffect(mode)
-        _messages.tryEmit("音效：${EFFECT_LABELS.getOrElse(mode) { "关闭" }}")
-    }
-
-    fun setSpeed(value: Float) {
-        prefs.edit().putFloat("playback_speed", value).apply()
-        player.setSpeed(value)
-    }
-
-    fun setSleepTimer(minutes: Int) {
-        player.setSleepTimer(minutes)
-        if (minutes <= 0) _messages.tryEmit("睡眠定时已关闭")
-        else _messages.tryEmit("睡眠定时：${minutes} 分钟后暂停")
-    }
-
-    fun setLyricWindow(on: Boolean) {
-        player.setLyricWindow(on)
-    }
-
-    // ---------------- 主题 / 壁纸 ----------------
-
-    fun setAccentColor(color: Int) {
-        _accentColor.value = color
-        prefs.edit().putInt("accent_color", color).apply()
-        skin.setAccent(color)
-    }
-
-    fun setWallpaper(uri: Uri) {
-        val ctx = getApplication<Application>()
-        viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    val input = ctx.contentResolver.openInputStream(uri) ?: return@runCatching false
-                    input.use { src ->
-                        wallpaperFile.outputStream().use { out -> src.copyTo(out) }
-                    }
-                    true
-                }.getOrDefault(false)
-            }
-            if (ok) {
-                _wallpaperPath.value = wallpaperFile.absolutePath
-                _messages.tryEmit("自定义壁纸已应用")
-            } else {
-                _messages.tryEmit("壁纸读取失败，请换一张图片")
-            }
-        }
-    }
-
-    fun clearWallpaper() {
-        runCatching { if (wallpaperFile.exists()) wallpaperFile.delete() }
-        _wallpaperPath.value = ""
-        _messages.tryEmit("已恢复默认氛围背景")
-    }
-
     fun showMessage(text: String) {
         _messages.tryEmit(text)
     }
@@ -784,11 +707,8 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     private fun loadLyrics(song: Song) {
         lyricJob?.cancel()
         _lyrics.value = emptyList()
-        MusicService.floatLyrics = null
         lyricJob = viewModelScope.launch {
-            val list = repository.loadLyrics(song)
-            _lyrics.value = list
-            MusicService.floatLyrics = list
+            _lyrics.value = repository.loadLyrics(song)
         }
     }
 
@@ -797,9 +717,3 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         super.onCleared()
     }
 }
-
-private val DEFAULT_ACCENT = 0xFF0A84FF.toInt()
-
-private val EFFECT_LABELS = listOf(
-    "关闭", "流行", "摇滚", "古典", "人声", "爵士", "电子", "低音",
-)

@@ -84,6 +84,7 @@ fun HomeScreen(
         home.recent.isNotEmpty() -> "继续聆听"
         else -> "今日主推"
     }
+    val greeting = remember { greetingText() }
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
 
@@ -103,67 +104,65 @@ fun HomeScreen(
                 enter = fadeIn(tween(600)) + slideInVertically(tween(600)) { it / 6 },
             ) {
                 Column {
-                    Column {
-                        Text(
-                            text = "首页",
-                            style = if (wide) MaterialTheme.typography.displayMedium
-                            else MaterialTheme.typography.displaySmall,
-                            color = c.text,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "今天，也有好音乐",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.textDim,
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Label("YUMI MUSIC · 余烬电台", color = c.accent)
+                        Spacer(Modifier.weight(1f))
+                        Box(
+                            Modifier
+                                .yumiPanel(50.dp, solid = c.surface)
+                                .liquidClickable(
+                                    onClick = { onSelectTab(Tab.Search) },
+                                    pressedScale = 0.92f,
+                                    glow = 0.10f,
+                                    radius = 24.dp,
+                                )
+                                .border(1.dp, c.hairline, CircleShape)
+                                .padding(horizontal = 11.dp, vertical = 7.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = c.textDim,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("搜索音乐", style = MaterialTheme.typography.labelMedium, color = c.textDim)
+                            }
+                        }
                     }
-                    Spacer(Modifier.height(if (wide) 16.dp else 12.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (c.isDark) Color(0x1FFFFFFF) else Color(0xFFF0EEF8))
-                            .liquidClickable(
-                                onClick = { onSelectTab(Tab.Search) },
-                                pressedScale = 0.985f,
-                                glow = 0.05f,
-                                radius = 16.dp,
+                    Spacer(Modifier.height(if (wide) 14.dp else 10.dp))
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = greeting,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = c.textFaint,
                             )
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = c.textDim,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = "搜索歌曲 / 专辑 / 作者 / 歌单",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = c.textFaint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (wide && heroSong != null) {
-                        Spacer(Modifier.height(14.dp))
-                        HeroCard(
-                            song = heroSong,
-                            label = heroLabel,
-                            playing = player.playing && player.song?.id == heroSong.id,
-                            onOpen = onOpenPlayer,
-                            onPlay = {
-                                if (player.song?.id == heroSong.id) onOpenPlayer()
-                                else {
-                                    val list = home.recent.ifEmpty { topSongs }
-                                    val i = list.indexOfFirst { it.id == heroSong.id }
-                                    onPlaySongs(list, if (i >= 0) i else 0)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                            Text(
+                                text = "把夜晚\n调成一首歌。",
+                                style = if (wide) MaterialTheme.typography.displaySmall
+                                else MaterialTheme.typography.headlineMedium,
+                                color = c.text,
+                            )
+                        }
+                        if (wide && heroSong != null) {
+                            HeroCard(
+                                song = heroSong,
+                                label = heroLabel,
+                                playing = player.playing && player.song?.id == heroSong.id,
+                                onOpen = onOpenPlayer,
+                                onPlay = {
+                                    if (player.song?.id == heroSong.id) onOpenPlayer()
+                                    else {
+                                        val list = home.recent.ifEmpty { topSongs }
+                                        val i = list.indexOfFirst { it.id == heroSong.id }
+                                        onPlaySongs(list, if (i >= 0) i else 0)
+                                    }
+                                },
+                                modifier = Modifier.width(300.dp),
+                            )
+                        }
                     }
                     if (!wide && heroSong != null) {
                         Spacer(Modifier.height(16.dp))
@@ -531,3 +530,12 @@ private fun HomeSkeleton(wide: Boolean) {
     }
 }
 
+private fun greetingText(): String {
+    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    return when (hour) {
+        in 5..10 -> "早安，今天想听什么？"
+        in 11..17 -> "下午好，给耳朵放个假"
+        in 18..22 -> "晚上好，夜还很长"
+        else -> "凌晨了，音量调小一点"
+    }
+}
