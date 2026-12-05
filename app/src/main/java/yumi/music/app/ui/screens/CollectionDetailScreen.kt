@@ -337,7 +337,7 @@ private fun DetailHead(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            "分享歌单",
+                            "分享",
                             style = MaterialTheme.typography.labelLarge,
                             color = c.text,
                         )
