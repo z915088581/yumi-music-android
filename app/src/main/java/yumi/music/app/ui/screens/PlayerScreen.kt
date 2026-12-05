@@ -106,6 +106,8 @@ import yumi.music.app.ui.components.CoverArt
 import yumi.music.app.ui.components.EmptyState
 import yumi.music.app.ui.components.Label
 import yumi.music.app.ui.components.RoundIconButton
+import yumi.music.app.ui.components.ShareChoiceSheet
+import yumi.music.app.ui.components.ShareContent
 import yumi.music.app.ui.components.formatTime
 import yumi.music.model.Lyric
 import yumi.music.model.Song
@@ -131,7 +133,7 @@ fun PlayerScreen(
     onAddToPlaylist: (Song) -> Unit,
 ) {
     val c = yumiColors
-    val shareContext = LocalContext.current
+    var shareTarget by remember { mutableStateOf<ShareContent?>(null) }
     val song = state.song
     val pageTint = song?.let { seedTint(it.name + it.artist, c.isDark) } ?: c.accent
     val visible = remember { Animatable(0f) }
@@ -329,7 +331,7 @@ fun PlayerScreen(
                             song = song,
                             isFavorite = isFavorite,
                             onToggleFavorite = onToggleFavorite,
-                            onShare = { ShareUtil.shareSong(shareContext, song) },
+                            onShare = { shareTarget = ShareContent.SongItem(song) },
                             center = true,
                         )
                     }
@@ -373,7 +375,7 @@ fun PlayerScreen(
                             song = song,
                             isFavorite = isFavorite,
                             onToggleFavorite = onToggleFavorite,
-                            onShare = { ShareUtil.shareSong(shareContext, song) },
+                            onShare = { shareTarget = ShareContent.SongItem(song) },
                             center = true,
                         )
                         LyricsPane(
@@ -403,6 +405,10 @@ fun PlayerScreen(
             }
         }
     }
+    }
+
+    shareTarget?.let {
+        ShareChoiceSheet(target = it, onDismiss = { shareTarget = null })
     }
 
     if (showQueue) {

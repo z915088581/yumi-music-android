@@ -17,7 +17,7 @@ android {
         targetSdk 35
         // 历史版本包统一 999999，安装器才允许低版本覆盖；新旧由 versionName 判断
         versionCode 999999
-        versionName "2.10.2"
+        versionName "2.10.3"
     }
 
     // 开源仓库不提交签名文件：本地放置 yumi.keystore + keystore.properties 时走正式签名，
@@ -95,6 +95,9 @@ dependencies {
     implementation 'io.github.kyant0:backdrop:1.0.0'
 
     implementation 'io.coil-kt:coil-compose:2.7.0'
+
+    // 分享海报上的下载二维码，纯本地生成，不依赖网络
+    implementation 'com.google.zxing:core:3.5.3'
 
     debugImplementation 'androidx.compose.ui:ui-tooling'
 }

@@ -3,7 +3,6 @@ package yumi.music;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -11,84 +10,117 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Base64;
 import android.widget.Toast;
 
+import androidx.core.content.res.ResourcesCompat;
+
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
+import com.google.zxing.common.BitMatrix;
+import com.google.zxing.qrcode.QRCodeWriter;
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
+
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 
 import yumi.music.model.Song;
 
 /**
- * v435：站外分享。没有接微信 SDK（需要 AppID / 审核），因此：
- * 1) 文本 / 链接走系统 ACTION_SEND，可直接选微信、QQ、微博；
- * 2) 微信状态不是第三方分享目标，改为生成 1080x1920 状态图，再交给微信；
+ * 站外分享。
+ *
+ * 1) 分享链接先走 TinyURL 生成短链，再交给系统分享；
+ * 2) 分享海报由本地 Canvas 生成，包含歌曲/歌单和 YUMI MUSIC 推荐信息、下载二维码；
  * 3) 所有图片走 ShareProvider，避免 Android 7 的 file:// 崩溃。
  */
 public class ShareUtil {
 
-    /**
-     * 站外分享统一落到 GitHub 最新 Release 页面：不会像某一次的 APK 直链那样过期，
-     * 对方打开后永远能拿到当前最新版。
-     */
     public static final String DOWNLOAD_URL =
             "https://github.com/z915088581/yumi-music-android/releases/latest";
     public static final String HOME = DOWNLOAD_URL;
-    /** GitHub Pages 上的在线分享卡片，歌曲/歌单都通过 query 带过去。 */
     public static final String SHARE_BASE =
             "https://z915088581.github.io/yumi-music-android/share/";
-    private static final int SHARE_TRACK_LIMIT = 60;
+    private static final int SHARE_TRACK_LIMIT = 3;
+    private static final char FIELD = '\u001f';
+    private static final char TRACK = '\u001e';
+
+    private static final int INK = 0xFF0C0B0A;
+    private static final int INK_SOFT = 0xFF141210;
+    private static final int CREAM = 0xFFF4EEE4;
+    private static final int CREAM_DIM = 0xFFAFA79B;
+    private static final int CREAM_FAINT = 0xFF6E675E;
+    private static final int CITRON = 0xFFDDF46A;
+    private static final int EMBER = 0xFFFF7A55;
+    private static final int SAGE = 0xFF8FB9AE;
+
+    public interface ShareCallback {
+        void onResult(boolean ok, String message);
+    }
 
     public static String downloadUrl() {
         return DOWNLOAD_URL;
     }
-    private static final int ACCENT = 0xFF2E8BFF;
 
     private static String oneLine(String value) {
         if (value == null) return "";
-        return value.replace('\n', ' ').replace('\r', ' ').replace('\t', ' ').trim();
+        return value.replace('\n', ' ')
+                .replace('\r', ' ')
+                .replace('\t', ' ')
+                .replace(FIELD, ' ')
+                .replace(TRACK, ' ')
+                .trim();
     }
 
-    private static Uri.Builder shareBuilder() {
-        return Uri.parse(SHARE_BASE).buildUpon();
+    private static String packedUrl(String payload) {
+        String token = Base64.encodeToString(
+                payload.getBytes(StandardCharsets.UTF_8),
+                Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+        return SHARE_BASE + "?d=" + token;
     }
 
-    /** 歌曲分享页：歌名、歌手、可选封面。 */
+    /** 歌曲分享页：URL-safe Base64 压掉中文百分号编码，链接保持很短。 */
     public static String songShareUrl(Song s) {
-        Uri.Builder b = shareBuilder().appendQueryParameter("t", "song");
-        if (s != null) {
-            b.appendQueryParameter("n", oneLine(s.name));
-            b.appendQueryParameter("a", oneLine(s.artist));
-            if (s.picUrl != null && s.picUrl.length() > 0) {
-                b.appendQueryParameter("p", s.picUrl);
-            }
-        }
-        return b.build().toString();
+        String name = s == null ? "" : oneLine(s.name);
+        String artist = s == null ? "" : oneLine(s.artist);
+        return packedUrl("s" + FIELD + name + FIELD + artist);
     }
 
-    /** 歌单分享页：带前 60 首曲目摘要，完整曲目在 App 内查看。 */
+    /** 歌单分享页：只带歌单名、总数和前 3 首，完整曲目在 App 内查看。 */
     public static String playlistShareUrl(String name, List<Song> songs) {
         String title = name == null || name.trim().length() == 0 ? "我的歌单" : name.trim();
         int total = songs == null ? 0 : songs.size();
-        Uri.Builder b = shareBuilder()
-                .appendQueryParameter("t", "list")
-                .appendQueryParameter("n", oneLine(title))
-                .appendQueryParameter("c", String.valueOf(total));
-        StringBuilder lines = new StringBuilder();
+        StringBuilder payload = new StringBuilder("l")
+                .append(FIELD).append(oneLine(title))
+                .append(FIELD).append(total);
         if (songs != null) {
             int limit = Math.min(total, SHARE_TRACK_LIMIT);
             for (int i = 0; i < limit; i++) {
                 Song s = songs.get(i);
                 if (s == null || s.name == null || s.name.trim().length() == 0) continue;
-                lines.append(oneLine(s.name)).append('\t')
-                        .append(oneLine(s.artist)).append('\n');
+                payload.append(FIELD)
+                        .append(oneLine(s.name))
+                        .append(TRACK)
+                        .append(oneLine(s.artist));
             }
         }
-        b.appendQueryParameter("s", lines.toString());
-        return b.build().toString();
+        return packedUrl(payload.toString());
     }
 
     public static String songText(Song s) {
@@ -100,7 +132,6 @@ public class ShareUtil {
                 + "，在线查看：" + songShareUrl(s);
     }
 
-    /** 歌单分享文案：不再把几十首歌塞进消息，统一引导到在线分享页。 */
     public static String playlistText(String name, List<Song> songs) {
         String title = name == null || name.trim().length() == 0 ? "我的歌单" : name.trim();
         int total = songs == null ? 0 : songs.size();
@@ -109,15 +140,90 @@ public class ShareUtil {
                 + "，在线查看：" + playlistShareUrl(title, songs);
     }
 
-    /** 系统分享面板（Context 版本，Compose 页面可直接用，不要求是 Activity）。 */
-    public static void shareSong(Context c, Song s) {
-        shareText(c, s == null ? "YUMI 音乐" : (s.name == null ? "YUMI 音乐" : s.name),
-                songText(s));
+    // ---------------------------------------------------------------- 链接分享
+
+    public static void shareSongLink(Context c, Song s, ShareCallback callback) {
+        String name = s == null ? "这首歌" : (s.name == null ? "这首歌" : s.name);
+        String artist = s == null || s.artist == null ? "" : s.artist;
+        String intro = "我在 YUMI 听到《" + name + "》"
+                + (artist.length() > 0 ? " - " + artist : "") + "，在线查看：";
+        shareLinkAsync(c, name, intro, songShareUrl(s), callback);
     }
 
-    public static void sharePlaylist(Context c, String name, List<Song> songs) {
+    public static void sharePlaylistLink(Context c, String name, List<Song> songs, ShareCallback callback) {
         String title = name == null || name.trim().length() == 0 ? "我的歌单" : name.trim();
-        shareText(c, "YUMI 歌单 · " + title, playlistText(title, songs));
+        int total = songs == null ? 0 : songs.size();
+        String intro = "我在 YUMI 分享歌单《" + title + "》"
+                + (total > 0 ? " · " + total + " 首" : "") + "，在线查看：";
+        shareLinkAsync(c, "YUMI 歌单 · " + title, intro, playlistShareUrl(title, songs), callback);
+    }
+
+    private static void shareLinkAsync(
+            final Context c,
+            final String subject,
+            final String intro,
+            final String longUrl,
+            final ShareCallback callback
+    ) {
+        final Handler main = new Handler(Looper.getMainLooper());
+        new Thread(new Runnable() {
+            public void run() {
+                final String shortUrl = shortenUrl(longUrl);
+                main.post(new Runnable() {
+                    public void run() {
+                        String finalUrl = shortUrl == null ? longUrl : shortUrl;
+                        shareText(c, subject, intro + finalUrl);
+                        if (callback != null) {
+                            callback.onResult(true, shortUrl == null
+                                    ? "短链接服务不可用，已使用原链接"
+                                    : "短链接已生成");
+                        }
+                    }
+                });
+            }
+        }, "yumi-share-link").start();
+    }
+
+    /** TinyURL 对较长的分享页可用；v.gd 作为短链接兜底。 */
+    private static String shortenUrl(String url) {
+        String encoded;
+        try {
+            encoded = Uri.encode(url);
+        } catch (Throwable t) {
+            return null;
+        }
+        String[] endpoints = {
+                "https://tinyurl.com/api-create.php?url=" + encoded,
+                "https://v.gd/create.php?format=simple&url=" + encoded,
+        };
+        for (String endpoint : endpoints) {
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(endpoint).openConnection();
+                conn.setConnectTimeout(7_000);
+                conn.setReadTimeout(7_000);
+                conn.setRequestProperty("User-Agent", "YUMI-MUSIC/" + BuildConfig.VERSION_NAME);
+                if (conn.getResponseCode() != 200) continue;
+                BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    sb.append(line);
+                    if (sb.length() > 300) break;
+                }
+                reader.close();
+                String body = sb.toString().trim();
+                if (body.startsWith("https://") && body.length() < 220
+                        && (body.contains("tinyurl.com") || body.contains("v.gd/"))) {
+                    return body;
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }
+        return null;
     }
 
     private static void shareText(Context c, String subject, String text) {
@@ -134,55 +240,81 @@ public class ShareUtil {
         }
     }
 
-    public static void copy(Activity a, Song s) {
-        try {
-            ClipboardManager cm = (ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
-            cm.setPrimaryClip(ClipData.newPlainText("YUMI 分享", songText(s)));
-            Toast.makeText(a, "文案与链接已复制", Toast.LENGTH_SHORT).show();
-        } catch (Throwable t) {
-            Toast.makeText(a, "复制失败", Toast.LENGTH_SHORT).show();
-        }
+    public static void shareSong(Context c, Song s) {
+        shareSongLink(c, s, null);
     }
 
-    /** 系统分享面板：微信、QQ、微博等已安装应用都会出现。 */
-    public static void system(Activity a, Song s) {
-        try {
-            Intent i = new Intent(Intent.ACTION_SEND);
-            i.setType("text/plain");
-            i.putExtra(Intent.EXTRA_SUBJECT, s == null ? "YUMI 音乐" : s.name);
-            i.putExtra(Intent.EXTRA_TEXT, songText(s));
-            a.startActivity(Intent.createChooser(i, "分享到"));
-        } catch (Throwable t) {
-            Toast.makeText(a, "没有可用的分享应用", Toast.LENGTH_SHORT).show();
-        }
+    public static void sharePlaylist(Context c, String name, List<Song> songs) {
+        sharePlaylistLink(c, name, songs, null);
     }
 
-    /** 定向唤起微信/QQ；没有安装时回退系统分享。 */
-    public static void toPackage(Activity a, Song s, String pkg, String label) {
-        try {
-            Intent i = new Intent(Intent.ACTION_SEND);
-            i.setType("text/plain");
-            i.putExtra(Intent.EXTRA_TEXT, songText(s));
-            if (pkg != null && pkg.length() > 0) i.setPackage(pkg);
-            a.startActivity(i);
-            Toast.makeText(a, "已打开" + label + "，选择聊天或朋友圈发送", Toast.LENGTH_SHORT).show();
-        } catch (Throwable t) {
-            system(a, s);
-        }
+    // ---------------------------------------------------------------- 海报
+
+    public static void shareSongPoster(Context c, Song s, ShareCallback callback) {
+        sharePosterAsync(c, s, null, null, callback);
     }
 
-    /** 微信状态：生成 9:16 图，再交给微信（状态需用户在微信里手动发布）。 */
+    public static void sharePlaylistPoster(Context c, String name, List<Song> songs, ShareCallback callback) {
+        sharePosterAsync(c, null, name, songs, callback);
+    }
+
+    private static void sharePosterAsync(
+            final Context c,
+            final Song song,
+            final String listName,
+            final List<Song> songs,
+            final ShareCallback callback
+    ) {
+        final Handler main = new Handler(Looper.getMainLooper());
+        new Thread(new Runnable() {
+            public void run() {
+                final File f = buildSharePoster(c, song, listName, songs);
+                main.post(new Runnable() {
+                    public void run() {
+                        if (f == null) {
+                            if (callback != null) callback.onResult(false, "海报生成失败");
+                            return;
+                        }
+                        boolean ok = sendImage(c, f, null, "海报已生成，选择应用发送", posterCaption());
+                        if (callback != null) {
+                            callback.onResult(ok, ok ? "海报已生成" : "打开分享面板失败");
+                        }
+                    }
+                });
+            }
+        }, "yumi-share-poster").start();
+    }
+
+    /** 保留 MainActivity 旧分享菜单的入口。 */
+    public static void posterTo(final Activity a, final Song s, final String pkg, final String label) {
+        new Thread(new Runnable() {
+            public void run() {
+                final File f = buildSharePoster(a, s, null, null);
+                a.runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (f == null) {
+                            Toast.makeText(a, "分享图生成失败", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        sendImage(a, f, pkg, label + " · 选择图片发送", posterCaption());
+                    }
+                });
+            }
+        }).start();
+    }
+
     public static void wechatStatus(final Activity a, final Song s) {
         new Thread(new Runnable() {
             public void run() {
-                final File f = buildStatusImage(a, s);
+                final File f = buildSharePoster(a, s, null, null);
                 a.runOnUiThread(new Runnable() {
                     public void run() {
                         if (f == null) {
                             Toast.makeText(a, "状态图生成失败", Toast.LENGTH_SHORT).show();
                             return;
                         }
-                        boolean ok = sendImage(a, f, "com.tencent.mm", "微信状态图已生成，选择微信后到「状态」发布", s);
+                        boolean ok = sendImage(a, f, "com.tencent.mm",
+                                "微信状态图已生成，选择微信后到「状态」发布", posterCaption());
                         if (!ok) Toast.makeText(a, "状态图已生成，请用系统分享保存到相册", Toast.LENGTH_LONG).show();
                     }
                 });
@@ -190,48 +322,39 @@ public class ShareUtil {
         }).start();
     }
 
-    /** 朋友圈/聊天图片分享，统一走 9:16 海报。 */
-    public static void posterTo(final Activity a, final Song s, final String pkg, final String label) {
-        new Thread(new Runnable() {
-            public void run() {
-                final File f = buildStatusImage(a, s);
-                a.runOnUiThread(new Runnable() {
-                    public void run() {
-                        if (f == null) {
-                            Toast.makeText(a, "分享图生成失败", Toast.LENGTH_SHORT).show();
-                            return;
-                        }
-                        sendImage(a, f, pkg, label + " · 选择图片发送", s);
-                    }
-                });
-            }
-        }).start();
+    private static String posterCaption() {
+        return "YUMI MUSIC · 液态玻璃音乐播放器\n多音源 · 歌单收藏 · 云账号同步";
     }
 
-    private static boolean sendImage(Activity a, File f, String pkg, String tip, Song s) {
+    private static boolean sendImage(Context c, File f, String pkg, String tip, String text) {
         try {
             Uri uri = ShareProvider.uriFor(f);
             Intent i = new Intent(Intent.ACTION_SEND);
             i.setType("image/png");
             i.putExtra(Intent.EXTRA_STREAM, uri);
-            i.putExtra(Intent.EXTRA_TEXT, songText(s));
+            i.putExtra(Intent.EXTRA_TEXT, text);
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             if (pkg != null && pkg.length() > 0) {
                 i.setPackage(pkg);
                 try {
-                    a.grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                } catch (Throwable ignored) { }
+                    c.grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (Throwable ignored) {
+                }
             }
-            a.startActivity(i);
-            Toast.makeText(a, tip, Toast.LENGTH_SHORT).show();
+            if (!(c instanceof Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+            Toast.makeText(c, tip, Toast.LENGTH_SHORT).show();
             return true;
         } catch (Throwable t) {
             try {
                 Intent i = new Intent(Intent.ACTION_SEND);
                 i.setType("image/png");
                 i.putExtra(Intent.EXTRA_STREAM, ShareProvider.uriFor(f));
+                i.putExtra(Intent.EXTRA_TEXT, text);
                 i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                a.startActivity(Intent.createChooser(i, "分享图片"));
+                Intent chooser = Intent.createChooser(i, "分享图片");
+                if (!(c instanceof Activity)) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                c.startActivity(chooser);
                 return true;
             } catch (Throwable t2) {
                 return false;
@@ -239,81 +362,94 @@ public class ShareUtil {
         }
     }
 
-    public static File buildStatusImage(Context c, Song s) {
+    // ---------------------------------------------------------------- 海报绘制
+
+    private static File buildSharePoster(Context c, Song song, String listName, List<Song> songs) {
         try {
-            int w = 1080, h = 1920;
-            Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            final int W = 1080;
+            final int H = 1620;
+            Bitmap bm = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
             Canvas cv = new Canvas(bm);
-            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            LinearGradient bg = new LinearGradient(0, 0, w, h,
-                    new int[]{0xFF07111F, 0xFF0C2035, 0xFF102A46},
-                    null, Shader.TileMode.CLAMP);
-            p.setShader(bg);
-            cv.drawRect(0, 0, w, h, p);
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
 
-            p.setShader(null);
-            p.setColor(0x332E8BFF);
-            cv.drawCircle(w * 0.82f, h * 0.16f, 260, p);
-            p.setColor(0x22FFFFFF);
-            cv.drawCircle(w * 0.16f, h * 0.82f, 240, p);
+            drawBackground(cv, W, H, p);
 
-            p.setColor(0xFFEAF2FF);
+            Typeface serif = loadFont(c, R.font.instrument_serif, Typeface.NORMAL);
+            Typeface serifItalic = loadFont(c, R.font.instrument_serif_italic, Typeface.ITALIC);
+            Typeface sans = loadFont(c, R.font.manrope, Typeface.NORMAL);
+            // 自定义拉丁字体没有中文字形，标题/推荐文案遇到中文时走系统中文字体，避免海报出现方框。
+            Typeface cjkSans = Typeface.create("sans-serif", Typeface.NORMAL);
+            Typeface cjkSerif = Typeface.create("serif", Typeface.NORMAL);
+
+            // 顶部品牌
+            p.setTypeface(serif);
+            p.setTextSize(58);
+            p.setColor(CITRON);
+            cv.drawText("Y", 72, 118, p);
             p.setTextSize(42);
-            p.setFakeBoldText(true);
-            cv.drawText("YUMI MUSIC", 72, 110, p);
-            p.setTextSize(26);
-            p.setColor(0x99D8E6F8);
-            p.setFakeBoldText(false);
-            cv.drawText("把喜欢的歌，放进今天的情绪里", 72, 158, p);
+            p.setColor(CREAM);
+            cv.drawText("YUMI", 130, 114, p);
+            p.setTypeface(sans);
+            p.setTextSize(16);
+            p.setColor(CREAM_FAINT);
+            p.setLetterSpacing(0.12f);
+            cv.drawText("MUSIC / SHARE CARD", 132, 146, p);
+            p.setTextSize(16);
+            p.setColor(CREAM_FAINT);
+            p.setTextAlign(Paint.Align.RIGHT);
+            cv.drawText("AFTERGLOW", W - 72, 116, p);
+            p.setTextAlign(Paint.Align.LEFT);
 
-            int art = 720;
-            int left = (w - art) / 2;
-            int top = 300;
-            Bitmap cover = s == null ? null : CoverCache.get(s.picUrl);
-            RectF rf = new RectF(left, top, left + art, top + art);
-            if (cover != null) {
-                cv.drawBitmap(cover, null, rf, null);
-            } else {
-                p.setShader(new LinearGradient(left, top, left + art, top + art,
-                        new int[]{0xFF1B3A5C, 0xFF2E8BFF, 0xFF7BC8FF},
-                        null, Shader.TileMode.CLAMP));
-                cv.drawRoundRect(rf, 36, 36, p);
-                p.setShader(null);
+            boolean isPlaylist = song == null;
+            String title = isPlaylist ? (listName == null ? "我的歌单" : listName) : (song.name == null ? "这首歌" : song.name);
+            String subtitle = isPlaylist
+                    ? ((songs == null ? 0 : songs.size()) + " TRACKS · YUMI PLAYLIST")
+                    : (song.artist == null ? "" : song.artist);
+            String typeLabel = isPlaylist ? "SHARED PLAYLIST" : "SHARED TRACK";
+            String label = isPlaylist ? "♫" : title.trim().isEmpty() ? "Y" : title.trim().substring(0, 1);
+
+            Bitmap cover = song == null ? null : CoverCache.get(song.picUrl);
+            drawVinyl(cv, p, W / 2f, 460, 252, cover, label, isPlaylist, sans);
+
+            p.setTypeface(sans);
+            p.setTextSize(22);
+            p.setColor(CITRON);
+            p.setLetterSpacing(0.18f);
+            drawCentered(cv, typeLabel, W / 2f, 748, p);
+            p.setLetterSpacing(0f);
+
+            p.setTypeface(hasCjk(title) ? cjkSerif : serif);
+            p.setTextSize(78);
+            p.setColor(CREAM);
+            List<String> titleLines = wrapText(title, p, W - 144, 2);
+            float baseline = 830;
+            for (String line : titleLines) {
+                drawCentered(cv, line, W / 2f, baseline, p);
+                baseline += 76;
             }
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(4);
-            p.setColor(0x552E8BFF);
-            cv.drawRoundRect(rf, 36, 36, p);
-            p.setStyle(Paint.Style.FILL);
 
-            int y = top + art + 110;
-            p.setColor(Color.WHITE);
-            p.setTextSize(52);
-            p.setFakeBoldText(true);
-            String name = s == null ? "我在听歌" : (s.name == null ? "这首歌" : s.name);
-            cv.drawText(clip(name, 16), left, y, p);
-            y += 52;
-            p.setTextSize(30);
-            p.setColor(0xB3D8E6F8);
-            p.setFakeBoldText(false);
-            cv.drawText(s == null || s.artist == null ? "" : clip(s.artist, 26), left, y, p);
+            p.setTypeface(hasCjk(subtitle) ? cjkSans : sans);
+            p.setTextSize(26);
+            p.setColor(CREAM_DIM);
+            drawCentered(cv, clip(subtitle, 30), W / 2f, baseline + 32, p);
 
-            y = h - 190;
-            p.setColor(0xFF2E8BFF);
-            cv.drawRoundRect(new RectF(left, y, left + 236, y + 76), 38, 38, p);
-            p.setColor(Color.WHITE);
-            p.setTextSize(28);
-            p.setFakeBoldText(true);
-            cv.drawText("打开 YUMI 一起听", left + 26, y + 48, p);
+            if (isPlaylist) {
+                drawTrackPanel(cv, p, songs, 72, 1032, W - 144, 218, sans, cjkSans, serif);
+            } else {
+                drawWave(cv, p, 72, 1035, W - 144, 70);
+                p.setTypeface(sans);
+                p.setTextSize(22);
+                p.setColor(CREAM_FAINT);
+                p.setLetterSpacing(0.08f);
+                drawCentered(cv, "LISTENING WITH YUMI MUSIC", W / 2f, 1135, p);
+                p.setLetterSpacing(0f);
+            }
 
-            p.setTextSize(23);
-            p.setColor(0x88D8E6F8);
-            p.setFakeBoldText(false);
-            cv.drawText("YUMI MUSIC · 官方音源", left, h - 54, p);
+            drawRecommendation(cv, p, c, W, H, serif, sans, cjkSans);
 
             File dir = new File(c.getCacheDir(), "share");
             if (!dir.exists()) dir.mkdirs();
-            File f = new File(dir, "yumi_status_" + System.currentTimeMillis() + ".png");
+            File f = new File(dir, "yumi_poster_" + System.currentTimeMillis() + ".png");
             FileOutputStream out = new FileOutputStream(f);
             bm.compress(Bitmap.CompressFormat.PNG, 96, out);
             out.close();
@@ -324,8 +460,335 @@ public class ShareUtil {
         }
     }
 
+    private static void drawBackground(Canvas cv, int w, int h, Paint p) {
+        p.setShader(new LinearGradient(0, 0, w, h,
+                new int[]{INK, INK_SOFT, INK}, new float[]{0f, 0.44f, 1f}, Shader.TileMode.CLAMP));
+        cv.drawRect(0, 0, w, h, p);
+        p.setShader(null);
+        drawGlow(cv, 80, 330, 440, 0x38DDF46A);
+        drawGlow(cv, 1010, 1300, 470, 0x2EFF7A55);
+        drawGlow(cv, 700, 1650, 420, 0x228FB9AE);
+    }
+
+    private static void drawGlow(Canvas cv, float x, float y, float r, int color) {
+        Paint g = new Paint(Paint.ANTI_ALIAS_FLAG);
+        g.setShader(new RadialGradient(x, y, r,
+                new int[]{color, Color.TRANSPARENT}, new float[]{0f, 1f}, Shader.TileMode.CLAMP));
+        cv.drawCircle(x, y, r, g);
+    }
+
+    private static void drawVinyl(
+            Canvas cv,
+            Paint p,
+            float cx,
+            float cy,
+            float radius,
+            Bitmap cover,
+            String label,
+            boolean playlist,
+            Typeface sans
+    ) {
+        Paint disc = new Paint(Paint.ANTI_ALIAS_FLAG);
+        disc.setColor(0xFF090807);
+        cv.drawCircle(cx, cy, radius + 8, disc);
+        for (int i = 0; i < 34; i++) {
+            float r = radius * (0.4f + i * 0.018f);
+            Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+            ring.setStyle(Paint.Style.STROKE);
+            ring.setStrokeWidth(i % 6 == 0 ? 2f : 1f);
+            ring.setColor(i % 6 == 0 ? 0x22F4EEE4 : 0x10F4EEE4);
+            cv.drawCircle(cx, cy, r, ring);
+        }
+        float labelR = radius * 0.36f;
+        RectF lr = new RectF(cx - labelR, cy - labelR, cx + labelR, cy + labelR);
+        if (cover != null) {
+            Path clip = new Path();
+            clip.addCircle(cx, cy, labelR, Path.Direction.CW);
+            cv.save();
+            cv.clipPath(clip);
+            cv.drawBitmap(cover, null, lr, p);
+            Paint shade = new Paint(Paint.ANTI_ALIAS_FLAG);
+            shade.setShader(new LinearGradient(lr.left, lr.top, lr.right, lr.bottom,
+                    new int[]{0x33FFFFFF, 0x00000000, 0x33000000},
+                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+            cv.drawRect(lr, shade);
+            cv.restore();
+        } else {
+            Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            labelPaint.setShader(new LinearGradient(lr.left, lr.top, lr.right, lr.bottom,
+                    new int[]{CITRON, 0xFFB4CE3F, 0xFF8FA62A}, null, Shader.TileMode.CLAMP));
+            cv.drawCircle(cx, cy, labelR, labelPaint);
+            labelPaint.setShader(null);
+            Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+            text.setColor(0xFF15180A);
+            text.setTextAlign(Paint.Align.CENTER);
+            text.setTypeface(playlist ? Typeface.create("sans-serif", Typeface.NORMAL) : Typeface.create("serif", Typeface.NORMAL));
+            text.setTextSize(playlist ? 50 : 82);
+            cv.drawText(label, cx, cy + (playlist ? 18 : 28), text);
+            text.setTypeface(sans);
+            text.setTextSize(13);
+            text.setLetterSpacing(0.14f);
+            text.setColor(0xCC15180A);
+            cv.drawText("YUMI MUSIC", cx, cy + labelR * 0.62f, text);
+        }
+        Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        rim.setStyle(Paint.Style.STROKE);
+        rim.setStrokeWidth(2);
+        rim.setColor(0x33F4EEE4);
+        cv.drawCircle(cx, cy, radius, rim);
+    }
+
+    private static void drawWave(Canvas cv, Paint p, float left, float top, float width, float height) {
+        int bars = 29;
+        float gap = width / bars;
+        for (int i = 0; i < bars; i++) {
+            float factor = 0.22f + 0.7f * Math.abs((float) Math.sin(i * 1.73f));
+            float barH = height * factor;
+            Paint bar = new Paint(Paint.ANTI_ALIAS_FLAG);
+            bar.setColor(i % 5 == 0 ? CITRON : (i % 7 == 0 ? EMBER : 0x55F4EEE4));
+            cv.drawRoundRect(new RectF(left + i * gap, top + height - barH,
+                    left + i * gap + gap * 0.52f, top + height), 5, 5, bar);
+        }
+    }
+
+    private static void drawTrackPanel(
+            Canvas cv,
+            Paint p,
+            List<Song> songs,
+            float left,
+            float top,
+            float width,
+            float height,
+            Typeface sans,
+            Typeface cjkSans,
+            Typeface serif
+    ) {
+        RectF panel = new RectF(left, top, left + width, top + height);
+        drawPanel(cv, panel, 26);
+        p.setTypeface(cjkSans);
+        p.setTextSize(18);
+        p.setColor(CREAM_FAINT);
+        p.setLetterSpacing(0.12f);
+        cv.drawText("TRACKLIST / 分享曲目", left + 24, top + 34, p);
+        p.setLetterSpacing(0f);
+        p.setTextAlign(Paint.Align.RIGHT);
+        p.setColor(CREAM_DIM);
+        cv.drawText(String.valueOf(songs == null ? 0 : songs.size()), left + width - 24, top + 34, p);
+        p.setTextAlign(Paint.Align.LEFT);
+
+        int count = songs == null ? 0 : Math.min(songs.size(), 5);
+        for (int i = 0; i < count; i++) {
+            Song s = songs.get(i);
+            float y = top + 70 + i * 28;
+            p.setTypeface(serif);
+            p.setTextSize(18);
+            p.setColor(CITRON);
+            cv.drawText(String.format("%02d", i + 1), left + 24, y, p);
+            String trackName = s.name == null ? "" : s.name;
+            String trackArtist = s.artist == null ? "" : s.artist;
+            p.setTypeface(hasCjk(trackName) ? cjkSans : sans);
+            p.setTextSize(17);
+            p.setColor(CREAM);
+            cv.drawText(clip(trackName, 22), left + 72, y, p);
+            p.setTypeface(hasCjk(trackArtist) ? cjkSans : sans);
+            p.setTextSize(14);
+            p.setColor(CREAM_FAINT);
+            p.setTextAlign(Paint.Align.RIGHT);
+            cv.drawText(clip(trackArtist, 16), left + width - 24, y, p);
+            p.setTextAlign(Paint.Align.LEFT);
+        }
+        if (songs != null && songs.size() > count) {
+            p.setTypeface(cjkSans);
+            p.setTextSize(15);
+            p.setColor(CREAM_FAINT);
+            cv.drawText("还有 " + (songs.size() - count) + " 首 · 打开 YUMI 查看完整歌单",
+                    left + 24, top + height - 18, p);
+        }
+    }
+
+    private static void drawRecommendation(
+            Canvas cv,
+            Paint p,
+            Context c,
+            int w,
+            int h,
+            Typeface serif,
+            Typeface sans,
+            Typeface cjkSans
+    ) {
+        float left = 72;
+        float right = w - 72;
+        float top = 1262;
+        float bottom = h - 88;
+        drawPanel(cv, new RectF(left, top, right, bottom), 28);
+
+        p.setTypeface(serif);
+        p.setTextSize(50);
+        p.setColor(CREAM);
+        cv.drawText("YUMI", left + 28, top + 70, p);
+        float yx = left + 28 + p.measureText("YUMI");
+        p.setColor(CITRON);
+        cv.drawText(" MUSIC", yx, top + 70, p);
+
+        p.setTypeface(cjkSans);
+        p.setTextSize(27);
+        p.setColor(CREAM_DIM);
+        cv.drawText("液态玻璃音乐播放器", left + 28, top + 113, p);
+        p.setTextSize(21);
+        p.setColor(SAGE);
+        cv.drawText("多音源 · 歌单收藏 · 云账号同步", left + 28, top + 151, p);
+        p.setTextSize(17);
+        p.setColor(CREAM_FAINT);
+        cv.drawText("v" + BuildConfig.VERSION_NAME + " · GitHub Releases", left + 28, top + 190, p);
+
+        // 下载二维码
+        float qrPanel = 206;
+        float qrX = right - 28 - qrPanel;
+        float qrY = top + 28;
+        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bg.setColor(CREAM);
+        cv.drawRoundRect(new RectF(qrX, qrY, qrX + qrPanel, qrY + qrPanel), 18, 18, bg);
+        try {
+            int size = 176;
+            Map<EncodeHintType, Object> hints = new EnumMap<>(EncodeHintType.class);
+            hints.put(EncodeHintType.MARGIN, 1);
+            hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M);
+            BitMatrix matrix = new QRCodeWriter().encode(DOWNLOAD_URL, BarcodeFormat.QR_CODE, size, size, hints);
+            Paint dark = new Paint(Paint.ANTI_ALIAS_FLAG);
+            dark.setColor(0xFF15120F);
+            for (int x = 0; x < size; x++) {
+                for (int y = 0; y < size; y++) {
+                    if (matrix.get(x, y)) {
+                        cv.drawRect(qrX + 15 + x, qrY + 15 + y, qrX + 16 + x, qrY + 16 + y, dark);
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            p.setTextSize(16);
+            p.setColor(0xFF15120F);
+            p.setTextAlign(Paint.Align.CENTER);
+            cv.drawText("YUMI", qrX + qrPanel / 2, qrY + qrPanel / 2, p);
+            p.setTextAlign(Paint.Align.LEFT);
+        }
+        p.setTypeface(sans);
+        p.setTextSize(15);
+        p.setColor(CREAM_FAINT);
+        p.setTextAlign(Paint.Align.CENTER);
+        cv.drawText("扫码下载最新版", qrX + qrPanel / 2, qrY + qrPanel + 22, p);
+        p.setTextAlign(Paint.Align.LEFT);
+
+        p.setTextSize(15);
+        p.setColor(CREAM_FAINT);
+        cv.drawText("YUMI MUSIC · 为手机与车机准备的液态玻璃播放器", left, h - 34, p);
+    }
+
+    private static void drawPanel(Canvas cv, RectF r, float radius) {
+        Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        fill.setColor(0x12F4EEE4);
+        cv.drawRoundRect(r, radius, radius, fill);
+        Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(2);
+        stroke.setColor(0x22F4EEE4);
+        cv.drawRoundRect(r, radius, radius, stroke);
+    }
+
+    private static void drawCentered(Canvas cv, String text, float cx, float baseline, Paint p) {
+        p.setTextAlign(Paint.Align.CENTER);
+        cv.drawText(text, cx, baseline, p);
+        p.setTextAlign(Paint.Align.LEFT);
+    }
+
+    private static List<String> wrapText(String text, Paint p, float maxWidth, int maxLines) {
+        List<String> lines = new ArrayList<>();
+        if (text == null) text = "";
+        String source = text.trim();
+        StringBuilder line = new StringBuilder();
+        for (int i = 0; i < source.length(); i++) {
+            char ch = source.charAt(i);
+            String candidate = line.toString() + ch;
+            if (p.measureText(candidate) > maxWidth && line.length() > 0) {
+                if (lines.size() == maxLines - 1) {
+                    line.append('…');
+                    break;
+                }
+                lines.add(line.toString());
+                line.setLength(0);
+            }
+            line.append(ch);
+        }
+        if (line.length() > 0) lines.add(line.toString());
+        if (lines.size() > maxLines) lines = lines.subList(0, maxLines);
+        return lines;
+    }
+
+    private static boolean hasCjk(String s) {
+        if (s == null) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if ((ch >= 0x2E80 && ch <= 0x9FFF) || (ch >= 0xF900 && ch <= 0xFAFF)) return true;
+        }
+        return false;
+    }
+
+    private static Typeface loadFont(Context c, int id, int style) {
+        try {
+            Typeface t = ResourcesCompat.getFont(c, id);
+            if (t != null) return Typeface.create(t, style);
+        } catch (Throwable ignored) {
+        }
+        return Typeface.create("sans-serif", style);
+    }
+
     private static String clip(String s, int max) {
         if (s == null) return "";
         return s.length() <= max ? s : s.substring(0, max - 1) + "…";
+    }
+
+    // ---------------------------------------------------------------- 兼容旧分享入口
+
+    public static void copy(final Activity a, final Song s) {
+        new Thread(new Runnable() {
+            public void run() {
+                final String url = shortenUrl(songShareUrl(s));
+                a.runOnUiThread(new Runnable() {
+                    public void run() {
+                        try {
+                            String text = s == null ? "我在用 YUMI 听歌，在线看看：" + (url == null ? songShareUrl(null) : url)
+                                    : "我在 YUMI 听到《" + (s.name == null ? "这首歌" : s.name) + "》，在线查看："
+                                    + (url == null ? songShareUrl(s) : url);
+                            ClipboardManager cm = (ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
+                            cm.setPrimaryClip(ClipData.newPlainText("YUMI 分享", text));
+                            Toast.makeText(a, url == null ? "文案已复制" : "短链接已复制", Toast.LENGTH_SHORT).show();
+                        } catch (Throwable t) {
+                            Toast.makeText(a, "复制失败", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    public static void system(Activity a, Song s) {
+        shareSongLink(a, s, null);
+    }
+
+    public static void toPackage(Activity a, Song s, String pkg, String label) {
+        try {
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_SUBJECT, s == null ? "YUMI 音乐" : s.name);
+            i.putExtra(Intent.EXTRA_TEXT, songText(s));
+            if (pkg != null && pkg.length() > 0) i.setPackage(pkg);
+            a.startActivity(i);
+            Toast.makeText(a, "已打开" + label + "，选择聊天或朋友圈发送", Toast.LENGTH_SHORT).show();
+        } catch (Throwable t) {
+            system(a, s);
+        }
+    }
+
+    /** 兼容旧入口：MainActivity 的“微信状态图”。 */
+    public static File buildStatusImage(Context c, Song s) {
+        return buildSharePoster(c, s, null, null);
     }
 }

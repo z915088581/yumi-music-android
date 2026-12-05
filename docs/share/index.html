@@ -801,16 +801,65 @@ h1 {
   };
   const el = (id) => document.getElementById(id);
 
-  const type = q.get("t") === "list" ? "list" : "song";
-  const title = clean(q.get("n"), 220) || (type === "list" ? "我的歌单" : "一首好歌");
-  const artist = clean(q.get("a"), 120);
-  const cover = safeUrl(q.get("p"));
-  const declaredCount = Math.max(0, parseInt(q.get("c"), 10) || 0);
-  const rawTracks = String(q.get("s") || "").split("\n").filter(Boolean).slice(0, limit);
-  const tracks = rawTracks.map((line) => {
-    const parts = line.split("\t");
-    return { name: clean(parts[0], 160), artist: clean(parts[1] || "", 100) };
-  }).filter((t) => t.name);
+  const decodePacked = (token) => {
+    let b64 = String(token || "").replace(/-/g, "+").replace(/_/g, "/");
+    b64 += "=".repeat((4 - b64.length % 4) % 4);
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  };
+
+  const readShareData = () => {
+    const packed = q.get("d");
+    if (packed) {
+      try {
+        const parts = decodePacked(packed).split("\u001f");
+        const kind = parts[0] === "l" ? "list" : "song";
+        if (kind === "list") {
+          const total = Math.max(0, parseInt(parts[2], 10) || 0);
+          const compactTracks = parts.slice(3, 3 + limit).map((line) => {
+            const fields = line.split("\u001e");
+            return { name: clean(fields[0], 160), artist: clean(fields[1] || "", 100) };
+          }).filter((t) => t.name);
+          return {
+            type: "list",
+            title: clean(parts[1], 220) || "我的歌单",
+            artist: "",
+            cover: "",
+            declaredCount: total,
+            tracks: compactTracks,
+          };
+        }
+        return {
+          type: "song",
+          title: clean(parts[1], 220) || "一首好歌",
+          artist: clean(parts[2], 120),
+          cover: "",
+          declaredCount: 0,
+          tracks: [],
+        };
+      } catch (_) { /* 回退旧 query 参数 */ }
+    }
+    const legacyType = q.get("t") === "list" ? "list" : "song";
+    const legacyTitle = clean(q.get("n"), 220) || (legacyType === "list" ? "我的歌单" : "一首好歌");
+    const legacyTracks = String(q.get("s") || "").split("\n").filter(Boolean).slice(0, limit)
+      .map((line) => {
+        const fields = line.split("\t");
+        return { name: clean(fields[0], 160), artist: clean(fields[1] || "", 100) };
+      }).filter((t) => t.name);
+    return {
+      type: legacyType,
+      title: legacyTitle,
+      artist: clean(q.get("a"), 120),
+      cover: safeUrl(q.get("p")),
+      declaredCount: Math.max(0, parseInt(q.get("c"), 10) || 0),
+      tracks: legacyTracks,
+    };
+  };
+
+  const data = readShareData();
+  const { type, title, artist, cover, declaredCount, tracks } = data;
 
   document.title = title + " · YUMI Music 分享";
   el("title").textContent = title;

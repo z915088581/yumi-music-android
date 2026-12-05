@@ -27,6 +27,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -53,6 +57,8 @@ import yumi.music.app.playback.PlaybackUiState
 import yumi.music.app.ui.components.CoverArt
 import yumi.music.app.ui.components.EmptyState
 import yumi.music.app.ui.components.Label
+import yumi.music.app.ui.components.ShareChoiceSheet
+import yumi.music.app.ui.components.ShareContent
 import yumi.music.app.ui.components.SongRow
 import yumi.music.ShareUtil
 import yumi.music.model.Song
@@ -237,7 +243,7 @@ private fun DetailHead(
     modifier: Modifier = Modifier,
 ) {
     val c = yumiColors
-    val shareContext = LocalContext.current
+    var shareTarget by remember { mutableStateOf<ShareContent?>(null) }
     Column(modifier) {
         Label(if (detail.localPlaylist != null) "My Playlist" else "Netease Playlist")
         Spacer(Modifier.height(8.dp))
@@ -314,7 +320,7 @@ private fun DetailHead(
                         .yumiPanel(50.dp, solid = c.surface.copy(alpha = 0.7f))
                         .liquidClickable(
                             onClick = {
-                                ShareUtil.sharePlaylist(shareContext, detail.title, detail.songs)
+                                shareTarget = ShareContent.PlaylistItem(detail.title, detail.songs)
                             },
                             pressedScale = 0.92f,
                             glow = 0.08f,
@@ -339,5 +345,8 @@ private fun DetailHead(
                 }
             }
         }
+            shareTarget?.let {
+                ShareChoiceSheet(target = it, onDismiss = { shareTarget = null })
+            }
     }
 }

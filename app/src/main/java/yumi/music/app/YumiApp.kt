@@ -75,6 +75,8 @@ import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
 import yumi.music.app.ui.components.CoverArt
 import yumi.music.app.ui.components.MiniPlayer
+import yumi.music.app.ui.components.ShareChoiceSheet
+import yumi.music.app.ui.components.ShareContent
 import yumi.music.app.ui.components.YumiPill
 import yumi.music.app.ui.screens.CollectionDetailScreen
 import yumi.music.app.ui.screens.HomeScreen
@@ -116,6 +118,7 @@ fun YumiApp(vm: YumiViewModel) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var actionSong by remember { mutableStateOf<Song?>(null) }
+    var shareTarget by remember { mutableStateOf<ShareContent?>(null) }
 
     LaunchedEffect(Unit) {
         vm.messages.collect { text ->
@@ -321,6 +324,10 @@ fun YumiApp(vm: YumiViewModel) {
             playlists = library.playlists.map { it.name },
             isFavorite = library.isFavorite(song),
             onDismiss = { actionSong = null },
+            onShare = {
+                actionSong = null
+                shareTarget = ShareContent.SongItem(song)
+            },
             onToggleFavorite = {
                 vm.toggleFavorite(song)
                 actionSong = null
@@ -335,6 +342,10 @@ fun YumiApp(vm: YumiViewModel) {
                 actionSong = null
             },
         )
+    }
+
+    shareTarget?.let {
+        ShareChoiceSheet(target = it, onDismiss = { shareTarget = null })
     }
 }
 
@@ -598,12 +609,12 @@ private fun SongActionSheet(
     playlists: List<String>,
     isFavorite: Boolean,
     onDismiss: () -> Unit,
+    onShare: (Song) -> Unit,
     onToggleFavorite: () -> Unit,
     onAddToPlaylist: (String) -> Unit,
     onCreatePlaylist: (String) -> Unit,
 ) {
     val c = yumiColors
-    val shareContext = LocalContext.current
     var newName by remember { mutableStateOf("") }
     val glass = LocalGlassEnabled.current
     ModalBottomSheet(
@@ -660,7 +671,7 @@ private fun SongActionSheet(
                     .fillMaxWidth()
                     .yumiPanel(14.dp)
                     .liquidClickable(
-                        onClick = { ShareUtil.shareSong(shareContext, song) },
+                        onClick = { onShare(song) },
                         pressedScale = 0.97f,
                         glow = 0.06f,
                         radius = 14.dp,
