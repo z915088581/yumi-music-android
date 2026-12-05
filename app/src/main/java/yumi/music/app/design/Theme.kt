@@ -20,31 +20,31 @@ import androidx.compose.ui.unit.sp
 import yumi.music.R
 
 /**
- * YUMI 2.0 视觉系统 ——「Afterglow / 余烬」。
+ * YUMI 视觉系统 —— 参考 BakaMusic 的 iOS 风格。
  *
- * 不是通用的紫渐变 AI 风：以近黑暖炭为底，奶油纸白做正文，
- * 青柠黄（Citron）作为唯一高饱和重音，余烬橙只用于「正在播放」。
- * 标题使用高对比 Instrument Serif，界面文字使用 Manrope。
+ * 浅色为默认：系统灰底 + 纯白卡片 + iOS 蓝强调，大标题、无边框、弱阴影。
+ * 深色保留同一套层级：纯黑底 + #1C1C1E 卡片 + 同一颗蓝。
+ * 标题与正文统一使用 Manrope，字重对比代替衬线体。
  */
 
-val Ink = Color(0xFF0C0B0A)
-val InkSoft = Color(0xFF141210)
-val InkRaised = Color(0xFF1C1916)
-val InkLift = Color(0xFF25211D)
-val Cream = Color(0xFFF4EEE4)
-val CreamDim = Color(0xFFAFA79B)
-val CreamFaint = Color(0xFF6E675E)
-val Citron = Color(0xFFDDF46A)
-val CitronDeep = Color(0xFFB4CE3F)
-val Ember = Color(0xFFFF7A55)
-val Sage = Color(0xFF8FB9AE)
+val Ink = Color(0xFF000000)
+val InkSoft = Color(0xFF1C1C1E)
+val InkRaised = Color(0xFF2C2C2E)
+val InkLift = Color(0xFF3A3A3C)
+val Cream = Color(0xFFFFFFFF)
+val CreamDim = Color(0xFFAEAEB2)
+val CreamFaint = Color(0xFF7C7C80)
+val Citron = Color(0xFF0A84FF)
+val CitronDeep = Color(0xFF0060DF)
+val Ember = Color(0xFFFF453A)
+val Sage = Color(0xFF34C759)
 val Hairline = Color(0x1FFFFFFF)
 
-val Paper = Color(0xFFF3EDE3)
-val PaperRaised = Color(0xFFFFFBF3)
-val PaperInk = Color(0xFF191612)
-val PaperDim = Color(0xFF6E655B)
-val Moss = Color(0xFF3E5B2A)
+val Paper = Color(0xFFF2F2F7)
+val PaperRaised = Color(0xFFFFFFFF)
+val PaperInk = Color(0xFF0A0A0A)
+val PaperDim = Color(0xFF6C6C70)
+val Moss = Color(0xFF0A84FF)
 
 data class YumiPalette(
     val background: Color,
@@ -62,18 +62,18 @@ data class YumiPalette(
 )
 
 private val DarkScheme = darkColorScheme(
-    primary = Citron,
-    onPrimary = Color(0xFF15180A),
-    primaryContainer = Color(0xFF3A431A),
-    onPrimaryContainer = Citron,
-    secondary = Ember,
-    onSecondary = Color(0xFF2A0F07),
-    tertiary = Sage,
-    onTertiary = Color(0xFF0A1C18),
+    primary = Color(0xFF0A84FF),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF0A3D70),
+    onPrimaryContainer = Color(0xFFD6E9FF),
+    secondary = Color(0xFF0A84FF),
+    onSecondary = Color.White,
+    tertiary = Color(0xFF34C759),
+    onTertiary = Color(0xFF04130A),
     background = Ink,
-    onBackground = Cream,
+    onBackground = Color.White,
     surface = InkSoft,
-    onSurface = Cream,
+    onSurface = Color.White,
     surfaceVariant = InkRaised,
     onSurfaceVariant = CreamDim,
     surfaceContainer = InkSoft,
@@ -81,30 +81,30 @@ private val DarkScheme = darkColorScheme(
     surfaceContainerHighest = InkLift,
     outline = Color(0x33FFFFFF),
     outlineVariant = Color(0x1AFFFFFF),
-    error = Color(0xFFFF8A80),
+    error = Color(0xFFFF453A),
 )
 
 private val LightScheme = lightColorScheme(
-    primary = Moss,
-    onPrimary = PaperRaised,
-    primaryContainer = Color(0xFFDCE7C4),
-    onPrimaryContainer = Color(0xFF15200B),
-    secondary = Color(0xFFB4441F),
-    onSecondary = PaperRaised,
-    tertiary = Color(0xFF2F5C4E),
-    onTertiary = PaperRaised,
+    primary = Color(0xFF0A84FF),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFD6E9FF),
+    onPrimaryContainer = Color(0xFF00305C),
+    secondary = Color(0xFF0A84FF),
+    onSecondary = Color.White,
+    tertiary = Color(0xFF34C759),
+    onTertiary = Color.White,
     background = Paper,
     onBackground = PaperInk,
     surface = PaperRaised,
     onSurface = PaperInk,
-    surfaceVariant = Color(0xFFEAE3D7),
+    surfaceVariant = Color(0xFFE5E5EA),
     onSurfaceVariant = PaperDim,
     surfaceContainer = PaperRaised,
-    surfaceContainerHigh = Color(0xFFEFE8DC),
-    surfaceContainerHighest = Color(0xFFE5DDD0),
-    outline = Color(0x33191612),
-    outlineVariant = Color(0x14191612),
-    error = Color(0xFFB3261E),
+    surfaceContainerHigh = Color(0xFFFFFFFF),
+    surfaceContainerHighest = Color(0xFFE5E5EA),
+    outline = Color(0x1F000000),
+    outlineVariant = Color(0x0F000000),
+    error = Color(0xFFFF3B30),
 )
 
 val YumiDisplay = FontFamily(
@@ -121,37 +121,44 @@ val YumiText = FontFamily(
 
 private val YumiTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = YumiDisplay,
-        fontWeight = FontWeight.Normal,
-        fontSize = 64.sp,
-        lineHeight = 62.sp,
-        letterSpacing = (-1.2).sp,
-    ),
-    displayMedium = TextStyle(
-        fontFamily = YumiDisplay,
-        fontSize = 48.sp,
+        fontFamily = YumiText,
+        fontWeight = FontWeight.Bold,
+        fontSize = 44.sp,
         lineHeight = 48.sp,
         letterSpacing = (-0.8).sp,
     ),
+    displayMedium = TextStyle(
+        fontFamily = YumiText,
+        fontWeight = FontWeight.Bold,
+        fontSize = 40.sp,
+        lineHeight = 44.sp,
+        letterSpacing = (-0.6).sp,
+    ),
     displaySmall = TextStyle(
-        fontFamily = YumiDisplay,
-        fontSize = 38.sp,
-        lineHeight = 40.sp,
+        fontFamily = YumiText,
+        fontWeight = FontWeight.Bold,
+        fontSize = 34.sp,
+        lineHeight = 38.sp,
         letterSpacing = (-0.4).sp,
     ),
     headlineLarge = TextStyle(
-        fontFamily = YumiDisplay,
-        fontSize = 32.sp,
+        fontFamily = YumiText,
+        fontWeight = FontWeight.Bold,
+        fontSize = 30.sp,
         lineHeight = 34.sp,
+        letterSpacing = (-0.4).sp,
     ),
     headlineMedium = TextStyle(
-        fontFamily = YumiDisplay,
-        fontSize = 27.sp,
+        fontFamily = YumiText,
+        fontWeight = FontWeight.Bold,
+        fontSize = 26.sp,
         lineHeight = 30.sp,
+        letterSpacing = (-0.2).sp,
     ),
     headlineSmall = TextStyle(
-        fontFamily = YumiDisplay,
-        fontSize = 23.sp,
+        fontFamily = YumiText,
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
         lineHeight = 26.sp,
     ),
     titleLarge = TextStyle(
@@ -241,6 +248,7 @@ fun YumiTheme(
     darkTheme: Boolean = true,
     glass: Boolean = false,
     glassStyle: GlassStyle = GlassStyle.Frosted,
+    accent: Color? = null,
     content: @Composable () -> Unit,
 ) {
     val palette = if (glass) {
@@ -249,31 +257,31 @@ fun YumiTheme(
         if (darkTheme) {
             YumiPalette(
                 background = Ink,
-                surface = Color(0x1FFFFFFF),
-                raised = Color(0x33FFFFFF),
+                surface = Color(0xA62C2C2E),
+                raised = Color(0xCC3A3A3C),
                 text = Cream,
-                textDim = Color(0xC7AFA79B),
-                textFaint = Color(0x8A8A8177),
+                textDim = CreamDim,
+                textFaint = CreamFaint,
                 accent = Citron,
-                accentInk = Color(0xFF15180A),
+                accentInk = Color.White,
                 ember = Ember,
                 sage = Sage,
-                hairline = Color(0x40FFFFFF),
+                hairline = Color(0x33FFFFFF),
                 isDark = true,
             )
         } else {
             YumiPalette(
                 background = Paper,
-                surface = Color(0xABFFFFFF),
-                raised = Color(0xD9FFFFFF),
+                surface = Color(0xD9FFFFFF),
+                raised = Color(0xF2FFFFFF),
                 text = PaperInk,
                 textDim = PaperDim,
-                textFaint = Color(0xFF8C8175),
-                accent = Moss,
-                accentInk = PaperRaised,
-                ember = Color(0xFFB4441F),
-                sage = Color(0xFF2F5C4E),
-                hairline = Color(0x8CFFFFFF),
+                textFaint = Color(0xFF8E8E93),
+                accent = Citron,
+                accentInk = Color.White,
+                ember = Color(0xFFFF3B30),
+                sage = Color(0xFF34C759),
+                hairline = Color(0x1F000000),
                 isDark = false,
             )
         }
@@ -286,7 +294,7 @@ fun YumiTheme(
             textDim = CreamDim,
             textFaint = CreamFaint,
             accent = Citron,
-            accentInk = Color(0xFF15180A),
+            accentInk = Color.White,
             ember = Ember,
             sage = Sage,
             hairline = Hairline,
@@ -296,21 +304,21 @@ fun YumiTheme(
         YumiPalette(
             background = Paper,
             surface = PaperRaised,
-            raised = Color(0xFFEFE8DC),
+            raised = Color(0xFFE5E5EA),
             text = PaperInk,
             textDim = PaperDim,
-            textFaint = Color(0xFF9C9184),
-            accent = Moss,
-            accentInk = PaperRaised,
-            ember = Color(0xFFB4441F),
-            sage = Color(0xFF2F5C4E),
-            hairline = Color(0x1F191612),
+            textFaint = Color(0xFF8E8E93),
+            accent = Citron,
+            accentInk = Color.White,
+            ember = Color(0xFFFF3B30),
+            sage = Color(0xFF34C759),
+            hairline = Color(0x14000000),
             isDark = false,
         )
     }
 
     androidx.compose.runtime.CompositionLocalProvider(
-        LocalYumiPalette provides palette,
+        LocalYumiPalette provides if (accent != null) palette.copy(accent = accent) else palette,
         LocalGlassEnabled provides glass,
         LocalGlassStyle provides glassStyle,
     ) {

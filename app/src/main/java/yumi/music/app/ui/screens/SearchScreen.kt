@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
@@ -89,24 +90,24 @@ fun SearchScreen(
                 top = if (wide) 30.dp else 14.dp,
             ),
         ) {
-            Label("Search · 五源聚合")
-            Spacer(Modifier.height(8.dp))
             Text(
-                text = "找一首，\n刚好合拍的。",
+                text = "搜索",
                 style = if (wide) MaterialTheme.typography.displayMedium
                 else MaterialTheme.typography.displaySmall,
                 color = c.text,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "找到此刻想听的音乐",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.textDim,
             )
             Spacer(Modifier.height(18.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .yumiPanel(18.dp, solid = c.surface)
-                    .border(
-                        width = if (focused) 1.5.dp else 1.dp,
-                        color = if (focused) c.accent else c.hairline,
-                        shape = RoundedCornerShape(18.dp),
-                    )
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (c.isDark) Color(0x1FFFFFFF) else Color(0xFFF0EEF8))
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -120,7 +121,7 @@ fun SearchScreen(
                 Box(Modifier.weight(1f)) {
                     if (state.query.isEmpty()) {
                         Text(
-                            text = "歌名、歌手、专辑，或直接粘贴分享链接",
+                            text = "搜索歌曲 / 专辑 / 作者 / 歌单",
                             style = MaterialTheme.typography.bodyMedium,
                             color = c.textFaint,
                             maxLines = 1,

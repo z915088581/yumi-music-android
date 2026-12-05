@@ -24,6 +24,10 @@ data class PlaybackUiState(
     val durationMs: Int = 0,
     val bufferPercent: Int = 0,
     val mode: Int = MusicService.MODE_LIST,
+    val sleepRemainingMs: Long = 0L,
+    val speed: Float = 1f,
+    val effectMode: Int = 0,
+    val lyricWindow: Boolean = false,
 ) {
     val progress: Float
         get() {
@@ -47,6 +51,9 @@ class PlayerController(context: Context) {
 
     private var pendingQueue: List<Song>? = null
     private var pendingIndex: Int = 0
+    private var pendingEffect: Int? = null
+    private var pendingSpeed: Float? = null
+    private var pendingLyricWindow: Boolean? = null
 
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
@@ -75,6 +82,18 @@ class PlayerController(context: Context) {
             if (queue != null) {
                 pendingQueue = null
                 playNow(queue, pendingIndex)
+            }
+            pendingEffect?.let {
+                runCatching { svc.applyEffect(it) }
+                pendingEffect = null
+            }
+            pendingSpeed?.let {
+                runCatching { svc.setSpeed(it) }
+                pendingSpeed = null
+            }
+            pendingLyricWindow?.let { on ->
+                runCatching { if (on) svc.showLyricWindow() else svc.hideLyricWindow() }
+                pendingLyricWindow = null
             }
             snapshot()
         }
@@ -165,6 +184,35 @@ class PlayerController(context: Context) {
         snapshot()
     }
 
+    fun setSleepTimer(minutes: Int) {
+        runCatching { service?.setSleepTimerMinutes(minutes) }
+        snapshot()
+    }
+
+    fun applyEffect(mode: Int) {
+        val svc = service
+        if (svc == null) pendingEffect = mode else runCatching { svc.applyEffect(mode) }
+        snapshot()
+    }
+
+    fun setSpeed(value: Float) {
+        val v = value.coerceIn(0.5f, 2f)
+        val svc = service
+        if (svc == null) pendingSpeed = v else runCatching { svc.setSpeed(v) }
+        snapshot()
+    }
+
+    /** 开启/关闭桌面歌词悬浮窗；未绑定时等连接后执行。 */
+    fun setLyricWindow(on: Boolean) {
+        val svc = service
+        if (svc == null) {
+            pendingLyricWindow = on
+        } else {
+            runCatching { if (on) svc.showLyricWindow() else svc.hideLyricWindow() }
+        }
+        snapshot()
+    }
+
     /** 播放歌单/收藏的「全部播放」 */
     fun playAll(songs: List<Song>, startIndex: Int = 0) {
         play(songs, startIndex.coerceIn(0, (songs.size - 1).coerceAtLeast(0)))
@@ -197,6 +245,10 @@ class PlayerController(context: Context) {
             durationMs = duration,
             bufferPercent = runCatching { svc.bufferPercent }.getOrDefault(0),
             mode = runCatching { svc.mode }.getOrDefault(MusicService.MODE_LIST),
+            sleepRemainingMs = runCatching { svc.sleepRemainingMs }.getOrDefault(0L),
+            speed = runCatching { svc.speed }.getOrDefault(1f),
+            effectMode = runCatching { svc.effectMode }.getOrDefault(0),
+            lyricWindow = runCatching { svc.isLyricWindowShown }.getOrDefault(false),
         )
     }
 }

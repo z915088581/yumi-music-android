@@ -3,6 +3,8 @@ package yumi.music.app
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -14,6 +16,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -59,13 +65,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kyant.backdrop.backdrops.emptyBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
 import yumi.music.app.design.AmbientBackdrop
+import yumi.music.app.design.LocalGlassBackdrop
 import yumi.music.app.design.LocalGlassEnabled
 import yumi.music.app.design.LocalPlayerBackdrop
 import yumi.music.app.design.liquidClickable
@@ -86,8 +100,7 @@ import yumi.music.app.ui.screens.SearchScreen
 import yumi.music.app.ui.screens.StudioScreen
 import yumi.music.ShareUtil
 import yumi.music.model.Song
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlin.math.roundToInt
 
 private data class TabItem(val tab: Tab, val label: String, val icon: ImageVector)
 
@@ -115,6 +128,8 @@ fun YumiApp(vm: YumiViewModel) {
     val dark by vm.darkTheme.collectAsStateWithLifecycle()
     val glass by vm.glassTheme.collectAsStateWithLifecycle()
     val glassStyle by vm.glassStyle.collectAsStateWithLifecycle()
+    val wallpaper by vm.wallpaperPath.collectAsStateWithLifecycle()
+    val accent by vm.accentColor.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var actionSong by remember { mutableStateOf<Song?>(null) }
@@ -146,9 +161,18 @@ fun YumiApp(vm: YumiViewModel) {
             Modifier.fillMaxSize(),
             coverSeed = player.song?.let { "${it.name}${it.artist}" },
             coverUrl = player.song?.picUrl,
+            wallpaperPath = wallpaper,
         ) {
             // 播放页毛玻璃采样的是“打开播放页那一刻的主界面”，不是只有封面背景
             val contentBackdrop = rememberLayerBackdrop()
+            // 叠层采样：氛围背景（Ambient）+ 页面内容（滚动列表/封面）
+            // 底栏与迷你播放器浮在页面之上，用组合 Backdrop 才能折射出真正经过它们背后的内容
+            val ambientBackdrop = LocalGlassBackdrop.current
+            val pageBackdrop = rememberLayerBackdrop()
+            val overlayBackdrop = rememberCombinedBackdrop(
+                ambientBackdrop ?: emptyBackdrop(),
+                pageBackdrop,
+            )
             Box(
                 Modifier
                     .fillMaxSize()
@@ -156,17 +180,23 @@ fun YumiApp(vm: YumiViewModel) {
             ) {
             if (wide) {
                 Row(Modifier.fillMaxSize()) {
-                    SideRail(
-                        selected = tab,
-                        onSelect = vm::selectTab,
-                    )
+                    CompositionLocalProvider(LocalGlassBackdrop provides overlayBackdrop) {
+                        SideRail(
+                            selected = tab,
+                            onSelect = vm::selectTab,
+                        )
+                    }
                     Column(
                         Modifier
                             .weight(1f)
                             .fillMaxHeight()
                             .statusBarsPadding(),
                     ) {
-                        Box(Modifier.weight(1f)) {
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .layerBackdrop(pageBackdrop),
+                        ) {
                             stateHolder.SaveableStateProvider(tab) {
                                 AppContent(
                                     vm = vm,
@@ -180,21 +210,25 @@ fun YumiApp(vm: YumiViewModel) {
                                     dark = dark,
                                     glass = glass,
                                     glassStyle = glassStyle,
+                                    wallpaperPath = wallpaper,
+                                    accentColor = accent,
                                     wide = true,
                                     bottomPadding = contentBottom,
                                     onLongPress = { actionSong = it },
                                 )
                             }
                         }
-                        MiniPlayer(
-                            state = player,
-                            modifier = Modifier
-                                .padding(horizontal = 24.dp)
-                                .padding(bottom = 14.dp),
-                            onOpen = vm::openPlayer,
-                            onToggle = vm::togglePlay,
-                            onNext = vm::next,
-                        )
+                        CompositionLocalProvider(LocalGlassBackdrop provides overlayBackdrop) {
+                            MiniPlayer(
+                                state = player,
+                                modifier = Modifier
+                                    .padding(horizontal = 24.dp)
+                                    .padding(bottom = 14.dp),
+                                onOpen = vm::openPlayer,
+                                onToggle = vm::togglePlay,
+                                onNext = vm::next,
+                            )
+                        }
                     }
                 }
             } else {
@@ -203,7 +237,11 @@ fun YumiApp(vm: YumiViewModel) {
                         .fillMaxSize()
                         .statusBarsPadding(),
                 ) {
-                    Box(Modifier.weight(1f)) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .layerBackdrop(pageBackdrop),
+                    ) {
                         stateHolder.SaveableStateProvider(tab) {
                             AppContent(
                                 vm = vm,
@@ -217,24 +255,29 @@ fun YumiApp(vm: YumiViewModel) {
                                 dark = dark,
                                 glass = glass,
                                 glassStyle = glassStyle,
+                                wallpaperPath = wallpaper,
+                                accentColor = accent,
                                 wide = false,
                                 bottomPadding = contentBottom,
                                 onLongPress = { actionSong = it },
                             )
                         }
                     }
-                    MiniPlayer(
-                        state = player,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        onOpen = vm::openPlayer,
-                        onToggle = vm::togglePlay,
-                        onNext = vm::next,
-                    )
-                    BottomBar(
-                        selected = tab,
-                        onSelect = vm::selectTab,
-                    )
+                    CompositionLocalProvider(LocalGlassBackdrop provides overlayBackdrop) {
+                        MiniPlayer(
+                            state = player,
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            onOpen = vm::openPlayer,
+                            onToggle = vm::togglePlay,
+                            onNext = vm::next,
+                        )
+                        BottomBar(
+                            selected = tab,
+                            onSelect = vm::selectTab,
+                        )
+                    }
                 }
+            }
             }
 
             // 歌单详情：覆盖主界面，但保留迷你播放器在底部之外
@@ -261,7 +304,6 @@ fun YumiApp(vm: YumiViewModel) {
                         } else null,
                     )
                 }
-            }
             }
 
             // 全屏播放页
@@ -362,6 +404,8 @@ private fun AppContent(
     dark: Boolean,
     glass: Boolean,
     glassStyle: yumi.music.app.design.GlassStyle,
+    wallpaperPath: String,
+    accentColor: Int,
     wide: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
     onLongPress: (Song) -> Unit,
@@ -430,10 +474,23 @@ private fun AppContent(
                 sourceIndex = search.sourceIndex,
                 qualityLabels = vm.repository.qualityLabels,
                 qualityIndex = vm.repository.qualityIndex,
+                effectMode = player.effectMode,
+                speed = player.speed,
+                sleepRemainingMs = player.sleepRemainingMs,
+                lyricWindowOn = player.lyricWindow,
+                wallpaperPath = wallpaperPath,
+                accentColor = accentColor,
                 wide = wide,
                 bottomPadding = bottomPadding,
                 onSource = vm::setSource,
                 onQuality = vm::setQuality,
+                onEffect = vm::setEffect,
+                onSpeed = vm::setSpeed,
+                onSleepTimer = vm::setSleepTimer,
+                onLyricWindow = vm::setLyricWindow,
+                onPickWallpaper = vm::setWallpaper,
+                onClearWallpaper = vm::clearWallpaper,
+                onAccent = vm::setAccentColor,
             )
         }
     }
@@ -453,8 +510,8 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
-                    .liquidGlass(c.isDark, 22.dp, 1f, c.accent.copy(alpha = 0.55f)),
+                    .height(58.dp)
+                    .liquidGlass(c.isDark, 29.dp, 1f, Color.Transparent, lift = true),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 tabItems.forEach { item ->
@@ -502,30 +559,37 @@ private fun TabEntry(
     onClick: () -> Unit,
 ) {
     val c = yumiColors
-    Column(
+    Box(
         modifier = modifier
             .fillMaxHeight()
             .liquidClickable(
                 onClick = onClick,
-                pressedScale = 0.94f,
-                glow = 0.10f,
-                radius = 18.dp,
+                pressedScale = 0.92f,
+                glow = 0.06f,
+                radius = 14.dp,
             ),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            item.icon,
-            contentDescription = item.label,
-            tint = if (active) c.accent else c.textFaint,
-            modifier = Modifier.size(19.dp),
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            item.label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (active) c.accent else c.textFaint,
-        )
+        Box(
+            Modifier
+                .size(44.dp, 30.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                    if (active) {
+                        if (c.isDark) Color(0x33FFFFFF) else Color(0xFFE5E5EA)
+                    } else {
+                        Color.Transparent
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                item.icon,
+                contentDescription = item.label,
+                tint = if (active) c.accent else c.textFaint,
+                modifier = Modifier.size(21.dp),
+            )
+        }
     }
 }
 
@@ -540,7 +604,7 @@ private fun SideRail(selected: Tab, onSelect: (Tab) -> Unit) {
                 if (LocalGlassEnabled.current) {
                     Modifier
                         .padding(vertical = 10.dp, horizontal = 8.dp)
-                        .liquidGlass(c.isDark, 26.dp, 1f, c.accent.copy(alpha = 0.35f))
+                        .liquidGlass(c.isDark, 26.dp, 1f, c.accent.copy(alpha = 0.35f), lift = true)
                 } else {
                     Modifier.background(c.background.copy(alpha = 0.55f))
                 },

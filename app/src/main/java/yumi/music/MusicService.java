@@ -160,6 +160,10 @@ public class MusicService extends Service {
 
     /** 音效模式应用：0关闭 1流行 2摇滚 3古典 4人声（仅记录，播放下次生效由播放器档位决定） */
     private int effectMode = 0;
+    /** 播放倍速 0.5–2.0 */
+    private float speed = 1f;
+    /** 睡眠定时：到点时间戳，0 表示未开启 */
+    private long sleepEndAt = 0L;
     public void applyEffect(int n) {
         effectMode = n;
         try { if (player != null) player.setEffect(n); } catch (Throwable t) { }
@@ -168,6 +172,52 @@ public class MusicService extends Service {
     public int getEffectMode() {
         return effectMode;
     }
+
+    /** 设置倍速；当前正在播放时立即生效。 */
+    public void setSpeed(float s) {
+        if (s < 0.5f) s = 0.5f;
+        if (s > 2f) s = 2f;
+        speed = s;
+        try { if (player != null) player.setSpeed(s); } catch (Throwable t) { }
+    }
+
+    public float getSpeed() {
+        return speed;
+    }
+
+    /** 睡眠定时：分钟数，<=0 取消。到点暂停播放，服务不退出。 */
+    public void setSleepTimerMinutes(int minutes) {
+        mHandler.removeCallbacks(sleepTick);
+        if (minutes <= 0) {
+            sleepEndAt = 0L;
+            return;
+        }
+        sleepEndAt = System.currentTimeMillis() + minutes * 60_000L;
+        mHandler.postDelayed(sleepTick, 1000L);
+    }
+
+    /** 睡眠定时剩余毫秒；0 表示未开启。 */
+    public long getSleepRemainingMs() {
+        long left = sleepEndAt - System.currentTimeMillis();
+        return left > 0 ? left : 0L;
+    }
+
+    private final Runnable sleepTick = new Runnable() {
+        @Override public void run() {
+            if (sleepEndAt <= 0) return;
+            if (System.currentTimeMillis() < sleepEndAt) {
+                mHandler.postDelayed(this, 1000L);
+                return;
+            }
+            sleepEndAt = 0L;
+            try {
+                if (player != null && player.isPlaying()) player.pause();
+                publishState(2);
+                updateFloatUI();
+            } catch (Throwable t) { }
+            savePlaybackState();
+        }
+    };
 
     /** 悬浮窗用主题色：与主界面 SkinStore 的 accent 保持一致 */
     private int themeAccent() {
@@ -199,6 +249,7 @@ public class MusicService extends Service {
             cacheKeepMin = ss.getCacheKeepMin();
         } catch (Throwable t) { }
         try { player.setEffect(effectMode); } catch (Throwable t) { }
+        try { player.setSpeed(speed); } catch (Throwable t) { }
         player.setListener(new SysPlayer.Listener() {
             public void onPrepared() {
                 mHandler.post(new Runnable() {
@@ -1498,6 +1549,7 @@ public class MusicService extends Service {
         try { mHandler.removeCallbacks(mediaRebind); } catch (Throwable t) {}
         try { mHandler.removeCallbacks(autoCacheTick); } catch (Throwable t) {}
         try { mHandler.removeCallbacks(cachePruneTick); } catch (Throwable t) {}
+        try { mHandler.removeCallbacks(sleepTick); } catch (Throwable t) {}
         try {
             if (mediaSession != null) {
                 mediaSession.getClass().getMethod("setActive", boolean.class)
@@ -1509,6 +1561,9 @@ public class MusicService extends Service {
         try { stopForeground(true); } catch (Throwable t) {}
         try {
             hideFloatWindow();
+        } catch (Exception e) {}
+        try {
+            hideLyricWindow();
         } catch (Exception e) {}
         try {
             if (player != null) player.release();
@@ -2215,6 +2270,198 @@ public class MusicService extends Service {
     public boolean isFloatShown() {
         return floatShown;
     }
+
+    // ================= 桌面歌词悬浮窗 =================
+
+    private android.view.WindowManager lwm;
+    private android.view.View lyricWinView;
+    private android.widget.TextView lyricWinMain;
+    private android.widget.TextView lyricWinSub;
+    private android.view.WindowManager.LayoutParams lyricWinLp;
+    private boolean lyricWinShown = false;
+
+    public boolean isLyricWindowShown() {
+        return lyricWinShown;
+    }
+
+    private final Runnable lyricWinTick = new Runnable() {
+        @Override public void run() {
+            if (!lyricWinShown) return;
+            updateLyricWindowText();
+            mHandler.postDelayed(this, 500L);
+        }
+    };
+
+    /** 开启桌面歌词：只显示当前歌词与翻译，可拖动；点一下隐藏。 */
+    public void showLyricWindow() {
+        if (lyricWinShown) return;
+        if (!canDrawOverlay()) return;
+        try {
+            lwm = (android.view.WindowManager) getSystemService(WINDOW_SERVICE);
+            android.widget.LinearLayout root = new android.widget.LinearLayout(this);
+            root.setOrientation(android.widget.LinearLayout.VERTICAL);
+            root.setGravity(android.view.Gravity.CENTER);
+            root.setPadding((int) fdp(18), (int) fdp(9), (int) fdp(18), (int) fdp(9));
+
+            android.graphics.drawable.GradientDrawable bg =
+                    new android.graphics.drawable.GradientDrawable();
+            bg.setColor(0xE61B1F26);
+            bg.setCornerRadius(fdp(18));
+            bg.setStroke(Math.max(1, (int) fdp(1)), 0x33FFFFFF);
+            root.setBackgroundDrawable(bg);
+
+            lyricWinMain = new android.widget.TextView(this);
+            lyricWinMain.setTextColor(0xFFFFFFFF);
+            lyricWinMain.setTextSize(17f);
+            lyricWinMain.setGravity(android.view.Gravity.CENTER);
+            lyricWinMain.setTypeface(null, android.graphics.Typeface.BOLD);
+            lyricWinMain.setSingleLine(true);
+            lyricWinMain.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            root.addView(lyricWinMain, new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));
+
+            lyricWinSub = new android.widget.TextView(this);
+            lyricWinSub.setTextColor(0xB3FFFFFF);
+            lyricWinSub.setTextSize(12f);
+            lyricWinSub.setGravity(android.view.Gravity.CENTER);
+            lyricWinSub.setSingleLine(true);
+            lyricWinSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            lyricWinSub.setVisibility(android.view.View.GONE);
+            android.widget.LinearLayout.LayoutParams subLp =
+                    new android.widget.LinearLayout.LayoutParams(
+                            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            subLp.topMargin = (int) fdp(3);
+            root.addView(lyricWinSub, subLp);
+
+            int wmType = android.view.WindowManager.LayoutParams.TYPE_PHONE;
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                try {
+                    java.lang.reflect.Field f =
+                            android.view.WindowManager.LayoutParams.class.getField(
+                                    "TYPE_APPLICATION_OVERLAY");
+                    wmType = f.getInt(null);
+                } catch (Throwable t) {
+                }
+            }
+            int screenW = getResources().getDisplayMetrics().widthPixels;
+            int screenH = getResources().getDisplayMetrics().heightPixels;
+            lyricWinLp = new android.view.WindowManager.LayoutParams(
+                    Math.max(1, screenW - (int) fdp(40)),
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+                    wmType,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                    android.graphics.PixelFormat.TRANSLUCENT);
+            lyricWinLp.gravity = android.view.Gravity.TOP | android.view.Gravity.LEFT;
+            lyricWinLp.x = (int) fdp(20);
+            lyricWinLp.y = (int) (screenH * 0.70f);
+
+            final float[] down = new float[2];
+            final int[] origin = new int[2];
+            final boolean[] moved = new boolean[1];
+            root.setOnTouchListener(new android.view.View.OnTouchListener() {
+                public boolean onTouch(android.view.View v, android.view.MotionEvent e) {
+                    int action = e.getActionMasked();
+                    if (action == android.view.MotionEvent.ACTION_DOWN) {
+                        down[0] = e.getRawX();
+                        down[1] = e.getRawY();
+                        origin[0] = lyricWinLp.x;
+                        origin[1] = lyricWinLp.y;
+                        moved[0] = false;
+                        return true;
+                    }
+                    if (action == android.view.MotionEvent.ACTION_MOVE) {
+                        int dx = (int) (e.getRawX() - down[0]);
+                        int dy = (int) (e.getRawY() - down[1]);
+                        if (Math.abs(dx) > fdp(8) || Math.abs(dy) > fdp(8)) moved[0] = true;
+                        int sw = getResources().getDisplayMetrics().widthPixels;
+                        int sh = getResources().getDisplayMetrics().heightPixels;
+                        int vw = v.getWidth() > 0 ? v.getWidth() : lyricWinLp.width;
+                        int vh = v.getHeight() > 0 ? v.getHeight() : (int) fdp(60);
+                        lyricWinLp.x = Math.max(0, Math.min(origin[0] + dx, sw - vw));
+                        lyricWinLp.y = Math.max(0, Math.min(origin[1] + dy, sh - vh));
+                        try {
+                            lwm.updateViewLayout(lyricWinView, lyricWinLp);
+                        } catch (Throwable t) {
+                        }
+                        return true;
+                    }
+                    if (action == android.view.MotionEvent.ACTION_UP) {
+                        if (!moved[0]) hideLyricWindow();
+                        return true;
+                    }
+                    return false;
+                }
+            });
+
+            lyricWinView = root;
+            lwm.addView(root, lyricWinLp);
+            lyricWinShown = true;
+            updateLyricWindowText();
+            mHandler.removeCallbacks(lyricWinTick);
+            mHandler.postDelayed(lyricWinTick, 500L);
+        } catch (Throwable t) {
+            lyricWinShown = false;
+        }
+    }
+
+    public void hideLyricWindow() {
+        mHandler.removeCallbacks(lyricWinTick);
+        if (!lyricWinShown) return;
+        try {
+            if (lwm != null && lyricWinView != null) lwm.removeView(lyricWinView);
+        } catch (Throwable t) {
+        }
+        lyricWinView = null;
+        lyricWinMain = null;
+        lyricWinSub = null;
+        lyricWinShown = false;
+    }
+
+    public void toggleLyricWindow() {
+        if (lyricWinShown) hideLyricWindow();
+        else showLyricWindow();
+    }
+
+    private void updateLyricWindowText() {
+        if (!lyricWinShown || lyricWinMain == null) return;
+        String line = "";
+        String trans = "";
+        try {
+            java.util.List<Lyric> list = floatLyrics;
+            if (list != null) {
+                long pos = getPosition();
+                for (int i = 0; i < list.size(); i++) {
+                    Lyric ly = list.get(i);
+                    if (ly == null) continue;
+                    if (ly.time <= pos) {
+                        if (ly.text != null && ly.text.trim().length() > 0) {
+                            line = ly.text.trim();
+                            trans = ly.trans == null ? "" : ly.trans.trim();
+                        }
+                    }
+                }
+            }
+        } catch (Throwable t) {
+        }
+        if (line.length() == 0) {
+            Song s = getCurrentSong();
+            line = (s != null && s.name != null) ? s.name : "YUMI 桌面歌词";
+            trans = "";
+        }
+        lyricWinMain.setText(line);
+        if (lyricWinSub != null) {
+            if (trans.length() > 0) {
+                lyricWinSub.setText(trans);
+                lyricWinSub.setVisibility(android.view.View.VISIBLE);
+            } else {
+                lyricWinSub.setVisibility(android.view.View.GONE);
+            }
+        }
+    }
+
 
     /**
      * v298：一键全检的系统悬浮窗检查。悬浮窗是 WindowManager 独立窗口，

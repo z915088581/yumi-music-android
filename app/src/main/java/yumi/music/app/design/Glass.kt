@@ -2,12 +2,15 @@ package yumi.music.app.design
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +21,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -32,9 +36,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.drawPlainBackdrop
+import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.exposureAdjustment
 import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.InnerShadow
+import com.kyant.backdrop.shadow.Shadow
 import kotlin.random.Random
 
 /**
@@ -196,32 +205,60 @@ private fun DrawScope.drawLiquidGlass(
 /**
  * 玻璃材质修饰符。会自动按 [radius] 裁切，直接套在容器上即可。
  *
- * @param tint 环境色，通常传封面主色或强调色；不传则是中性玻璃。
+ * 完整接入 Backdrop 1.0 管线：真实背景采样 → vibrancy 提亮增艳 → blur → lens 折射/色散，
+ * 再叠加库提供的 Highlight / Shadow / InnerShadow，最后才是自绘的厚度与镜面细节。
+ *
+ * @param tint 环境色，通常传封面主色或强调色；不传则是中性玻璃
+ * @param pressed 按压进度 0..1，按下时折射与色散会明显增强（液体被挤压的手感）
+ * @param lift 是否需要投影，浮在内容之上的底栏 / 播放器传 true
  */
 fun Modifier.liquidGlass(
     dark: Boolean,
     radius: Dp = 22.dp,
     strength: Float = 1f,
     tint: Color = Color.Transparent,
+    pressed: Float = 0f,
+    lift: Boolean = false,
 ): Modifier = composed {
     val style = LocalGlassStyle.current
     val clear = style == GlassStyle.Clear
     val backdrop = LocalGlassBackdrop.current
+    val press = pressed.coerceIn(0f, 1f)
     this
         .clip(RoundedCornerShape(radius))
         .then(
             if (backdrop != null) {
-                Modifier.drawPlainBackdrop(
+                Modifier.drawBackdrop(
                     backdrop = backdrop,
                     shape = { RoundedCornerShape(radius) },
                     effects = {
-                        blur((if (clear) 4f else 7f).dp.toPx())
+                        // 提亮并增艳，避免玻璃后面的内容发灰
+                        vibrancy()
+                        exposureAdjustment(0.04f + 0.03f * press)
+                        blur((if (clear) 3.5f else 6f).dp.toPx() * (1f + 0.35f * press))
                         lens(
                             refractionHeight = (if (clear) 26f else 20f).dp.toPx(),
-                            refractionAmount = (if (clear) 34f else 26f).dp.toPx() * strength,
+                            refractionAmount = (if (clear) 34f else 26f).dp.toPx() *
+                                strength * (0.7f + 0.8f * press),
                             depthEffect = true,
-                            chromaticAberration = clear,
+                            chromaticAberration = clear || press > 0.02f,
                         )
+                    },
+                    highlight = {
+                        Highlight.Default.copy(alpha = (if (clear) 0.9f else 0.55f) * (0.8f + 0.2f * press))
+                    },
+                    shadow = if (lift) {
+                        { Shadow(radius = 22.dp, alpha = 0.34f).copy(alpha = 0.34f) }
+                    } else {
+                        null
+                    },
+                    innerShadow = {
+                        InnerShadow(radius = 16.dp, alpha = if (clear) 0.30f else 0.45f)
+                    },
+                    onDrawSurface = {
+                        if (tint.alpha > 0f) {
+                            drawRect(tint.copy(alpha = tint.alpha * (if (clear) 0.08f else 0.14f)))
+                        }
                     },
                 )
             } else {
@@ -238,8 +275,10 @@ fun Modifier.liquidGlass(
             val frost = List(count) {
                 Offset(rnd.nextFloat() * size.width, rnd.nextFloat() * size.height)
             }
+            // 有真实折射时压低自绘填充，让背景透出来
+            val paintStrength = strength * (if (backdrop != null) 0.72f else 1f)
             onDrawBehind {
-                drawLiquidGlass(dark, r, strength, tint, style)
+                drawLiquidGlass(dark, r, paintStrength, tint, style)
                 val dot = Color.White.copy(
                     alpha = (if (dark) (if (clear) 0.022f else 0.050f) else (if (clear) 0.030f else 0.070f)),
                 )
@@ -257,16 +296,27 @@ fun Modifier.yumiPanel(
     strength: Float = 1f,
     tint: Color = Color.Transparent,
     solid: Color? = null,
+    lift: Boolean = false,
 ): Modifier = composed {
     val glass = LocalGlassEnabled.current
     val c = yumiColors
-    if (glass) {
-        Modifier.liquidGlass(c.isDark, radius, strength, tint)
-    } else {
-        Modifier
-            .clip(RoundedCornerShape(radius))
-            .background(solid ?: c.raised)
-    }
+    Modifier
+        .shadow(
+            elevation = 10.dp,
+            shape = RoundedCornerShape(radius),
+            clip = false,
+            ambientColor = Color.Black.copy(alpha = if (c.isDark) 0.10f else 0.06f),
+            spotColor = Color.Black.copy(alpha = if (c.isDark) 0.16f else 0.10f),
+        )
+        .then(
+            if (glass) {
+                Modifier.liquidGlass(c.isDark, radius, strength, tint, lift = lift)
+            } else {
+                Modifier
+                    .clip(RoundedCornerShape(radius))
+                    .background(solid ?: c.raised)
+            },
+        )
 }
 
 /**
@@ -283,15 +333,25 @@ fun Modifier.glassClickable(
 ): Modifier = composed {
     val c = yumiColors
     val source = rememberPressSource()
+    val pressed by source.collectIsPressedAsState()
+    // 按压进度驱动折射强度：越按越「厚」，松手弹回
+    val press by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 520f),
+        label = "glassPress",
+    )
     Modifier
-        .liquidGlass(c.isDark, radius, strength, tint)
-        // 只保留点击确认后的反馈，玻璃按钮滑动时不再泛白
-        .liquidClickable(
-            onClick = onClick,
+        .liquidGlass(c.isDark, radius, strength, tint, pressed = press)
+        .pressScale(
             source = source,
             pressedScale = pressedScale,
             glow = if (c.isDark) 0.12f else 0.20f,
             radius = radius,
+        )
+        .clickable(
+            interactionSource = source,
+            indication = null,
+            onClick = onClick,
         )
 }
 

@@ -63,54 +63,37 @@ fun MiniPlayer(
     ) {
         val song = state.song ?: return@AnimatedVisibility
         val glass = LocalGlassEnabled.current
-        val tint = seedTint(song.name + song.artist, c.isDark)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(
                     if (glass) {
-                        Modifier.liquidGlass(c.isDark, 22.dp, 1f, tint)
+                        Modifier.liquidGlass(c.isDark, 20.dp, 1f, Color.Transparent, lift = true)
                     } else {
                         Modifier
-                            .clip(RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(20.dp))
                             .background(c.surface.copy(alpha = 0.94f))
-                            .border(1.dp, c.hairline, RoundedCornerShape(22.dp))
+                            .border(1.dp, c.hairline, RoundedCornerShape(20.dp))
                     },
                 ),
         ) {
-            if (glass) {
-                LiquidSheen(Modifier.matchParentSize(), 22.dp)
-            }
-            // 顶部进度
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(2.dp),
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(state.progress)
-                        .height(2.dp)
-                        .background(c.accent),
-                )
-            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .liquidClickable(
                         onClick = onOpen,
-                        pressedScale = 0.99f,
-                        glow = 0.06f,
-                        radius = 22.dp,
+                        pressedScale = 0.995f,
+                        glow = 0.03f,
+                        radius = 20.dp,
                     )
-                    .padding(start = 8.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(start = 8.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CoverArt(
                     url = song.picUrl,
                     seed = song.name + song.artist,
                     modifier = Modifier.size(40.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                 )
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
@@ -140,21 +123,22 @@ fun MiniPlayer(
                         )
                     }
                 }
-                RoundIconButton(
-                    icon = if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (state.playing) "暂停" else "播放",
-                    size = 38.dp,
-                    tint = c.accentInk,
-                    background = c.accent,
-                    onClick = onToggle,
-                )
-                RoundIconButton(
-                    icon = Icons.Rounded.SkipNext,
-                    contentDescription = "下一首",
-                    size = 38.dp,
-                    tint = c.textDim,
-                    onClick = onNext,
-                )
+                IconButton(onClick = onToggle) {
+                    Icon(
+                        imageVector = if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (state.playing) "暂停" else "播放",
+                        tint = c.text,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                IconButton(onClick = onNext) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipNext,
+                        contentDescription = "下一首",
+                        tint = c.textDim,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
         }
     }

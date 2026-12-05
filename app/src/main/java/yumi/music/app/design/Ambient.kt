@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import java.io.File
 import kotlin.math.abs
 import kotlin.random.Random
 
@@ -41,6 +42,7 @@ fun AmbientBackdrop(
     glow: Boolean = true,
     coverSeed: String? = null,
     coverUrl: String? = null,
+    wallpaperPath: String? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val c = yumiColors
@@ -55,7 +57,41 @@ fun AmbientBackdrop(
                 .matchParentSize()
                 .layerBackdrop(backdrop),
         ) {
-        if (glass && !coverUrl.isNullOrBlank() && Build.VERSION.SDK_INT >= 31) {
+        if (!wallpaperPath.isNullOrBlank()) {
+            // 用户自定义壁纸：铺满全屏，轻虚化后压一层可读性遮罩
+            AsyncImage(
+                model = File(wallpaperPath),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = 1.08f
+                        scaleY = 1.08f
+                        alpha = if (c.isDark) 0.92f else 0.96f
+                    }
+                    .blur(6.dp),
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            if (c.isDark) {
+                                listOf(
+                                    Color.Black.copy(alpha = 0.26f),
+                                    Color.Black.copy(alpha = 0.52f),
+                                )
+                            } else {
+                                listOf(
+                                    Color.White.copy(alpha = 0.30f),
+                                    Color.White.copy(alpha = 0.58f),
+                                )
+                            },
+                        ),
+                    ),
+            )
+        } else if (glass && !coverUrl.isNullOrBlank() && Build.VERSION.SDK_INT >= 31) {
             // 真实封面的虚化景：放大 1.25 倍避免模糊后边缘露底
             AsyncImage(
                 model = coverUrl,

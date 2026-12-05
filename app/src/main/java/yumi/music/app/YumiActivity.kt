@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,7 +76,13 @@ class YumiActivity : ComponentActivity() {
             val dark by vm.darkTheme.collectAsStateWithLifecycle()
             val glass by vm.glassTheme.collectAsStateWithLifecycle()
             val glassStyle by vm.glassStyle.collectAsStateWithLifecycle()
-            YumiTheme(darkTheme = false, glass = true, glassStyle = GlassStyle.Clear) {
+            val accent by vm.accentColor.collectAsStateWithLifecycle()
+            YumiTheme(
+                darkTheme = false,
+                glass = true,
+                glassStyle = GlassStyle.Clear,
+                accent = Color(accent),
+            ) {
                 ApplySystemBars(dark = dark)
                 var showSplash by remember { mutableStateOf(true) }
                 LaunchedEffect(Unit) {
