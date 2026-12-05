@@ -408,7 +408,9 @@ public class ShareUtil {
             String typeLabel = isPlaylist ? "SHARED PLAYLIST" : "SHARED TRACK";
             String label = isPlaylist ? "♫" : title.trim().isEmpty() ? "Y" : title.trim().substring(0, 1);
 
-            Bitmap cover = song == null ? null : CoverCache.get(song.picUrl);
+            Bitmap cover = song != null
+                    ? CoverCache.get(song.picUrl)
+                    : (songs != null && !songs.isEmpty() ? CoverCache.get(songs.get(0).picUrl) : null);
             drawVinyl(cv, p, W / 2f, 460, 252, cover, label, isPlaylist, sans);
 
             p.setTypeface(sans);
