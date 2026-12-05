@@ -57,7 +57,9 @@ public class ShareUtil {
     public static final String HOME = DOWNLOAD_URL;
     public static final String SHARE_BASE =
             "https://z915088581.github.io/yumi-music-android/share/";
-    private static final int SHARE_TRACK_LIMIT = 3;
+    private static final int SHARE_TRACK_LIMIT = 20;
+    /** 只为前 3 首解析音频直链，避免歌单链接和分享耗时一起膨胀。 */
+    private static final int SHARE_AUDIO_LIMIT = 3;
     private static final char FIELD = '\u001f';
     private static final char TRACK = '\u001e';
 
@@ -95,15 +97,26 @@ public class ShareUtil {
         return SHARE_BASE + "?d=" + token;
     }
 
-    /** 歌曲分享页：URL-safe Base64 压掉中文百分号编码，链接保持很短。 */
+    /** 歌曲分享页：URL-safe Base64 压掉中文百分号编码；同时带上音源和网页可播地址。 */
     public static String songShareUrl(Song s) {
-        String name = s == null ? "" : oneLine(s.name);
-        String artist = s == null ? "" : oneLine(s.artist);
-        return packedUrl("s" + FIELD + name + FIELD + artist);
+        return songShareUrl(s, null);
     }
 
-    /** 歌单分享页：只带歌单名、总数和前 3 首，完整曲目在 App 内查看。 */
+    public static String songShareUrl(Song s, String audioUrl) {
+        String name = s == null ? "" : oneLine(s.name);
+        String artist = s == null ? "" : oneLine(s.artist);
+        String source = s == null ? "" : oneLine(s.source);
+        String id = songId(s);
+        return packedUrl("s" + FIELD + name + FIELD + artist
+                + FIELD + source + FIELD + id + FIELD + oneLine(audioUrl));
+    }
+
+    /** 歌单分享页：带歌单名、总数和前 20 首；前 3 首可附带网页播放直链。 */
     public static String playlistShareUrl(String name, List<Song> songs) {
+        return playlistShareUrl(name, songs, null);
+    }
+
+    public static String playlistShareUrl(String name, List<Song> songs, List<String> audioUrls) {
         String title = name == null || name.trim().length() == 0 ? "我的歌单" : name.trim();
         int total = songs == null ? 0 : songs.size();
         StringBuilder payload = new StringBuilder("l")
@@ -114,13 +127,52 @@ public class ShareUtil {
             for (int i = 0; i < limit; i++) {
                 Song s = songs.get(i);
                 if (s == null || s.name == null || s.name.trim().length() == 0) continue;
+                String audio = audioUrls != null && i < audioUrls.size() ? audioUrls.get(i) : "";
                 payload.append(FIELD)
                         .append(oneLine(s.name))
                         .append(TRACK)
-                        .append(oneLine(s.artist));
+                        .append(oneLine(s.artist))
+                        .append(TRACK)
+                        .append(oneLine(s.source))
+                        .append(TRACK)
+                        .append(songId(s))
+                        .append(TRACK)
+                        .append(oneLine(audio));
             }
         }
         return packedUrl(payload.toString());
+    }
+
+    private static String songId(Song s) {
+        if (s == null) return "";
+        String id = s.sid != null && s.sid.length() > 0 ? s.sid : String.valueOf(s.id);
+        return "0".equals(id) ? "" : oneLine(id);
+    }
+
+    /**
+     * 分享页是 HTTPS 页面，浏览器不允许直接播放 http 音频。
+     * 各音源 CDN 均支持 HTTPS，统一升级；失败时页面会退回网易云外链。
+     */
+    private static String webAudioUrl(Song s) {
+        if (s == null || s.localPath != null && s.localPath.length() > 0) return "";
+        try {
+            String u = SourceHub.play(s, 0);
+            if (u == null) return "";
+            u = u.trim();
+            if (u.startsWith("//")) u = "https:" + u;
+            if (u.startsWith("http://")) u = "https://" + u.substring(7);
+            return u.startsWith("https://") ? oneLine(u) : "";
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private static List<String> webAudioUrls(List<Song> songs) {
+        List<String> out = new ArrayList<>();
+        if (songs == null) return out;
+        int limit = Math.min(songs.size(), SHARE_AUDIO_LIMIT);
+        for (int i = 0; i < limit; i++) out.add(webAudioUrl(songs.get(i)));
+        return out;
     }
 
     public static String songText(Song s) {
@@ -147,7 +199,8 @@ public class ShareUtil {
         String artist = s == null || s.artist == null ? "" : s.artist;
         String intro = "我在 YUMI 听到《" + name + "》"
                 + (artist.length() > 0 ? " - " + artist : "") + "，在线查看：";
-        shareLinkAsync(c, name, intro, songShareUrl(s), callback);
+        final Song song = s;
+        shareLinkAsync(c, name, intro, () -> songShareUrl(song, webAudioUrl(song)), callback);
     }
 
     public static void sharePlaylistLink(Context c, String name, List<Song> songs, ShareCallback callback) {
@@ -155,19 +208,26 @@ public class ShareUtil {
         int total = songs == null ? 0 : songs.size();
         String intro = "我在 YUMI 分享歌单《" + title + "》"
                 + (total > 0 ? " · " + total + " 首" : "") + "，在线查看：";
-        shareLinkAsync(c, "YUMI 歌单 · " + title, intro, playlistShareUrl(title, songs), callback);
+        final List<Song> list = songs;
+        shareLinkAsync(c, "YUMI 歌单 · " + title, intro,
+                () -> playlistShareUrl(title, list, webAudioUrls(list)), callback);
+    }
+
+    private interface LongUrlBuilder {
+        String build();
     }
 
     private static void shareLinkAsync(
             final Context c,
             final String subject,
             final String intro,
-            final String longUrl,
+            final LongUrlBuilder builder,
             final ShareCallback callback
     ) {
         final Handler main = new Handler(Looper.getMainLooper());
         new Thread(new Runnable() {
             public void run() {
+                String longUrl = builder.build();
                 final String shortUrl = shortenUrl(longUrl);
                 main.post(new Runnable() {
                     public void run() {
@@ -250,12 +310,13 @@ public class ShareUtil {
     private static void copyLinkAsync(
             final Context c,
             final String intro,
-            final String longUrl,
+            final LongUrlBuilder builder,
             final ShareCallback callback
     ) {
         final Handler main = new Handler(Looper.getMainLooper());
         new Thread(new Runnable() {
             public void run() {
+                String longUrl = builder.build();
                 final String shortUrl = shortenUrl(longUrl);
                 main.post(new Runnable() {
                     public void run() {
@@ -281,7 +342,8 @@ public class ShareUtil {
         String artist = s == null || s.artist == null ? "" : s.artist;
         String intro = "我在 YUMI 听到《" + name + "》"
                 + (artist.length() > 0 ? " - " + artist : "") + "，在线查看：";
-        copyLinkAsync(c, intro, songShareUrl(s), callback);
+        final Song song = s;
+        copyLinkAsync(c, intro, () -> songShareUrl(song, webAudioUrl(song)), callback);
     }
 
     public static void copyPlaylistShortLink(Context c, String name, List<Song> songs, ShareCallback callback) {
@@ -289,7 +351,8 @@ public class ShareUtil {
         int total = songs == null ? 0 : songs.size();
         String intro = "我在 YUMI 分享歌单《" + title + "》"
                 + (total > 0 ? " · " + total + " 首" : "") + "，在线查看：";
-        copyLinkAsync(c, intro, playlistShareUrl(title, songs), callback);
+        final List<Song> list = songs;
+        copyLinkAsync(c, intro, () -> playlistShareUrl(title, list, webAudioUrls(list)), callback);
     }
 
     private static void shareText(Context c, String subject, String text) {

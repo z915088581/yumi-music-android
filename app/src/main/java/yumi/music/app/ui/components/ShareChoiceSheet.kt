@@ -151,8 +151,8 @@ fun ShareChoiceSheet(
 
             ShareOption(
                 icon = Icons.Rounded.Link,
-                title = "复制链接",
-                description = "生成短链接并复制，微信 / QQ 粘贴打开",
+                title = "分享链接",
+                description = "生成可播放的分享页，打开系统分享发送给好友",
                 busy = busy == 1,
                 enabled = busy == 0,
                 onClick = {
@@ -161,8 +161,8 @@ fun ShareChoiceSheet(
                         override fun onResult(ok: Boolean, message: String) = handleResult(ok, message)
                     }
                     when (val t = target) {
-                        is ShareContent.SongItem -> ShareUtil.copySongShortLink(context, t.song, callback)
-                        is ShareContent.PlaylistItem -> ShareUtil.copyPlaylistShortLink(context, t.name, t.songs, callback)
+                        is ShareContent.SongItem -> ShareUtil.shareSongLink(context, t.song, callback)
+                        is ShareContent.PlaylistItem -> ShareUtil.sharePlaylistLink(context, t.name, t.songs, callback)
                     }
                 },
             )
@@ -189,7 +189,7 @@ fun ShareChoiceSheet(
 
             Spacer(Modifier.height(14.dp))
             Text(
-                "复制后直接去微信 / QQ 粘贴；海报右下角带下载二维码，扫码即可打开 YUMI MUSIC 最新版。",
+                "链接打开后可直接在线试听单曲或歌单曲目；海报右下角带下载二维码，扫码即可打开 YUMI MUSIC 最新版。",
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textFaint,
             )

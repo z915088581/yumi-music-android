@@ -516,6 +516,87 @@ h1 {
 }
 .btn-ghost:hover { background: rgba(244,238,228,.10); border-color: rgba(244,238,228,.22); }
 .btn svg { width: 15px; height: 15px; flex: 0 0 auto; }
+.btn-play svg { width: 17px; height: 17px; }
+.player-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: 16px;
+  padding: 9px 11px;
+  border: 1px solid var(--line-soft);
+  border-radius: 15px;
+  background:
+    linear-gradient(145deg, rgba(244,238,228,.075), rgba(244,238,228,.025)),
+    rgba(20,18,16,.55);
+  box-shadow: 0 13px 34px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.08);
+}
+.player-card[hidden] { display: none; }
+.player-toggle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--citron);
+  color: #15180a;
+  cursor: pointer;
+  box-shadow: 0 7px 18px rgba(221,244,106,.18);
+}
+.player-toggle svg { width: 14px; height: 14px; }
+.player-toggle:active { transform: scale(.94); }
+.player-main { flex: 1; min-width: 0; }
+.player-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 9px;
+}
+.player-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cream);
+  font-size: 12px;
+  font-weight: 700;
+}
+.player-time {
+  flex: 0 0 auto;
+  color: var(--cream-faint);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .03em;
+}
+.player-seek {
+  width: 100%;
+  height: 16px;
+  margin: 1px 0 0;
+  padding: 0;
+  accent-color: var(--citron);
+  background: transparent;
+  cursor: pointer;
+}
+.player-next {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: 50%;
+  background: rgba(244,238,228,.06);
+  color: var(--cream-dim);
+  cursor: pointer;
+}
+.player-next[hidden] { display: none; }
+.player-next svg { width: 13px; height: 13px; }
+.player-next:hover { color: var(--cream); background: rgba(244,238,228,.11); }
 .hint {
   margin: 15px 0 0;
   color: var(--cream-faint);
@@ -552,8 +633,8 @@ h1 {
 .track-list { display: grid; }
 .track {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) minmax(0, .55fr);
-  align-items: baseline;
+  grid-template-columns: 34px minmax(0, 1fr) minmax(0, .50fr) 28px;
+  align-items: center;
   gap: 8px;
   padding: 11px 4px;
   border-top: 1px solid var(--line-soft);
@@ -561,6 +642,31 @@ h1 {
   transition: background .16s ease;
 }
 .track:hover { background: rgba(244,238,228,.035); }
+.track.is-playing {
+  background: rgba(221,244,106,.055);
+  box-shadow: inset 2px 0 0 var(--citron);
+}
+.track-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--line-soft);
+  border-radius: 50%;
+  background: rgba(244,238,228,.05);
+  color: var(--cream-dim);
+  cursor: pointer;
+  transition: color .16s ease, background .16s ease, border-color .16s ease;
+}
+.track-play svg { width: 11px; height: 11px; }
+.track-play:hover,
+.track.is-playing .track-play {
+  color: #15180a;
+  background: var(--citron);
+  border-color: var(--citron);
+}
 .track-index {
   color: var(--citron);
   font-family: "Instrument Serif", Georgia, serif;
@@ -685,7 +791,7 @@ h1 {
   .wordmark .word-name { font-size: 23px; }
   .share-label { font-size: 8px; letter-spacing: .13em; }
   .track-panel { padding: 15px 14px 7px; border-radius: 19px; }
-  .track { grid-template-columns: 28px minmax(0, 1fr) minmax(0, .45fr); gap: 5px; }
+  .track { grid-template-columns: 26px minmax(0, 1fr) minmax(0, .42fr) 26px; gap: 5px; }
   .track-name { font-size: 12px; }
   .track-artist { font-size: 10px; }
   .footer { justify-content: center; text-align: center; }
@@ -758,7 +864,11 @@ h1 {
         <span class="chip">SHARE CARD</span>
       </div>
       <div class="actions">
-        <a class="btn btn-primary" href="https://github.com/z915088581/yumi-music-android/releases/latest">
+        <button class="btn btn-primary btn-play" id="playMain" type="button">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6c0 .8.9 1.3 1.6.9l10.7-6.8c.7-.4.7-1.4 0-1.8L9.6 4.3c-.7-.4-1.6.1-1.6.9Z"/></svg>
+          <span id="playMainLabel">播放这首歌</span>
+        </button>
+        <a class="btn btn-ghost" href="https://github.com/z915088581/yumi-music-android/releases/latest">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 20h16"/></svg>
           下载 YUMI Music
         </a>
@@ -771,7 +881,23 @@ h1 {
           再次分享
         </button>
       </div>
-      <p class="hint" id="hint">在 <strong>YUMI Music</strong> 中打开，继续听完整内容。</p>
+      <div class="player-card" id="playerCard" hidden>
+        <button class="player-toggle" id="playerToggle" type="button" aria-label="播放或暂停">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6c0 .8.9 1.3 1.6.9l10.7-6.8c.7-.4.7-1.4 0-1.8L9.6 4.3c-.7-.4-1.6.1-1.6.9Z"/></svg>
+        </button>
+        <div class="player-main">
+          <div class="player-line">
+            <span class="player-title" id="playerTitle">—</span>
+            <span class="player-time" id="playerTime">0:00</span>
+          </div>
+          <input class="player-seek" id="playerSeek" type="range" min="0" max="1000" value="0" step="1" aria-label="播放进度">
+        </div>
+        <button class="player-next" id="playerNext" type="button" aria-label="下一首" hidden>
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5.2v13.6c0 .8.9 1.3 1.6.9l9.4-6.8c.7-.4.7-1.4 0-1.8L7.6 4.3c-.7-.4-1.6.1-1.6.9Z"/><rect x="16.5" y="5" width="2.4" height="14" rx="1"/></svg>
+        </button>
+      </div>
+      <audio id="pageAudio" preload="metadata" playsinline></audio>
+      <p class="hint" id="hint">点击播放，在线试听这首歌；在 <strong>YUMI Music</strong> 中收藏完整版本。</p>
     </div>
   </section>
 
@@ -786,7 +912,7 @@ h1 {
 
   <footer class="footer">
     <span class="footer-brand">YUMI <span>Music</span></span>
-    <span>分享来自 YUMI Music · 页面仅展示歌曲信息</span>
+    <span>分享来自 YUMI Music · 页面支持在线试听</span>
     <a href="https://github.com/z915088581/yumi-music-android/releases/latest">获取 App</a>
   </footer>
 </main>
@@ -832,8 +958,14 @@ h1 {
         if (kind === "list") {
           const total = Math.max(0, parseInt(parts[2], 10) || 0);
           const compactTracks = parts.slice(3, 3 + limit).map((line) => {
-            const fields = line.split("\u001e");
-            return { name: clean(fields[0], 160), artist: clean(fields[1] || "", 100) };
+            const fields = String(line).replace(/\u001e+$/, "").split("\u001e");
+            return {
+              name: clean(fields[0], 160),
+              artist: clean(fields[1] || "", 100),
+              source: clean(fields[2] || "", 20).toLowerCase(),
+              id: clean(fields[3] || "", 80),
+              url: safeUrl(fields[4] || ""),
+            };
           }).filter((t) => t.name);
           return {
             type: "list",
@@ -848,6 +980,9 @@ h1 {
           type: "song",
           title: clean(parts[1], 220) || "一首好歌",
           artist: clean(parts[2], 120),
+          source: clean(parts[3] || "", 20).toLowerCase(),
+          id: clean(parts[4] || "", 80),
+          url: safeUrl(parts[5] || ""),
           cover: "",
           declaredCount: 0,
           tracks: [],
@@ -859,12 +994,21 @@ h1 {
     const legacyTracks = String(q.get("s") || "").split("\n").filter(Boolean).slice(0, limit)
       .map((line) => {
         const fields = line.split("\t");
-        return { name: clean(fields[0], 160), artist: clean(fields[1] || "", 100) };
+        return {
+          name: clean(fields[0], 160),
+          artist: clean(fields[1] || "", 100),
+          source: clean(q.get("src"), 20).toLowerCase(),
+          id: clean(q.get("id"), 80),
+          url: safeUrl(q.get("u")),
+        };
       }).filter((t) => t.name);
     return {
       type: legacyType,
       title: legacyTitle,
       artist: clean(q.get("a"), 120),
+      source: clean(q.get("src"), 20).toLowerCase(),
+      id: clean(q.get("id"), 80),
+      url: safeUrl(q.get("u")),
       cover: safeUrl(q.get("p")),
       declaredCount: Math.max(0, parseInt(q.get("c"), 10) || 0),
       tracks: legacyTracks,
@@ -872,7 +1016,129 @@ h1 {
   };
 
   const data = readShareData();
-  const { type, title, artist, cover, declaredCount, tracks } = data;
+  const { type, title, artist, cover, source, id, url, declaredCount, tracks } = data;
+
+  const audio = el("pageAudio");
+  const queue = type === "list" ? tracks : [{ name: title, artist, source, id, url }];
+  let current = -1;
+  let outerFallbackTried = false;
+
+  const PLAY_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6c0 .8.9 1.3 1.6.9l10.7-6.8c.7-.4.7-1.4 0-1.8L9.6 4.3c-.7-.4-1.6.1-1.6.9Z"/></svg>';
+  const PAUSE_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="3.6" height="14" rx="1.2"/><rect x="13.9" y="5" width="3.6" height="14" rx="1.2"/></svg>';
+
+  const streamFor = (track) => {
+    if (!track) return "";
+    if (track.url) return safeUrl(track.url);
+    if (track.source === "netease" && track.id) {
+      return "https://music.163.com/song/media/outer/url?id=" + encodeURIComponent(track.id) + ".mp3";
+    }
+    return "";
+  };
+
+  const fmtTime = (seconds) => {
+    if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
+    const total = Math.floor(seconds);
+    const m = Math.floor(total / 60);
+    const sec = total % 60;
+    return m + ":" + String(sec).padStart(2, "0");
+  };
+
+  const syncPlayState = () => {
+    const playing = current >= 0 && !audio.paused && !audio.ended;
+    el("playerToggle").innerHTML = playing ? PAUSE_ICON : PLAY_ICON;
+    const mainIcon = el("playMain").querySelector("svg");
+    if (mainIcon) mainIcon.outerHTML = playing ? PAUSE_ICON : PLAY_ICON;
+    const idleLabel = type === "list"
+      ? (queue.length > 0 ? "播放全部" : "在 App 播放")
+      : (streamFor(queue[0]) ? "播放这首歌" : "在 App 播放");
+    el("playMainLabel").textContent = playing ? "暂停播放" : idleLabel;
+    document.querySelectorAll(".track").forEach((row, index) => {
+      row.classList.toggle("is-playing", index === current);
+    });
+    document.querySelectorAll(".track-play").forEach((button, index) => {
+      button.innerHTML = index === current && playing ? PAUSE_ICON : PLAY_ICON;
+    });
+    el("playerNext").hidden = type !== "list" || queue.length < 2;
+  };
+
+  const showPlayer = () => {
+    el("playerCard").hidden = false;
+    syncPlayState();
+  };
+
+  const playTrack = (index) => {
+    const track = queue[index];
+    if (!track || !track.name) return;
+    const src = streamFor(track);
+    if (!src) {
+      showToast("该音源暂不支持网页播放，请下载 App 收听");
+      return;
+    }
+    if (current !== index) {
+      current = index;
+      outerFallbackTried = false;
+      audio.src = src;
+      el("playerTitle").textContent = track.name;
+      el("playerTime").textContent = "0:00";
+      el("playerSeek").value = "0";
+    }
+    showPlayer();
+    audio.play().catch(() => {
+      if (outerFallbackTried) return;
+      showToast("浏览器拦截了播放，请再点一次");
+      syncPlayState();
+    });
+  };
+
+  audio.addEventListener("play", syncPlayState);
+  audio.addEventListener("pause", syncPlayState);
+  audio.addEventListener("timeupdate", () => {
+    const duration = audio.duration;
+    el("playerTime").textContent = fmtTime(audio.currentTime)
+      + (Number.isFinite(duration) && duration > 0 ? " / " + fmtTime(duration) : "");
+    if (Number.isFinite(duration) && duration > 0) {
+      el("playerSeek").value = String(Math.round(audio.currentTime / duration * 1000));
+    }
+  });
+  audio.addEventListener("ended", () => {
+    if (type === "list" && current >= 0 && current < queue.length - 1) playTrack(current + 1);
+    else syncPlayState();
+  });
+  audio.addEventListener("error", () => {
+    const track = queue[current];
+    if (track && !outerFallbackTried && track.source === "netease" && track.id) {
+      const outer = "https://music.163.com/song/media/outer/url?id="
+        + encodeURIComponent(track.id) + ".mp3";
+      if (audio.src !== outer) {
+        outerFallbackTried = true;
+        audio.src = outer;
+        audio.play().catch(() => {});
+        return;
+      }
+    }
+    showToast("暂时无法在线播放，请在 YUMI App 内收听");
+    syncPlayState();
+  });
+  el("playerSeek").addEventListener("input", () => {
+    if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+    audio.currentTime = audio.duration * Number(el("playerSeek").value) / 1000;
+  });
+  el("playerToggle").addEventListener("click", () => {
+    if (current < 0) playTrack(0);
+    else if (audio.paused) audio.play().catch(() => showToast("浏览器拦截了播放，请再点一次"));
+    else audio.pause();
+  });
+  el("playerNext").addEventListener("click", () => {
+    if (type === "list" && current >= 0 && current < queue.length - 1) playTrack(current + 1);
+  });
+  el("playMain").addEventListener("click", () => {
+    if (current >= 0 && !audio.paused) {
+      audio.pause();
+      return;
+    }
+    if (queue.length === 0) showToast("这个分享里没有可播放的曲目");
+    else playTrack(0);
+  });
 
   document.title = title + " · YUMI Music 分享";
   el("title").textContent = title;
@@ -899,7 +1165,8 @@ h1 {
     makeChip("PLAYLIST", true);
     makeChip(total > 0 ? total + " TRACKS" : "YUMI MUSIC");
     makeChip("AFTERGLOW");
-    el("hint").innerHTML = "在 <strong>YUMI Music</strong> 中打开，查看完整歌单并播放。";
+    el("playMainLabel").textContent = tracks.length > 0 ? "播放全部" : "在 App 播放";
+    el("hint").innerHTML = "点击曲目即可在线试听；完整歌单请在 <strong>YUMI Music</strong> 中查看。";
     el("trackPanel").hidden = false;
     el("trackCount").textContent = total > 0 ? total + " 首" : "";
     if (tracks.length === 0) {
@@ -920,7 +1187,17 @@ h1 {
         const by = document.createElement("span");
         by.className = "track-artist";
         by.textContent = track.artist || "—";
-        row.append(num, name, by);
+        const play = document.createElement("button");
+        play.className = "track-play";
+        play.type = "button";
+        play.dataset.index = String(index);
+        play.setAttribute("aria-label", "播放 " + track.name);
+        play.innerHTML = PLAY_ICON;
+        play.addEventListener("click", (event) => {
+          event.stopPropagation();
+          playTrack(index);
+        });
+        row.append(num, name, by, play);
         el("trackList").appendChild(row);
       });
     }
@@ -949,7 +1226,8 @@ h1 {
     makeChip("TRACK", true);
     if (artist) makeChip(artist);
     makeChip("YUMI MUSIC");
-    el("hint").innerHTML = "在 <strong>YUMI Music</strong> 中打开，播放并收藏这首歌。";
+    el("playMainLabel").textContent = streamFor(queue[0]) ? "播放这首歌" : "在 App 播放";
+    el("hint").innerHTML = "点击播放，在线试听这首歌；在 <strong>YUMI Music</strong> 中收藏完整版本。";
     if (cover) {
       const img = el("coverImage");
       img.src = cover;
