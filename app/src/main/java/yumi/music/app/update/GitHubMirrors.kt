@@ -81,7 +81,7 @@ internal class MirrorPicker(context: Context) {
     suspend fun fastestForApi(apiUrl: String): GitHubEndpoint {
         val cached = cached("mirror_api", 30 * 60_000L)
         if (cached != null) return cached
-        val best = measureAll(apiUrl, 24 * 1024, 4_000L)
+        val best = measureAll(apiUrl, 24 * 1024, 6_000L)
             .maxByOrNull { it.bytes.toDouble() / max(it.elapsedMs, 1L) }
             ?.endpoint
             ?: GITHUB_ENDPOINTS.first()
@@ -93,7 +93,7 @@ internal class MirrorPicker(context: Context) {
     suspend fun fastestForDownload(assetUrl: String): GitHubEndpoint {
         val cached = cached("mirror_dl", 20 * 60_000L)
         if (cached != null) return cached
-        val best = measureAll(assetUrl, 96 * 1024, 4_500L)
+        val best = measureAll(assetUrl, 96 * 1024, 6_000L)
             .maxByOrNull { it.bytes.toDouble() / max(it.elapsedMs, 1L) }
             ?.endpoint
             ?: GITHUB_ENDPOINTS.first()
@@ -125,8 +125,8 @@ internal class MirrorPicker(context: Context) {
         val conn = openGitHubConnection(
             endpoint.wrap(target),
             "bytes=0-${sampleBytes - 1}",
-            connectTimeoutMs = 2_500,
-            readTimeoutMs = 3_200,
+            connectTimeoutMs = 4_000,
+            readTimeoutMs = 5_000,
         )
         return try {
             val code = conn.responseCode

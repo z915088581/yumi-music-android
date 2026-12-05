@@ -148,8 +148,8 @@ fun StudioScreen(
         item { UpdateCard(number = "06") }
 
         item {
-            SettingCard(number = "07", title = "关于 YUMI 2.9", desc = "") {
-                InfoRow("版本", "2.9.9 · 通透玻璃")
+            SettingCard(number = "07", title = "关于 YUMI", desc = "") {
+                InfoRow("版本", "${BuildConfig.VERSION_NAME} · 通透玻璃")
                 InfoRow("最低系统", "Android 10（API 29）")
                 InfoRow("界面", "Jetpack Compose · Material 3")
                 InfoRow("后端", "SourceHub / MusicService 原样保留")

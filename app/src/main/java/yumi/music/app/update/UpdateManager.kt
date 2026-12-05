@@ -141,7 +141,8 @@ class UpdateManager(private val context: Context) {
 
         val picker = MirrorPicker(context)
         val best = picker.fastestForDownload(info.apkUrl)
-        val candidates = if (best.direct) listOf(best) else listOf(best, GITHUB_ENDPOINTS.first())
+        // 直连被墙时不能只试 direct：把其余镜像全部作为后备，避免一次超时就宣告下载失败。
+        val candidates = listOf(best) + GITHUB_ENDPOINTS.filter { it.id != best.id }
         var total = info.size
 
         var completed = false
