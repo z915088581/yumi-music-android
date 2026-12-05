@@ -17,7 +17,7 @@ android {
         targetSdk 35
         // 历史版本包统一 999999，安装器才允许低版本覆盖；新旧由 versionName 判断
         versionCode 999999
-        versionName "2.10.3"
+        versionName "2.10.4"
     }
 
     // 开源仓库不提交签名文件：本地放置 yumi.keystore + keystore.properties 时走正式签名，

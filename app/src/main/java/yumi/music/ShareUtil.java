@@ -184,7 +184,11 @@ public class ShareUtil {
         }, "yumi-share-link").start();
     }
 
-    /** TinyURL 对较长的分享页可用；v.gd 作为短链接兜底。 */
+    /**
+     * 短链只接受真实带 alias 的 TinyURL，并且必须 301 到 YUMI 分享页。
+     * 之前只看响应里是否包含 tinyurl.com，遇到服务端异常返回裸域名时会把
+     * https://tinyurl.com 本身发出去，微信/QQ 打开就是 TinyURL 首页。
+     */
     private static String shortenUrl(String url) {
         String encoded;
         try {
@@ -192,38 +196,100 @@ public class ShareUtil {
         } catch (Throwable t) {
             return null;
         }
-        String[] endpoints = {
-                "https://tinyurl.com/api-create.php?url=" + encoded,
-                "https://v.gd/create.php?format=simple&url=" + encoded,
-        };
-        for (String endpoint : endpoints) {
-            HttpURLConnection conn = null;
-            try {
-                conn = (HttpURLConnection) new URL(endpoint).openConnection();
-                conn.setConnectTimeout(7_000);
-                conn.setReadTimeout(7_000);
-                conn.setRequestProperty("User-Agent", "YUMI-MUSIC/" + BuildConfig.VERSION_NAME);
-                if (conn.getResponseCode() != 200) continue;
-                BufferedReader reader = new BufferedReader(
-                        new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
-                StringBuilder sb = new StringBuilder();
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    sb.append(line);
-                    if (sb.length() > 300) break;
-                }
-                reader.close();
-                String body = sb.toString().trim();
-                if (body.startsWith("https://") && body.length() < 220
-                        && (body.contains("tinyurl.com") || body.contains("v.gd/"))) {
-                    return body;
-                }
-            } catch (Throwable ignored) {
-            } finally {
-                if (conn != null) conn.disconnect();
+        String endpoint = "https://tinyurl.com/api-create.php?url=" + encoded;
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(endpoint).openConnection();
+            conn.setConnectTimeout(7_000);
+            conn.setReadTimeout(7_000);
+            conn.setRequestProperty("User-Agent", "YUMI-MUSIC/" + BuildConfig.VERSION_NAME);
+            if (conn.getResponseCode() != 200) return null;
+            BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                sb.append(line);
+                if (sb.length() > 300) break;
             }
+            reader.close();
+            String shortUrl = sb.toString().trim();
+            if (!shortUrl.matches("https://tinyurl\\.com/[A-Za-z0-9_-]+")) return null;
+            if (!shortLinkResolves(shortUrl, url)) return null;
+            return shortUrl;
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
         }
-        return null;
+    }
+
+    /** 校验短链确实 301 到分享页，避免把短链服务首页当成分享链接。 */
+    private static boolean shortLinkResolves(String shortUrl, String original) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(shortUrl).openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(5_000);
+            conn.setReadTimeout(5_000);
+            conn.setRequestProperty("User-Agent", "YUMI-MUSIC/" + BuildConfig.VERSION_NAME);
+            int code = conn.getResponseCode();
+            String location = conn.getHeaderField("Location");
+            if (code >= 300 && code < 400 && location != null) {
+                String destination = Uri.decode(location);
+                return destination.startsWith(SHARE_BASE) && destination.contains("d=");
+            }
+        } catch (Throwable ignored) {
+            return false;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+        return false;
+    }
+
+    private static void copyLinkAsync(
+            final Context c,
+            final String intro,
+            final String longUrl,
+            final ShareCallback callback
+    ) {
+        final Handler main = new Handler(Looper.getMainLooper());
+        new Thread(new Runnable() {
+            public void run() {
+                final String shortUrl = shortenUrl(longUrl);
+                main.post(new Runnable() {
+                    public void run() {
+                        String finalUrl = shortUrl == null ? longUrl : shortUrl;
+                        try {
+                            ClipboardManager cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
+                            cm.setPrimaryClip(ClipData.newPlainText("YUMI 分享", intro + finalUrl));
+                            String message = shortUrl == null ? "短链生成失败，已复制分享页直链" : "短链接已复制";
+                            Toast.makeText(c, message, Toast.LENGTH_SHORT).show();
+                            if (callback != null) callback.onResult(true, message);
+                        } catch (Throwable t) {
+                            Toast.makeText(c, "复制失败", Toast.LENGTH_SHORT).show();
+                            if (callback != null) callback.onResult(false, "复制失败");
+                        }
+                    }
+                });
+            }
+        }, "yumi-copy-link").start();
+    }
+
+    public static void copySongShortLink(Context c, Song s, ShareCallback callback) {
+        String name = s == null ? "这首歌" : (s.name == null ? "这首歌" : s.name);
+        String artist = s == null || s.artist == null ? "" : s.artist;
+        String intro = "我在 YUMI 听到《" + name + "》"
+                + (artist.length() > 0 ? " - " + artist : "") + "，在线查看：";
+        copyLinkAsync(c, intro, songShareUrl(s), callback);
+    }
+
+    public static void copyPlaylistShortLink(Context c, String name, List<Song> songs, ShareCallback callback) {
+        String title = name == null || name.trim().length() == 0 ? "我的歌单" : name.trim();
+        int total = songs == null ? 0 : songs.size();
+        String intro = "我在 YUMI 分享歌单《" + title + "》"
+                + (total > 0 ? " · " + total + " 首" : "") + "，在线查看：";
+        copyLinkAsync(c, intro, playlistShareUrl(title, songs), callback);
     }
 
     private static void shareText(Context c, String subject, String text) {
@@ -750,25 +816,7 @@ public class ShareUtil {
     // ---------------------------------------------------------------- 兼容旧分享入口
 
     public static void copy(final Activity a, final Song s) {
-        new Thread(new Runnable() {
-            public void run() {
-                final String url = shortenUrl(songShareUrl(s));
-                a.runOnUiThread(new Runnable() {
-                    public void run() {
-                        try {
-                            String text = s == null ? "我在用 YUMI 听歌，在线看看：" + (url == null ? songShareUrl(null) : url)
-                                    : "我在 YUMI 听到《" + (s.name == null ? "这首歌" : s.name) + "》，在线查看："
-                                    + (url == null ? songShareUrl(s) : url);
-                            ClipboardManager cm = (ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
-                            cm.setPrimaryClip(ClipData.newPlainText("YUMI 分享", text));
-                            Toast.makeText(a, url == null ? "文案已复制" : "短链接已复制", Toast.LENGTH_SHORT).show();
-                        } catch (Throwable t) {
-                            Toast.makeText(a, "复制失败", Toast.LENGTH_SHORT).show();
-                        }
-                    }
-                });
-            }
-        }).start();
+        copySongShortLink(a, s, null);
     }
 
     public static void system(Activity a, Song s) {
