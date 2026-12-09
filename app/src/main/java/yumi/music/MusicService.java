@@ -13,6 +13,7 @@ import android.media.AudioManager;
 import android.media.session.PlaybackState;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
+import android.graphics.drawable.Icon;
 import android.os.Binder;
 import android.os.Handler;
 import android.os.IBinder;
@@ -364,8 +365,7 @@ public class MusicService extends Service {
         if (android.os.Build.VERSION.SDK_INT < 21) return;
         if (mediaSession != null) {
             try {
-                boolean active = !appUiVisible
-                        && new yumi.music.store.SkinStore(this).isCtrlOn();
+                boolean active = new yumi.music.store.SkinStore(this).isCtrlOn();
                 mediaSession.getClass().getMethod("setActive", boolean.class)
                         .invoke(mediaSession, Boolean.valueOf(active));
             } catch (Throwable ignored) { }
@@ -404,8 +404,7 @@ public class MusicService extends Service {
             ms.setCallback(cb);
             ms.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS
                     | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
-            boolean active = !appUiVisible
-                    && new yumi.music.store.SkinStore(this).isCtrlOn();
+            boolean active = new yumi.music.store.SkinStore(this).isCtrlOn();
             ms.setActive(active);
             mediaSession = ms;
             mediaSessionCallback = cb;
@@ -1128,8 +1127,7 @@ public class MusicService extends Service {
         appUiVisible = visible;
         if (mediaSession != null) {
             try {
-                boolean on = !visible
-                        && new yumi.music.store.SkinStore(this).isCtrlOn();
+                boolean on = new yumi.music.store.SkinStore(this).isCtrlOn();
                 mediaSession.getClass().getMethod("setActive", boolean.class)
                         .invoke(mediaSession, Boolean.valueOf(on));
             } catch (Throwable ignored) { }
@@ -1149,7 +1147,7 @@ public class MusicService extends Service {
                                 getPackageName(), MediaButtonReceiver.class.getName()));
                     }
                     if (android.os.Build.VERSION.SDK_INT >= 21) setupMediaSession();
-                    if (mediaSession != null && !appUiVisible) {
+                    if (mediaSession != null) {
                         mediaSession.getClass().getMethod("setActive", boolean.class)
                                 .invoke(mediaSession, Boolean.TRUE);
                     }
@@ -1246,27 +1244,51 @@ public class MusicService extends Service {
     }
 
     private Notification buildStatusNotification() {
-        // v385：App 在前台时不显示顶部媒体条（会与底部播放栏重复）；
-        // 关掉状态栏插件后也只保留一条静默的前台通知，不再显示“车载音乐运行中”。
-        boolean rich = statusBarPluginOn() && !appUiVisible && !processUiVisible;
+        // 状态栏插件开启且有歌曲时始终显示完整媒体条，前台/后台都能操作；
+        // 关掉插件或没有歌曲时只保留一条静默的前台通知。
         int ac = themeAccent();
         Song s = getCurrentSong();
+        boolean rich = statusBarPluginOn() && (s != null || isPlaying());
         String title = s == null ? "YUMI MUSIC" : (s.name == null ? "YUMI MUSIC" : s.name);
         String artist = s == null ? "车载音乐运行中"
                 : (s.artist == null ? "" : s.artist);
         Notification.Builder b = new Notification.Builder(this);
         if (rich) {
             ensureNotificationChannel(b);
-            b.setSmallIcon(android.R.drawable.ic_media_play)
+            int coverSize = (int) (64 * getResources().getDisplayMetrics().density);
+            android.graphics.Bitmap cover = notifCoverBitmap;
+            if (cover == null) cover = IconFactory.defaultCover(ac, coverSize);
+            String lyric = currentLyricLine();
+            Notification.Action prev = mediaAction(IconFactory.PREV, "上一曲", 101, CMD_PREV);
+            Notification.Action toggle = mediaAction(
+                    isPlaying() ? IconFactory.PAUSE : IconFactory.PLAY,
+                    isPlaying() ? "暂停" : "播放", 102, CMD_TOGGLE);
+            Notification.Action next = mediaAction(IconFactory.NEXT, "下一曲", 103, CMD_NEXT);
+            b.setSmallIcon(R.drawable.ic_stat_music)
                     .setOngoing(true)
                     .setOnlyAlertOnce(true)
                     .setShowWhen(false)
                     .setPriority(Notification.PRIORITY_LOW)
+                    .setCategory(Notification.CATEGORY_TRANSPORT)
+                    .setVisibility(Notification.VISIBILITY_PUBLIC)
+                    .setColor(ac)
                     .setContentIntent(openAppPendingIntent())
-                    .setContent(buildStatusRemoteViews(ac, s, title, artist))
+                    .setLargeIcon(cover)
                     .setTicker(title + (artist.length() > 0 ? " · " + artist : ""))
                     .setContentTitle(title)
-                    .setContentText(artist);
+                    .setContentText(artist)
+                    .addAction(prev)
+                    .addAction(toggle)
+                    .addAction(next);
+            if (lyric.length() > 0) b.setSubText(lyric);
+            Notification.MediaStyle style = new Notification.MediaStyle()
+                    .setShowActionsInCompactView(0, 1, 2);
+            if (mediaSession instanceof MediaSession) {
+                try {
+                    style.setMediaSession(((MediaSession) mediaSession).getSessionToken());
+                } catch (Throwable ignored) { }
+            }
+            b.setStyle(style);
         } else {
             // 静默前台通知：透明图标、无文字、无声音，只用于保住 Service 不被系统回收。
             // 与媒体条共用同一通知渠道，避免同一个前台通知 id 切换渠道时旧通知残留。
@@ -1301,7 +1323,7 @@ public class MusicService extends Service {
             rv.setTextColor(R.id.nsLyric, ac);
         } catch (Throwable t) {
         }
-        int coverSize = (int) (48 * getResources().getDisplayMetrics().density);
+        int coverSize = (int) (64 * getResources().getDisplayMetrics().density);
         String url = s == null || s.picUrl == null ? "" : s.picUrl;
         loadNotificationCover(url, ac, coverSize);
         android.graphics.Bitmap cb = notifCoverBitmap;
@@ -1328,6 +1350,14 @@ public class MusicService extends Service {
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (android.os.Build.VERSION.SDK_INT >= 31) flags |= PI_IMMUTABLE;
         return PendingIntent.getService(this, request, i, flags);
+    }
+
+    /** 通知栏 MediaStyle 的上一曲/播放暂停/下一曲动作。 */
+    private Notification.Action mediaAction(int iconType, String title, int request, String action) {
+        int size = (int) (24 * getResources().getDisplayMetrics().density);
+        Icon icon = Icon.createWithBitmap(IconFactory.icon(iconType, 0xFFFFFFFF, size));
+        return new Notification.Action.Builder(icon, title, servicePendingIntent(request, action))
+                .build();
     }
 
     private PendingIntent openAppPendingIntent() {
