@@ -47,6 +47,7 @@ class PlayerController(context: Context) {
 
     private var pendingQueue: List<Song>? = null
     private var pendingIndex: Int = 0
+    private var pendingEffect: Int? = null
 
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
@@ -67,6 +68,10 @@ class PlayerController(context: Context) {
             runCatching { svc.setAppUiVisible(true) }
             runCatching { svc.hideFloatWindow() }
             runCatching { svc.hideFloatingWindow() }
+            pendingEffect?.let { index ->
+                pendingEffect = null
+                runCatching { svc.applyEffect(index) }
+            }
             if (!restored) {
                 restored = true
                 runCatching { svc.restorePlaybackIfNeeded() }
@@ -156,6 +161,17 @@ class PlayerController(context: Context) {
 
     fun cycleMode() {
         runCatching { service?.nextMode() }
+        snapshot()
+    }
+
+    /** 切换音效预设：服务未连接时先记下，连上后补应用。 */
+    fun setEffect(index: Int) {
+        val svc = service
+        if (svc == null) {
+            pendingEffect = index
+            return
+        }
+        runCatching { svc.applyEffect(index) }
         snapshot()
     }
 

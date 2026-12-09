@@ -663,7 +663,7 @@ fun SteeringPanel() {
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SectionCard(
-            "03",
+            "04",
             "方控协议",
             "决定哪些按键由应用接管。原车方控一般先用标准媒体键。",
         ) {
@@ -683,7 +683,7 @@ fun SteeringPanel() {
         }
 
         SectionCard(
-            "04",
+            "05",
             "按键映射",
             "当前协议：${SwcProtocols.byId(protocolId).label}。记录后会自动切到「自定义学习」。",
         ) {
@@ -755,7 +755,7 @@ fun SteeringPanel() {
             }
         }
 
-        SectionCard("05", "调试提示", "") {
+        SectionCard("06", "调试提示", "") {
             TipRow("标准媒体键", "由系统 MediaSession 处理，应用不拦截；原车方控没反应时换「应用接管媒体键」。")
             TipRow("车机 F1–F10", "加装方控、老车机常见。F1 上一首、F2 播放暂停、F3 下一首、F4/F5 音量。")
             TipRow("未知键", "记录时显示「未知键」也能绑定，右侧数字就是原始 keyCode，可对照车机协议。")

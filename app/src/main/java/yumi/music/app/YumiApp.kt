@@ -434,6 +434,7 @@ private fun AppContent(
                 bottomPadding = bottomPadding,
                 onSource = vm::setSource,
                 onQuality = vm::setQuality,
+                onEffect = vm::setEffect,
             )
         }
     }

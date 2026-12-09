@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import yumi.music.BuildConfig
+import yumi.music.EffectPresets
 import yumi.music.app.data.SourceOption
 import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.yumiColors
@@ -58,8 +59,12 @@ fun StudioScreen(
     bottomPadding: androidx.compose.ui.unit.Dp,
     onSource: (Int) -> Unit,
     onQuality: (Int) -> Unit,
+    onEffect: (Int) -> Unit,
 ) {
     val c = yumiColors
+    val context = LocalContext.current
+    val effectStore = remember { yumi.music.store.SkinStore(context) }
+    var effectIndex by remember { mutableStateOf(effectStore.effect) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
@@ -143,12 +148,37 @@ fun StudioScreen(
             }
         }
 
+        item {
+            SettingCard(
+                number = "03",
+                title = "音效",
+                desc = "bwaudiofx 软件 DSP：5 段均衡 + 动态响度 + 谐波修复 + 声场 + 软限幅。",
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    EffectPresets.NAMES.forEachIndexed { index, name ->
+                        YumiPill(
+                            text = name,
+                            selected = index == effectIndex,
+                            onClick = {
+                                effectIndex = index
+                                effectStore.effect = index
+                                onEffect(index)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
         item { SteeringPanel() }
 
-        item { UpdateCard(number = "06") }
+        item { UpdateCard(number = "07") }
 
         item {
-            SettingCard(number = "07", title = "关于 YUMI", desc = "") {
+            SettingCard(number = "08", title = "关于 YUMI", desc = "") {
                 InfoRow("版本", "${BuildConfig.VERSION_NAME} · 通透玻璃")
                 InfoRow("最低系统", "Android 10（API 29）")
                 InfoRow("界面", "Jetpack Compose · Material 3")

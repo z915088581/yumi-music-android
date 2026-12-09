@@ -189,10 +189,11 @@ public class MusicService extends Service {
         // v421：后台服务先启动时也要能进入崩溃恢复页。
         CrashHandler.install(this);
         try { YLog.init(this); } catch (Throwable t) { }
-        player = new SysPlayer();
+        player = new SysPlayer(this);
         playbackState = new PlaybackStateStore(this);
         try {
             yumi.music.store.SkinStore ss = new yumi.music.store.SkinStore(this);
+            effectMode = ss.getEffect();
             autoCacheOn = ss.isAutoCacheOn();
             autoCacheMin = ss.getAutoCacheMin();
             autoCacheCount = ss.getAutoCacheCount();

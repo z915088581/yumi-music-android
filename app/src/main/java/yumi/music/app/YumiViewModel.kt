@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import yumi.music.CloudAccount
+import yumi.music.EffectPresets
 import yumi.music.PlaylistImporter
 import yumi.music.app.data.HomeFeed
 import yumi.music.app.data.MusicRepository
@@ -678,6 +679,12 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     fun setSource(index: Int) {
         selectSource(index)
         _messages.tryEmit("音源：${repository.sourceLabel(index)}")
+    }
+
+    fun setEffect(index: Int) {
+        val safe = EffectPresets.clamp(index)
+        player.setEffect(safe)
+        _messages.tryEmit("音效：${EffectPresets.name(safe)}")
     }
 
     fun toggleTheme() {

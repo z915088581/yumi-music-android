@@ -4674,13 +4674,13 @@ public class MainActivity extends Activity {
     /** v316：音效选择弹窗。放进 Activity 模态层，确保在大播放页上也能完整显示、随时可关。 */
     private void showEffectDialog() {
         if (skinStore == null) return;
-        final String[] items = {"关闭", "流行", "摇滚", "古典", "人声", "爵士", "电子", "低音"};
+        final String[] items = EffectPresets.NAMES;
         final int[] cur = {skinStore.getEffect()};
 
         FrameLayout host = openModalHost();
         if (host == null) return;
         LinearLayout card = buildModalCard(host, modalWidth(560), modalHeight(452));
-        addModalHeader(card, "音效", "均衡预设，点一下立即生效；当前项为主题色实底 + 右侧勾选");
+        addModalHeader(card, "音效", "bwaudiofx 软件 DSP 预设，点一下立即生效；当前项为主题色实底 + 右侧勾选");
         LinearLayout content = addModalScroll(card);
 
         final TextView[] names = new TextView[items.length];
@@ -6840,8 +6840,8 @@ public class MainActivity extends Activity {
             if (rc != null) rc.setText(recently != null ? recently.getAll().size() + "首" : "0首");
 
             int eff = skinStore != null ? skinStore.getEffect() : 0;
-            String[] effs = {"关闭", "流行", "摇滚", "古典", "人声", "爵士", "电子", "低音"};
-            if (tvMineEffect != null) tvMineEffect.setText(effs[eff]);
+            String[] effs = EffectPresets.NAMES;
+            if (tvMineEffect != null) tvMineEffect.setText(effs[EffectPresets.clamp(eff)]);
 
             int skinId = skinStore != null ? skinStore.getSkinId() : 0;
             if (tvMineSkin != null && skinId >= 0 && skinId < SkinStore.SKINS.length)
@@ -14662,7 +14662,7 @@ public class MainActivity extends Activity {
 
     /**
      * v231：音效页原来只有「音效 → 关闭」一行，点进 tab 像空页（用户拍照反馈）。
-     * 直接把 8 个均衡预设铺成 4×2 卡片，点一下立即生效。
+     * 直接把 16 组 bwaudiofx 预设铺成 4×4 卡片，点一下立即生效。
      */
     private void buildSoundPane() {
         LinearLayout pane = (LinearLayout) findViewById(R.id.containerSound);
@@ -14670,7 +14670,7 @@ public class MainActivity extends Activity {
         pane.setTag("built");
 
         TextView sub = new TextView(this);
-        sub.setText("均衡预设，切换立刻挂到当前播放上；车机不支持 Equalizer 时自动忽略，不影响出声");
+        sub.setText("bwaudiofx 软件 DSP 预设，切换立刻挂到当前播放上；解码/音效异常时自动跳过，不影响出声");
         sub.setTextSize(12);
         sub.setTextColor(0x66FFFFFF);
         sub.setLineSpacing(dp(2), 1f);
@@ -14680,9 +14680,9 @@ public class MainActivity extends Activity {
         slp.bottomMargin = dp(14);
         pane.addView(sub, 0, slp);
 
-        final String[] items = {"关闭", "流行", "摇滚", "古典", "人声", "爵士", "电子", "低音"};
+        final String[] items = EffectPresets.NAMES;
         final TextView[] tiles = new TextView[items.length];
-        for (int r = 0; r < 2; r++) {
+        for (int r = 0; r < 4; r++) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
@@ -14694,7 +14694,9 @@ public class MainActivity extends Activity {
                 final TextView t = new TextView(this);
                 t.setText(items[idx]);
                 t.setGravity(Gravity.CENTER);
-                t.setTextSize(15);
+                t.setTextSize(13);
+                t.setMaxLines(1);
+                t.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 t.setClickable(true);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(54), 1f);
                 if (c > 0) lp.leftMargin = dp(10);
