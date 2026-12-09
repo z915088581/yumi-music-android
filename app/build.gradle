@@ -91,6 +91,9 @@ dependencies {
     implementation 'androidx.compose.material3:material3'
     implementation 'androidx.compose.material:material-icons-extended'
 
+    // 播放内核：media3 / ExoPlayer，用于接入 bwaudiofx 的软件 DSP 音频处理器
+    implementation 'androidx.media3:media3-exoplayer:1.2.1'
+
     // 液态玻璃：Kyant0/AndroidLiquidGlass 的 Backdrop 引擎（Apache-2.0）
     implementation 'io.github.kyant0:backdrop:1.0.0'
 

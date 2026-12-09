@@ -1,8 +1,23 @@
 package yumi.music;
 
-import android.media.MediaPlayer;
+import android.content.Context;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.common.audio.AudioProcessor;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
+
+import com.bubblewater.audiofx.integration.Media3FxProcessor;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -11,19 +26,15 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 
 /**
- * v240：播放内核换成系统 MediaPlayer，只播本地缓存文件。
+ * 播放内核：media3 / ExoPlayer，只播本地缓存文件。
  *
- * 为什么换：之前手写 MediaCodec + AudioTrack 的那套，在车机 ROM 上会出现
- *  · seek 后解码器不出帧，位置定格
- *  · AudioTrack 掉到 PAUSED 后 write() 永久阻塞
- *  · seek 落点算错，读不到帧就被当成"播完"，直接切下一曲
- * 改参数、加看门狗都只能绕着走，改不干净。
+ * 换到 media3 的原因：bwaudiofx 的完整 DSP（动态响度、谐波修复、声场、软限幅）
+ * 需要拿到解码后的 PCM，MediaPlayer 无法注入；ExoPlayer 的 AudioProcessor 链可以。
  *
- * MediaPlayer 播本地文件的 seek 是系统实现，拖动必然落在目标位置；
- * 代价是首次播放要先把整首缓存完（约 2~5 秒），缓存过的歌秒开。
- * 安卓 4.2 上 MediaPlayer 播本地 MP3 是标准能力，不存在 30 秒假结束的问题
- * （那个坑只发生在播 http 流的时候，这里不再播流）。
+ * 仍然保留「先整首缓存再播」的策略：避免车机弱网下边下边播卡顿，
+ * 缓存过的歌秒开；seek 由 ExoPlayer 负责，不再手写解码线程。
  */
+@UnstableApi
 public class SysPlayer {
 
     public interface Listener {
@@ -32,9 +43,10 @@ public class SysPlayer {
         void onError();
     }
 
+    private final Context appContext;
     private Listener listener;
-    private MediaPlayer mp;
-    private android.media.audiofx.Equalizer eq;
+    private ExoPlayer player;
+    private Media3FxProcessor fxProcessor;
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private File file;
@@ -52,6 +64,10 @@ public class SysPlayer {
     /** v359：恢复上次播放时先定位到进度，但不上来自动出声。 */
     private volatile boolean startPaused = false;
 
+    public SysPlayer(Context context) {
+        this.appContext = context.getApplicationContext();
+    }
+
     public void setListener(Listener l) { listener = l; }
 
     /** 兼容旧接口：新内核按整首缓存，不再按字节判断试听 */
@@ -59,9 +75,13 @@ public class SysPlayer {
 
     public void setDurationHint(int ms) { if (ms > 0) durationHintMs = ms; }
 
+    /** 切换 bwaudiofx 预设；播放中即时生效（内部 50 ms 交叉淡入）。 */
     public void setEffect(int n) {
-        effectMode = n;
-        applyEffect();
+        effectMode = EffectPresets.clamp(n);
+        try {
+            if (fxProcessor != null) fxProcessor.setPreset(EffectPresets.id(effectMode));
+        } catch (Throwable ig) {
+        }
     }
 
     public void setSource(String url, File cacheFile) {
@@ -84,7 +104,7 @@ public class SysPlayer {
         this.seekAfterPrepared = -1;
         this.startPaused = false;
         this.downloadDone = (url == null || url.length() == 0);
-        releaseMp();
+        releasePlayer();
     }
 
     public void prepareAsync() {
@@ -110,45 +130,63 @@ public class SysPlayer {
     private void openFile() {
         final int my = token;
         try {
-            releaseMp();
-            mp = new MediaPlayer();
-            mp.setAudioStreamType(android.media.AudioManager.STREAM_MUSIC);
-            mp.setDataSource(file.getAbsolutePath());
-            mp.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
-                public void onPrepared(MediaPlayer m) {
+            releasePlayer();
+            fxProcessor = new Media3FxProcessor();
+            fxProcessor.setPreset(EffectPresets.id(effectMode));
+
+            DefaultRenderersFactory renderers = new DefaultRenderersFactory(appContext) {
+                @Override
+                protected AudioSink buildAudioSink(Context context,
+                                                   boolean enableFloatOutput,
+                                                   boolean enableAudioTrackPlaybackParams) {
+                    return new DefaultAudioSink.Builder(context)
+                            .setAudioProcessors(new AudioProcessor[]{fxProcessor})
+                            // DSP 只处理 16-bit PCM，保持整型输出
+                            .setEnableFloatOutput(false)
+                            .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                            .build();
+                }
+            };
+
+            player = new ExoPlayer.Builder(appContext, renderers).build();
+            player.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(), false);
+            player.setVolume(1f);
+            player.addListener(new Player.Listener() {
+                @Override public void onPlaybackStateChanged(int state) {
                     if (my != token) return;
-                    prepared = true;
-                    paused = startPaused;
-                    completed = false;
-                    positionMs = 0;
-                    applyEffect();
-                    try {
-                        m.setVolume(1.0f, 1.0f);
-                        if (!startPaused) m.start();
-                    } catch (Throwable ig) {}
-                    if (seekAfterPrepared >= 0) {
-                        try { m.seekTo(seekAfterPrepared); positionMs = seekAfterPrepared; } catch (Throwable ig) {}
-                        seekAfterPrepared = -1;
+                    if (state == Player.STATE_READY && !prepared) {
+                        prepared = true;
+                        completed = false;
+                        paused = startPaused;
+                        if (seekAfterPrepared >= 0) {
+                            try {
+                                player.seekTo(seekAfterPrepared);
+                                positionMs = seekAfterPrepared;
+                            } catch (Throwable ig) {}
+                            seekAfterPrepared = -1;
+                        }
+                        YLog.log("SysPlayer 就绪：dur=" + safeDuration()
+                                + " effect=" + EffectPresets.name(effectMode)
+                                + " file=" + file.getName());
+                        if (listener != null) listener.onPrepared();
+                    } else if (state == Player.STATE_ENDED) {
+                        completed = true;
+                        paused = true;
+                        if (listener != null) listener.onCompletion();
                     }
-                    YLog.log("SysPlayer 就绪：dur=" + safeDuration() + " file=" + file.getName());
-                    if (listener != null) listener.onPrepared();
                 }
-            });
-            mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
-                public void onCompletion(MediaPlayer m) {
-                    if (my != token) return;
-                    completed = true;
-                    if (listener != null) listener.onCompletion();
-                }
-            });
-            mp.setOnErrorListener(new MediaPlayer.OnErrorListener() {
-                public boolean onError(MediaPlayer m, int what, int extra) {
-                    YLog.log("SysPlayer 播放错误 what=" + what + " extra=" + extra);
+
+                @Override public void onPlayerError(PlaybackException e) {
+                    YLog.log("SysPlayer 播放错误: " + e);
                     if (my == token) fail();
-                    return true;
                 }
             });
-            mp.prepareAsync();
+            player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)));
+            player.setPlayWhenReady(!startPaused);
+            player.prepare();
         } catch (Throwable t) {
             YLog.log("SysPlayer 打开失败: " + t);
             fail();
@@ -222,15 +260,16 @@ public class SysPlayer {
     public void start() {
         paused = false;
         try {
-            if (mp != null) {
-                mp.setVolume(1.0f, 1.0f);
-                if (!mp.isPlaying() && prepared && !completed) mp.start();
+            if (player != null) {
+                player.setVolume(1f);
+                player.setPlayWhenReady(true);
+                if (prepared && !completed) player.play();
             }
         } catch (Throwable ig) {}
     }
 
     public void restoreVolume() {
-        try { if (mp != null) mp.setVolume(1.0f, 1.0f); } catch (Throwable ig) {}
+        try { if (player != null) player.setVolume(1f); } catch (Throwable ig) {}
     }
 
     /** 恢复播放状态用：prepared 后保持暂停，不自动 start。 */
@@ -238,18 +277,18 @@ public class SysPlayer {
 
     public void pause() {
         paused = true;
-        try { if (mp != null && mp.isPlaying()) mp.pause(); } catch (Throwable ig) {}
+        try { if (player != null) player.pause(); } catch (Throwable ig) {}
     }
 
-    /** 拖动进度：系统 MediaPlayer 的 seek 是异步的，不会阻塞主线程 */
+    /** 拖动进度：ExoPlayer 的 seek 是异步的，不会阻塞主线程 */
     public void seekTo(int ms) {
         if (ms < 0) ms = 0;
         int dur = getDuration();
         if (dur > 2000 && ms > dur - 1500) ms = dur - 1500;
         positionMs = ms;
         completed = false;
-        if (mp != null && prepared) {
-            try { mp.seekTo(ms); } catch (Throwable ig) {}
+        if (player != null && prepared) {
+            try { player.seekTo(ms); } catch (Throwable ig) {}
         } else {
             seekAfterPrepared = ms;
         }
@@ -257,8 +296,8 @@ public class SysPlayer {
 
     public int getCurrentPosition() {
         try {
-            if (mp != null && prepared) {
-                int p = mp.getCurrentPosition();
+            if (player != null && prepared) {
+                int p = (int) Math.max(0, player.getCurrentPosition());
                 positionMs = p;
                 return p;
             }
@@ -268,9 +307,9 @@ public class SysPlayer {
 
     public int getDuration() {
         try {
-            if (mp != null && prepared) {
-                int d = mp.getDuration();
-                if (d > 0) return d;
+            if (player != null && prepared) {
+                long d = player.getDuration();
+                if (d != C.TIME_UNSET && d > 0) return (int) d;
             }
         } catch (Throwable ig) {}
         return durationHintMs > 0 ? durationHintMs : 0;
@@ -279,7 +318,7 @@ public class SysPlayer {
     public boolean isPlaying() {
         try {
             return prepared && !paused && !completed && !error && !stopped
-                    && mp != null && mp.isPlaying();
+                    && player != null && player.isPlaying();
         } catch (Throwable t) {
             return false;
         }
@@ -298,31 +337,33 @@ public class SysPlayer {
         completed = false;
         paused = false;
         try {
-            if (mp != null && prepared) {
-                int p = Math.max(0, mp.getCurrentPosition());
+            if (player != null && prepared) {
+                int p = getCurrentPosition();
                 YLog.log("SysPlayer 看门狗自救 pos=" + p);
-                mp.seekTo(p);
-                if (!mp.isPlaying()) mp.start();
+                player.seekTo(p);
+                player.setPlayWhenReady(true);
+                player.play();
             }
         } catch (Throwable ig) {}
     }
 
     public String diag() {
-        return "内核=MediaPlayer prep=" + prepared + " pos=" + getCurrentPosition()
+        return "内核=media3 prep=" + prepared + " pos=" + getCurrentPosition()
                 + " dur=" + getDuration() + " pause=" + paused + " done=" + completed
                 + " err=" + error + " stop=" + stopped
+                + " effect=" + EffectPresets.name(effectMode)
                 + " dl=" + downloadedBytes + "/" + totalBytes;
     }
 
     public void stop() {
         stopped = true;
-        try { if (mp != null) mp.stop(); } catch (Throwable ig) {}
+        try { if (player != null) player.stop(); } catch (Throwable ig) {}
     }
 
     public void reset() {
         token++;
         stopped = true;
-        releaseMp();
+        releasePlayer();
         prepared = false; completed = false; error = false; paused = false;
         positionMs = 0; seekAfterPrepared = -1; startPaused = false;
         downloadDone = true; downloadedBytes = 0; totalBytes = 0;
@@ -332,57 +373,29 @@ public class SysPlayer {
     public void release() {
         stopped = true;
         token++;
-        releaseMp();
+        releasePlayer();
     }
 
     // ---------- 内部 ----------
 
-    private void releaseMp() {
+    private void releasePlayer() {
         try {
-            if (eq != null) { try { eq.setEnabled(false); } catch (Throwable ig) {} eq.release(); eq = null; }
-        } catch (Throwable ig) {}
-        try {
-            if (mp != null) { try { mp.reset(); } catch (Throwable ig) {} mp.release(); }
-        } catch (Throwable ig) {}
-        mp = null;
-    }
-
-    private void applyEffect() {
-        try {
-            if (eq != null) { try { eq.setEnabled(false); } catch (Throwable ig) {} eq.release(); eq = null; }
-            if (mp == null || effectMode == 0) return;
-            eq = new android.media.audiofx.Equalizer(0, mp.getAudioSessionId());
-            short bands = eq.getNumberOfBands();
-            short[] range = eq.getBandLevelRange();
-            for (short b = 0; b < bands; b++) {
-                float f = 0;
-                try { f = eq.getCenterFreq(b) / 1000f; } catch (Throwable ig) {}
-                float db = eqGain(effectMode, f);
-                if (db < range[0] / 100f) db = range[0] / 100f;
-                if (db > range[1] / 100f) db = range[1] / 100f;
-                try { eq.setBandLevel(b, (short) (db * 100)); } catch (Throwable ig) {}
+            if (player != null) {
+                player.setPlayWhenReady(false);
+                player.release();
             }
-            eq.setEnabled(true);
-        } catch (Throwable t) {
-            eq = null;
-        }
-    }
-
-    private static float eqGain(int mode, float f) {
-        switch (mode) {
-            case 1: return (f >= 250 && f < 3000) ? 3f : 1f;
-            case 2: return (f < 250) ? 4f : (f >= 2000 ? 2.5f : 0f);
-            case 3: return (f >= 250 && f < 1500) ? 3f : 1.5f;
-            case 4: return (f >= 1000 && f < 5000) ? 4f : 0f;
-            case 5: return (f < 250 || (f >= 2000 && f < 8000)) ? 2.5f : 1f;
-            case 6: return (f < 250) ? 4.5f : (f >= 4000 ? 3f : 0.5f);
-            case 7: return (f < 300) ? 6f : 0f;
-            default: return 0f;
-        }
+        } catch (Throwable ig) {}
+        player = null;
+        fxProcessor = null;
     }
 
     private int safeDuration() {
-        try { if (mp != null) return mp.getDuration(); } catch (Throwable t) {}
+        try {
+            if (player != null) {
+                long d = player.getDuration();
+                if (d != C.TIME_UNSET && d > 0) return (int) d;
+            }
+        } catch (Throwable t) {}
         return 0;
     }
 

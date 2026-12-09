@@ -50,7 +50,7 @@ public class SkinStore {
     private static final String KEY_PLAY_STYLE = "play_style";   // 大播放页风格 0三栏 / 1全屏 / 2封面按钮 / 3巨幕 / 4沉浸 / 5极简 / 6磁带本体 / 7胶片
     private static final String KEY_PLAY_CONFIG = "play_config"; // 胶片播放页：{"film":"static|dynamic"}
     private static final String KEY_QUALITY = "quality";       // 默认音质 0超清 1高品 2中品 3低品
-    private static final String KEY_EFFECT = "effect";         // 音效模式 0关闭 1流行 2摇滚 3古典 4人声
+    private static final String KEY_EFFECT = "effect";         // 音效：0..15 bwaudiofx 预设
     private static final String KEY_SRC_PREF = "src_pref";     // 音源 0自动 1仅主站 2仅备用
     private static final String KEY_CTRL = "ctrl_on";          // 方向盘控制
     private static final String KEY_LAYOUT = "layout_mode";    // 0下方播放栏 1左侧播放页
@@ -313,17 +313,15 @@ public class SkinStore {
         sp.edit().putInt(KEY_QUALITY, v).apply();
     }
 
-    /** 音效模式 0关闭 1流行 2摇滚 3古典 4人声 */
+    /** 音效模式：0..15，对应 bwaudiofx 的 16 组内置预设 */
     public int getEffect() {
         int v = sp.getInt(KEY_EFFECT, 0);
-        if (v < 0 || v > 7) v = 0;
+        if (v < 0 || v >= yumi.music.EffectPresets.COUNT) v = 0;
         return v;
     }
 
     public void setEffect(int v) {
-        // v363：弹窗有 8 个预设（0..7），旧代码把 5~7 当成越界重置为关闭，
-        // 所以选爵士/电子/低音后关闭弹窗再打开会“又没了”。
-        if (v < 0 || v > 7) v = 0;
+        if (v < 0 || v >= yumi.music.EffectPresets.COUNT) v = 0;
         sp.edit().putInt(KEY_EFFECT, v).apply();
     }
 

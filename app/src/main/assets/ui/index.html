@@ -697,11 +697,22 @@ body {
     <div id="efBody">
       <div class="stSec">
         <h4>音效模式</h4>
-        <div class="stRow" id="ef0" onclick="setEffect(0)"><div class="nm">关闭（原声）</div><div class="ck"></div></div>
-        <div class="stRow" id="ef1" onclick="setEffect(1)"><div class="nm">流行</div><div class="ck"></div></div>
-        <div class="stRow" id="ef2" onclick="setEffect(2)"><div class="nm">摇滚</div><div class="ck"></div></div>
-        <div class="stRow" id="ef3" onclick="setEffect(3)"><div class="nm">古典</div><div class="ck"></div></div>
-        <div class="stRow" id="ef4" onclick="setEffect(4)"><div class="nm">人声</div><div class="ck"></div></div>
+        <div class="stRow" id="ef0" onclick="setEffect(0)"><div class="nm">原声直出</div><div class="ck"></div></div>
+        <div class="stRow" id="ef1" onclick="setEffect(1)"><div class="nm">录音室母带</div><div class="ck"></div></div>
+        <div class="stRow" id="ef2" onclick="setEffect(2)"><div class="nm">苹果耳机调音</div><div class="ck"></div></div>
+        <div class="stRow" id="ef3" onclick="setEffect(3)"><div class="nm">哈曼调音</div><div class="ck"></div></div>
+        <div class="stRow" id="ef4" onclick="setEffect(4)"><div class="nm">Bose 调音</div><div class="ck"></div></div>
+        <div class="stRow" id="ef5" onclick="setEffect(5)"><div class="nm">丹拿特调</div><div class="ck"></div></div>
+        <div class="stRow" id="ef6" onclick="setEffect(6)"><div class="nm">胆机味</div><div class="ck"></div></div>
+        <div class="stRow" id="ef7" onclick="setEffect(7)"><div class="nm">黑胶</div><div class="ck"></div></div>
+        <div class="stRow" id="ef8" onclick="setEffect(8)"><div class="nm">摇滚现场</div><div class="ck"></div></div>
+        <div class="stRow" id="ef9" onclick="setEffect(9)"><div class="nm">澎湃低音</div><div class="ck"></div></div>
+        <div class="stRow" id="ef10" onclick="setEffect(10)"><div class="nm">纯享人声</div><div class="ck"></div></div>
+        <div class="stRow" id="ef11" onclick="setEffect(11)"><div class="nm">通透人声</div><div class="ck"></div></div>
+        <div class="stRow" id="ef12" onclick="setEffect(12)"><div class="nm">HiFi 现场</div><div class="ck"></div></div>
+        <div class="stRow" id="ef13" onclick="setEffect(13)"><div class="nm">电影原声</div><div class="ck"></div></div>
+        <div class="stRow" id="ef14" onclick="setEffect(14)"><div class="nm">声场扩宽</div><div class="ck"></div></div>
+        <div class="stRow" id="ef15" onclick="setEffect(15)"><div class="nm">齿音抑制</div><div class="ck"></div></div>
       </div>
     </div>
   </div>
@@ -1908,7 +1919,8 @@ window.YUMI = {
   coverStyle: function(n){ onCoverStyle(n); },
   effect: function(n){
     _curEffect = n;
-    var es = ["ef0","ef1","ef2","ef3","ef4"];
+    var es = [];
+    for (var i = 0; i < 16; i++) es.push("ef" + i);
     for (var i=0;i<es.length;i++){ var el = document.getElementById(es[i]); if (el) markRow(el, i === _curEffect); }
   },
   quality: function(n){
