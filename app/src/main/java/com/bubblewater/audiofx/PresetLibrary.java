@@ -18,22 +18,24 @@ public final class PresetLibrary {
     private static final Map<String, Preset> ALL = new LinkedHashMap<>();
 
     static {
+        // v0.0.15：把各档增益幅度整体拉大 1.5–2 倍，并拉开 Q / 激励器 / 声场差异，
+        // 解决「切了跟没切一样」的问题。每档保留一个明确性格：
         add(p("flat", "原声直出", 0f, new float[]{0, 0, 0, 0, 0}, 0f, 0f, 1f));
-        add(p("studio", "录音室母带", 2.0f, new float[]{1.5f, 0.8f, 0.5f, 0.8f, 1.2f}, 4f, 0.04f, 1f));
-        add(p("apple", "苹果耳机调音", 1.5f, new float[]{1.2f, 0.6f, 0.4f, 0.8f, 0.6f}, 3f, 0f, 1f));
-        add(p("harman", "哈曼调音", 2.5f, new float[]{4.0f, 1.8f, 0f, 1.6f, 1.0f}, 5f, 0f, 1f));
-        add(p("bose", "Bose 调音", 2.0f, new float[]{4.5f, 2.0f, 1.5f, 2.2f, 1.8f}, 5f, 0f, 1f));
-        add(p("dynaudio", "丹拿特调", 1.5f, new float[]{2.2f, 0.6f, 0.4f, 0.8f, 0.4f}, 4f, 0f, 1f));
-        add(p("tube", "胆机味", 1.5f, new float[]{1.0f, 1.4f, 2.0f, 0.2f, -1.2f}, 4f, 0.10f, 1f));
-        add(p("vinyl", "黑胶", 1.5f, new float[]{2.2f, 1.0f, 0.3f, -0.8f, -2.8f}, 4f, 0.12f, 1f));
-        add(p("rock", "摇滚现场", 2.0f, new float[]{3.2f, 1.0f, -0.8f, 1.8f, 0.8f}, 5f, 0.03f, 1.25f));
-        add(p("bass", "澎湃低音", 2.0f, new float[]{6.0f, 3.5f, 0f, 0f, 0f}, 6f, 0f, 1f));
-        add(p("vocal", "纯享人声", 1.0f, new float[]{-1.0f, 0.2f, 2.8f, 1.2f, -0.8f}, 4f, 0f, 1f));
-        add(p("clear", "通透人声", 1.5f, new float[]{-2.0f, -0.8f, 3.0f, 2.0f, 1.0f}, 4f, 0f, 1f));
-        add(p("hifi", "HiFi 现场", 2.0f, new float[]{2.0f, 0.4f, 0.5f, 1.2f, 1.6f}, 5f, 0.02f, 1.35f));
-        add(p("cinema", "电影原声", 2.5f, new float[]{4.5f, 2.0f, -0.2f, 1.0f, 0.4f}, 6f, 0f, 1.15f));
-        add(p("wide", "声场扩宽", 1.0f, new float[]{1.0f, 0.2f, 0f, 0.6f, 0.8f}, 3f, 0f, 1.60f));
-        add(p("sibilance", "齿音抑制", 1.0f, new float[]{-1.5f, -0.5f, 1.0f, 1.6f, -3.5f}, 3f, 0f, 1f));
+        add(p("studio", "录音室母带", 2.0f, new float[]{2.5f, 1.0f, 0.5f, 1.5f, 2.0f}, 6f, 0.05f, 1.05f));
+        add(p("apple", "苹果耳机调音", 1.5f, new float[]{2.5f, 1.0f, 0.5f, 2.0f, -0.5f}, 5f, 0f, 1f));
+        add(p("harman", "哈曼调音", 3.0f, new float[]{5.5f, 2.5f, -1.0f, 2.5f, 1.5f}, 7f, 0f, 1.05f));
+        add(p("bose", "Bose 调音", 2.5f, new float[]{7.0f, 3.5f, 1.5f, 3.0f, 2.0f}, 8f, 0f, 1.10f));
+        add(p("dynaudio", "丹拿特调", 2.0f, new float[]{3.0f, 0.5f, 0f, 1.5f, 0f}, 5f, 0f, 1.15f));
+        add(p("tube", "胆机味", 1.5f, new float[]{2.0f, 2.5f, 3.5f, -1.5f, -4.0f}, 6f, 0.28f, 1.05f));
+        add(p("vinyl", "黑胶", 1.5f, new float[]{3.5f, 2.0f, 0f, -3.0f, -7.0f}, 5f, 0.32f, 0.95f));
+        add(p("rock", "摇滚现场", 2.5f, new float[]{6.0f, 1.5f, -3.0f, 4.0f, 2.0f}, 9f, 0.10f, 1.35f));
+        add(p("bass", "澎湃低音", 2.0f, new float[]{11.0f, 6.0f, -2.0f, -2.0f, -3.0f}, 12f, 0f, 1.05f));
+        add(p("vocal", "纯享人声", 1.0f, new float[]{-4.0f, -1.0f, 6.0f, 3.5f, -2.5f}, 6f, 0.02f, 1f));
+        add(p("clear", "通透人声", 1.5f, new float[]{-5.0f, -2.0f, 5.5f, 4.5f, 3.0f}, 6f, 0.05f, 1.15f));
+        add(p("hifi", "HiFi 现场", 2.0f, new float[]{3.0f, 0.5f, 1.0f, 2.5f, 3.5f}, 6f, 0.06f, 1.45f));
+        add(p("cinema", "电影原声", 3.0f, new float[]{8.0f, 3.0f, -3.0f, 1.5f, 0f}, 10f, 0f, 1.30f));
+        add(p("wide", "声场扩宽", 1.0f, new float[]{1.5f, 0f, -1.0f, 1.0f, 1.5f}, 4f, 0.02f, 2.00f));
+        add(p("sibilance", "齿音抑制", 1.0f, new float[]{-3.0f, -1.5f, 2.0f, 3.5f, -9.0f}, 4f, 0f, 1f));
     }
 
     private PresetLibrary() {

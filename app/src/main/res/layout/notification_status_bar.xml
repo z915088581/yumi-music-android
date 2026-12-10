@@ -5,19 +5,19 @@
     android:id="@+id/nsRoot"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="#FF1A222D"
+    android:background="@drawable/bg_notif_glass"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingLeft="12dp"
-    android:paddingRight="8dp"
-    android:paddingTop="9dp"
-    android:paddingBottom="9dp">
+    android:paddingLeft="14dp"
+    android:paddingRight="10dp"
+    android:paddingTop="11dp"
+    android:paddingBottom="11dp">
 
     <ImageView
         android:id="@+id/nsCover"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:background="@drawable/bg_cover_circle"
+        android:layout_width="46dp"
+        android:layout_height="46dp"
+        android:background="@drawable/bg_cover_glass"
         android:contentDescription="封面"
         android:scaleType="centerCrop" />
 
@@ -35,7 +35,7 @@
             android:ellipsize="end"
             android:singleLine="true"
             android:text="YUMI MUSIC"
-            android:textColor="#FFFFFFFF"
+            android:textColor="#F2111620"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -47,7 +47,7 @@
             android:ellipsize="end"
             android:singleLine="true"
             android:text="车载音乐"
-            android:textColor="#B3FFFFFF"
+            android:textColor="#8A111620"
             android:textSize="11sp" />
 
         <TextView
@@ -58,7 +58,7 @@
             android:ellipsize="end"
             android:singleLine="true"
             android:text=""
-            android:textColor="#FFFFBA00"
+            android:textColor="#CC111620"
             android:textSize="11sp" />
     </LinearLayout>
 

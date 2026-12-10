@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,8 +20,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import yumi.music.Api
 import yumi.music.CloudAccount
 import yumi.music.EffectPresets
+import yumi.music.MiyoDirectory
 import yumi.music.PlaylistImporter
 import yumi.music.app.data.HomeFeed
 import yumi.music.app.data.MusicRepository
@@ -29,8 +32,10 @@ import yumi.music.app.data.PlaylistInfo
 import yumi.music.app.data.uid
 import yumi.music.app.playback.PlayerController
 import yumi.music.app.playback.PlaybackUiState
+import yumi.music.model.ArtistItem
 import yumi.music.model.CatalogItem
 import yumi.music.model.Lyric
+import yumi.music.model.MiyoUser
 import yumi.music.model.Song
 import yumi.music.store.FavoritesStore
 import yumi.music.store.PlaylistStore
@@ -54,6 +59,10 @@ data class SearchUiState(
     val query: String = "",
     val sourceIndex: Int = 0,
     val results: List<Song> = emptyList(),
+    /** 搜索结果里的歌手聚合（按名字去重，取首张封面） */
+    val artists: List<ArtistItem> = emptyList(),
+    /** 站内用户（MIYO 名片） */
+    val users: List<MiyoUser> = emptyList(),
     val history: List<String> = emptyList(),
     val loading: Boolean = false,
     val searched: Boolean = false,
@@ -566,15 +575,32 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun runSearch(keyword: String) {
         searchJob?.cancel()
-        _search.value = _search.value.copy(loading = true, error = null)
+        _search.value = _search.value.copy(
+            loading = true,
+            error = null,
+            artists = emptyList(),
+            users = emptyList(),
+        )
         searchJob = viewModelScope.launch {
+            // 歌手 / 用户两条线并行拉，任一条失败都不影响歌曲结果
+            val extra = async(Dispatchers.IO) {
+                val artists = runCatching { Api.searchArtists(keyword) }.getOrDefault(emptyList())
+                val users = runCatching {
+                    MiyoDirectory.search(getApplication(), _account.value.id, keyword)
+                }.getOrDefault(emptyList())
+                artists to users
+            }
             runCatching { repository.search(keyword) }
                 .onSuccess { songs ->
                     if (_search.value.query.trim() != keyword) return@onSuccess
+                    val (artists, users) = runCatching { extra.await() }
+                        .getOrDefault(emptyList<ArtistItem>() to emptyList<MiyoUser>())
                     _search.value = _search.value.copy(
                         loading = false,
                         searched = true,
                         results = songs,
+                        artists = artists.ifEmpty { aggregateArtists(songs) },
+                        users = users,
                         error = null,
                     )
                 }
@@ -583,9 +609,24 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                         loading = false,
                         searched = true,
                         results = emptyList(),
+                        artists = emptyList(),
+                        users = emptyList(),
                         error = "搜索失败，检查网络或换个关键词",
                     )
                 }
+        }
+    }
+
+    /** 接口没给到歌手时，用结果里的 artist 字段兜底聚合，保证标签页不空。 */
+    private fun aggregateArtists(songs: List<Song>): List<ArtistItem> {
+        val map = LinkedHashMap<String, MutableList<Song>>()
+        songs.forEach { song ->
+            val name = song.artist.substringBefore('/').substringBefore('、').trim()
+            if (name.isEmpty()) return@forEach
+            map.getOrPut(name) { mutableListOf() }.add(song)
+        }
+        return map.map { (name, list) ->
+            ArtistItem(0L, name, list.first().picUrl, 0, list.size)
         }
     }
 

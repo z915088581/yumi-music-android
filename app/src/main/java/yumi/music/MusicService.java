@@ -1289,6 +1289,17 @@ public class MusicService extends Service {
                 } catch (Throwable ignored) { }
             }
             b.setStyle(style);
+            // 液态玻璃卡片：自定义 RemoteViews 叠在 MediaStyle 上，保留媒体会话与锁屏控制
+            android.widget.RemoteViews card = buildStatusRemoteViews(ac, s, title, artist);
+            b.setCustomContentView(card);
+            b.setCustomBigContentView(card);
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                try {
+                    java.lang.reflect.Method m = Notification.Builder.class
+                            .getMethod("setBackgroundBlurRadius", int.class);
+                    m.invoke(b, 140);
+                } catch (Throwable ignored) { }
+            }
         } else {
             // 静默前台通知：透明图标、无文字、无声音，只用于保住 Service 不被系统回收。
             // 与媒体条共用同一通知渠道，避免同一个前台通知 id 切换渠道时旧通知残留。
@@ -1320,7 +1331,7 @@ public class MusicService extends Service {
         rv.setViewVisibility(R.id.nsLyric,
                 lyric.length() > 0 ? android.view.View.VISIBLE : android.view.View.GONE);
         try {
-            rv.setTextColor(R.id.nsLyric, ac);
+            rv.setTextColor(R.id.nsLyric, readableOnLight(ac));
         } catch (Throwable t) {
         }
         int coverSize = (int) (64 * getResources().getDisplayMetrics().density);
@@ -1342,6 +1353,16 @@ public class MusicService extends Service {
         rv.setOnClickPendingIntent(R.id.nsPlay, servicePendingIntent(102, CMD_TOGGLE));
         rv.setOnClickPendingIntent(R.id.nsNext, servicePendingIntent(103, CMD_NEXT));
         return rv;
+    }
+
+    /** 把强调色压到在浅色玻璃上仍然清晰可读的亮度。 */
+    private static int readableOnLight(int color) {
+        int r = (color >> 16) & 0xFF, g = (color >> 8) & 0xFF, b = color & 0xFF;
+        double lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
+        if (lum <= 0.52) return color;
+        double k = 0.52 / lum;
+        r = (int) (r * k); g = (int) (g * k); b = (int) (b * k);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
     private PendingIntent servicePendingIntent(int request, String action) {

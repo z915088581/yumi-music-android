@@ -290,6 +290,8 @@ fun YumiApp(vm: YumiViewModel) {
                     onQueueClose = { vm.toggleQueue(false) },
                     onPlayIndex = { index -> vm.playFrom(player.queue, index) },
                     onAddToPlaylist = { actionSong = it },
+                    effectMode = player.effectMode,
+                    onEffect = vm::setEffect,
                 )
                 }
             }
@@ -631,6 +633,10 @@ private fun SongActionSheet(
                     if (glass) {
                         Modifier
                             .liquidGlass(c.isDark, 28.dp, 1f, seedTint(song.name + song.artist, c.isDark))
+                            .background(
+                                if (c.isDark) c.surface.copy(alpha = 0.46f)
+                                else Color.White.copy(alpha = 0.58f),
+                            )
                             .padding(top = 10.dp)
                     } else {
                         Modifier

@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -30,8 +31,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import yumi.music.BuildConfig
@@ -46,6 +49,27 @@ import yumi.music.app.update.UpdateManager
 import yumi.music.app.ui.components.Label
 import yumi.music.app.ui.components.YumiPill
 import java.io.File
+
+
+/** 每档的听感提示，直接说明「切了会变成什么样」。 */
+private val effectHints = listOf(
+    "不处理，原始文件",
+    "轻压缩，动态更整",
+    "苹果耳机曲线",
+    "人声靠前，低频收敛",
+    "厚暖，低频饱满",
+    "干净中性，细节多",
+    "胆机暖厚，柔化高频",
+    "暗、糊、带颗粒",
+    "中频凹，声场外扩",
+    "低频 +11dB",
+    "人声凸出，低频让位",
+    "高频亮，齿音收敛",
+    "解析与声场兼顾",
+    "影院级低频与包围",
+    "宽度 2.0，左右撑开",
+    "压掉 9kHz 毛刺",
+)
 
 /** 设置页：原「调音台」的全部内容 + 方控 + 在线更新，集中在一页。 */
 @OptIn(ExperimentalLayoutApi::class)
@@ -152,22 +176,43 @@ fun StudioScreen(
             SettingCard(
                 number = "03",
                 title = "音效",
-                desc = "bwaudiofx 软件 DSP：5 段均衡 + 动态响度 + 谐波修复 + 声场 + 软限幅。",
+                desc = "bwaudiofx 软件 DSP：16 组调音曲线，选中立即生效，切换不爆音。",
             ) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    EffectPresets.NAMES.forEachIndexed { index, name ->
-                        YumiPill(
-                            text = name,
-                            selected = index == effectIndex,
-                            onClick = {
-                                effectIndex = index
-                                effectStore.effect = index
-                                onEffect(index)
-                            },
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "当前音效",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textDim,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = EffectPresets.NAMES.getOrElse(effectIndex) { "原声直出" },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = c.accent,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                EffectPresets.NAMES.toList().chunked(2).forEachIndexed { rowIndex, pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEachIndexed { col, label ->
+                            val index = rowIndex * 2 + col
+                            EffectCell(
+                                index = index,
+                                label = label,
+                                hint = effectHints.getOrElse(index) { "" },
+                                selected = index == effectIndex,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    effectIndex = index
+                                    effectStore.effect = index
+                                    onEffect(index)
+                                },
+                            )
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                    if (rowIndex < EffectPresets.NAMES.toList().chunked(2).lastIndex) {
+                        Spacer(Modifier.height(8.dp))
                     }
                 }
             }
@@ -391,6 +436,53 @@ private fun UpdateCard(number: String) {
                 )
             }
         }
+    }
+}
+
+
+@Composable
+private fun EffectCell(
+    index: Int,
+    label: String,
+    hint: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val c = yumiColors
+    Column(
+        modifier
+            .yumiPanel(
+                radius = 16.dp,
+                tint = if (selected) c.accent.copy(alpha = 0.9f) else Color.Transparent,
+                solid = if (selected) c.accent.copy(alpha = 0.16f) else c.raised.copy(alpha = 0.55f),
+            )
+            .liquidClickable(onClick = onClick, pressedScale = 0.97f, glow = 0.06f, radius = 16.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = (index + 1).toString().padStart(2, '0'),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) c.accent else c.textFaint,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (selected) c.text else c.textDim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = hint,
+            style = MaterialTheme.typography.bodySmall,
+            color = c.textFaint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

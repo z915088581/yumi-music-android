@@ -24,6 +24,7 @@ data class PlaybackUiState(
     val durationMs: Int = 0,
     val bufferPercent: Int = 0,
     val mode: Int = MusicService.MODE_LIST,
+    val effectMode: Int = 0,
 ) {
     val progress: Float
         get() {
@@ -213,6 +214,7 @@ class PlayerController(context: Context) {
             durationMs = duration,
             bufferPercent = runCatching { svc.bufferPercent }.getOrDefault(0),
             mode = runCatching { svc.mode }.getOrDefault(MusicService.MODE_LIST),
+            effectMode = runCatching { svc.effectMode }.getOrDefault(0),
         )
     }
 }

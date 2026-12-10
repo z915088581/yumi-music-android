@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -29,6 +31,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -108,6 +113,7 @@ import yumi.music.app.ui.components.Label
 import yumi.music.app.ui.components.RoundIconButton
 import yumi.music.app.ui.components.ShareChoiceSheet
 import yumi.music.app.ui.components.ShareContent
+import yumi.music.app.ui.components.YumiPill
 import yumi.music.app.ui.components.formatTime
 import yumi.music.model.Lyric
 import yumi.music.model.Song
@@ -131,9 +137,12 @@ fun PlayerScreen(
     onQueueClose: () -> Unit,
     onPlayIndex: (Int) -> Unit,
     onAddToPlaylist: (Song) -> Unit,
+    effectMode: Int = 0,
+    onEffect: (Int) -> Unit = {},
 ) {
     val c = yumiColors
     var shareTarget by remember { mutableStateOf<ShareContent?>(null) }
+    var showEffects by remember { mutableStateOf(false) }
     val song = state.song
     val pageTint = song?.let { seedTint(it.name + it.artist, c.isDark) } ?: c.accent
     val visible = remember { Animatable(0f) }
@@ -352,6 +361,8 @@ fun PlayerScreen(
                             onPrevious = onPrevious,
                             onSeek = onSeek,
                             onAddToPlaylist = { onAddToPlaylist(song) },
+                            effectMode = effectMode,
+                            onEffectClick = { showEffects = true },
                         )
                     }
                 }
@@ -394,6 +405,8 @@ fun PlayerScreen(
                             onSeek = onSeek,
                             onAddToPlaylist = { onAddToPlaylist(song) },
                             compact = true,
+                            effectMode = effectMode,
+                            onEffectClick = { showEffects = true },
                         )
                         Spacer(
                             Modifier.height(
@@ -409,6 +422,14 @@ fun PlayerScreen(
 
     shareTarget?.let {
         ShareChoiceSheet(target = it, onDismiss = { shareTarget = null })
+    }
+
+    if (showEffects) {
+        EffectPickerSheet(
+            effectMode = effectMode,
+            onEffect = onEffect,
+            onDismiss = { showEffects = false },
+        )
     }
 
     if (showQueue) {
@@ -715,6 +736,8 @@ private fun Transport(
     onSeek: (Int) -> Unit,
     onAddToPlaylist: () -> Unit,
     compact: Boolean = false,
+    effectMode: Int = 0,
+    onEffectClick: () -> Unit = {},
 ) {
     val c = yumiColors
     val duration = if (state.durationMs > 0) state.durationMs
@@ -824,7 +847,81 @@ private fun Transport(
                 tint = c.text,
                 onClick = onNext,
             )
-            Box(Modifier.size(48.dp))
+            RoundIconButton(
+                icon = Icons.Rounded.GraphicEq,
+                contentDescription = "音效",
+                tint = if (effectMode == 0) c.textDim else c.accent,
+                onClick = onEffectClick,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun EffectPickerSheet(
+    effectMode: Int,
+    onEffect: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val c = yumiColors
+    val glass = LocalGlassEnabled.current
+    val names = yumi.music.EffectPresets.NAMES
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = if (glass) Color.Transparent else c.surface,
+        contentColor = c.text,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .then(
+                    if (glass) {
+                        Modifier
+                            .liquidGlass(c.isDark, 30.dp, 1.1f, c.accent.copy(alpha = 0.9f))
+                            .background(
+                                if (c.isDark) c.surface.copy(alpha = 0.46f)
+                                else Color.White.copy(alpha = 0.58f),
+                            )
+                    } else {
+                        Modifier
+                    },
+                )
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(top = 16.dp, bottom = 24.dp),
+        ) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.weight(1f)) {
+                    Text("音效", style = MaterialTheme.typography.headlineSmall, color = c.text)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "16 组调音曲线，选中立即生效",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textDim,
+                    )
+                }
+                Icon(
+                    Icons.Rounded.GraphicEq,
+                    contentDescription = null,
+                    tint = c.accent,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                names.forEachIndexed { index, name ->
+                    YumiPill(
+                        text = name,
+                        selected = index == effectMode,
+                        onClick = { onEffect(index) },
+                    )
+                }
+            }
         }
     }
 }

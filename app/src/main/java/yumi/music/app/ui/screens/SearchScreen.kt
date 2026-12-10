@@ -53,6 +53,8 @@ import yumi.music.app.ui.components.Label
 import yumi.music.app.ui.components.RoundIconButton
 import yumi.music.app.ui.components.SongRow
 import yumi.music.app.ui.components.YumiPill
+import yumi.music.app.ui.components.CoverArt
+import yumi.music.model.MiyoUser
 import yumi.music.model.Song
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +82,16 @@ fun SearchScreen(
     val c = yumiColors
     val focus = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
+    // 0 = 歌曲，1 = 歌手，2 = 用户
+    var searchTab by remember { mutableStateOf(0) }
+    val artistGroups = remember(state.results) {
+        val map = LinkedHashMap<String, MutableList<Song>>()
+        state.results.forEach { song ->
+            val name = song.artist.substringBefore('/').substringBefore('、').trim()
+            if (name.isNotEmpty()) map.getOrPut(name) { mutableListOf() }.add(song)
+        }
+        map
+    }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         Column(
@@ -237,11 +249,33 @@ fun SearchScreen(
             }
 
             if (state.searched) {
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val tabs = listOf(
+                        "歌曲" to state.results.size,
+                        "歌手" to if (state.artists.isNotEmpty()) state.artists.size else artistGroups.size,
+                        "用户" to state.users.size,
+                    )
+                    tabs.forEachIndexed { index, (label, count) ->
+                        YumiPill(
+                            text = if (count > 0) "$label $count" else label,
+                            selected = searchTab == index,
+                            onClick = { searchTab = index },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Label(if (state.loading) "搜索中…" else "找到 ${state.results.size} 首")
+                    Label(
+                        when {
+                            state.loading -> "搜索中…"
+                            searchTab == 0 -> "找到 ${state.results.size} 首"
+                            searchTab == 1 -> "歌手 ${artistGroups.size} 位"
+                            else -> "用户 ${state.users.size} 位"
+                        },
+                    )
                     Spacer(Modifier.weight(1f))
-                    if (state.results.isNotEmpty()) {
+                    if (searchTab == 0 && state.results.isNotEmpty()) {
                         Text(
                             text = "播放全部",
                             style = MaterialTheme.typography.labelLarge,
@@ -261,7 +295,64 @@ fun SearchScreen(
             }
         }
 
-        if (state.results.isNotEmpty()) {
+        val showArtistTab = searchTab == 1
+        val showUserTab = searchTab == 2
+        if (showArtistTab && artistGroups.isNotEmpty()) {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    start = if (wide) 34.dp else 14.dp,
+                    end = if (wide) 34.dp else 14.dp,
+                    top = 4.dp,
+                    bottom = bottomPadding,
+                ),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(artistGroups.keys.toList(), key = { "artist-$it" }) { name ->
+                    val songs = artistGroups[name].orEmpty()
+                    ArtistResultRow(
+                        name = name,
+                        picUrl = songs.firstOrNull()?.picUrl ?: "",
+                        count = songs.size,
+                        onTap = {
+                            focus.clearFocus()
+                            onPlay(songs, 0)
+                        },
+                    )
+                }
+            }
+        } else if (showUserTab && state.users.isNotEmpty()) {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    start = if (wide) 34.dp else 14.dp,
+                    end = if (wide) 34.dp else 14.dp,
+                    top = 4.dp,
+                    bottom = bottomPadding,
+                ),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(state.users, key = { "user-${it.id}" }) { user ->
+                    UserResultRow(user)
+                }
+            }
+        } else if (searchTab != 0 && state.searched && !state.loading) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(bottom = bottomPadding),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                EmptyState(
+                    title = if (searchTab == 1) "没有匹配的歌手" else "没有匹配的用户",
+                    subtitle = if (searchTab == 1) {
+                        "搜索结果里暂时没有这位歌手，换个关键词或切回「歌曲」"
+                    } else {
+                        "站内用户是 MIYO 名片，试试昵称关键词"
+                    },
+                )
+            }
+        } else if (state.results.isNotEmpty()) {
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
@@ -320,6 +411,101 @@ fun SearchScreen(
                     else -> Spacer(Modifier.height(20.dp))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ArtistResultRow(
+    name: String,
+    picUrl: String,
+    count: Int,
+    onTap: () -> Unit,
+) {
+    val c = yumiColors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .yumiPanel(16.dp)
+            .liquidClickable(onClick = onTap, pressedScale = 0.98f, glow = 0.05f, radius = 16.dp)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CoverArt(
+            url = picUrl,
+            seed = name,
+            modifier = Modifier.size(46.dp),
+            shape = CircleShape,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = name,
+                style = MaterialTheme.typography.titleSmall,
+                color = c.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "$count 首相关歌曲",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.textDim,
+            )
+        }
+        Text(
+            text = "播放",
+            style = MaterialTheme.typography.labelMedium,
+            color = c.accent,
+        )
+    }
+}
+
+@Composable
+private fun UserResultRow(user: MiyoUser) {
+    val c = yumiColors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .yumiPanel(16.dp)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(46.dp)
+                .clip(CircleShape)
+                .background(c.accent.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = user.nick.take(1),
+                style = MaterialTheme.typography.titleMedium,
+                color = c.accent,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = user.nick,
+                style = MaterialTheme.typography.titleSmall,
+                color = c.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = user.bio.ifBlank { if (user.bot) "AI 音乐好友" else "MIYO 用户" },
+                style = MaterialTheme.typography.bodySmall,
+                color = c.textDim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (user.bot) {
+            Text(
+                text = "BOT",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.textFaint,
+            )
         }
     }
 }
