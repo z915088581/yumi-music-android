@@ -674,8 +674,17 @@ public class SourceHub {
 
     private static Song match(Song target) {
         if (target == null || target.name.length() == 0) return null;
-        String kw = (target.name + " " + target.artist).trim();
-        String[] order = {"kuwo", "qq", "kugou", "netease"};
+        String primary = primaryArtist(target.artist);
+        String q1 = (target.name + " " + primary).trim();
+        Song best = matchQuery(target, q1);
+        if (best != null) return best;
+        // 带歌手搜不到时，退回只搜歌名；酷我很多曲目歌手字段不完整
+        if (primary.length() > 0) return matchQuery(target, target.name);
+        return null;
+    }
+
+    private static Song matchQuery(Song target, String kw) {
+        String[] order = {"kuwo", "qq", "kugou"};
         Song best = null;
         int bestScore = 0;
         for (int i = 0; i < order.length; i++) {
@@ -696,6 +705,13 @@ public class SourceHub {
             }
         }
         return bestScore >= 55 ? best : null;
+    }
+
+    /** “王睿卓 / 加木” 只取第一位歌手，酷我按整串搜会明显降权。 */
+    private static String primaryArtist(String artist) {
+        if (artist == null) return "";
+        String a = artist.split("[/、&]")[0];
+        return a == null ? "" : a.trim();
     }
 
     private static int score(Song a, Song b) {
