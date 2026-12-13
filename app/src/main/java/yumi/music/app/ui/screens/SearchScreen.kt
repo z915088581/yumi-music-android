@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -37,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +84,10 @@ fun SearchScreen(
 ) {
     val c = yumiColors
     val focus = LocalFocusManager.current
+    val density = LocalDensity.current
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    // 键盘弹出时底部的 dock 会被盖住，列表不再为它留白，避免最后几首被顶到键盘后面
+    val listBottom = if (imeVisible) 12.dp else bottomPadding
     var focused by remember { mutableStateOf(false) }
     // 0 = 歌曲，1 = 歌手，2 = 用户
     var searchTab by remember { mutableStateOf(0) }
@@ -101,15 +108,17 @@ fun SearchScreen(
                 top = if (wide) 30.dp else 14.dp,
             ),
         ) {
-            Label("Search · 五源聚合")
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "找一首，\n刚好合拍的。",
-                style = if (wide) MaterialTheme.typography.displayMedium
-                else MaterialTheme.typography.displaySmall,
-                color = c.text,
-            )
-            Spacer(Modifier.height(18.dp))
+            if (!imeVisible) {
+                Label("Search · 五源聚合")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "找一首，\n刚好合拍的。",
+                    style = if (wide) MaterialTheme.typography.displayMedium
+                    else MaterialTheme.typography.displaySmall,
+                    color = c.text,
+                )
+                Spacer(Modifier.height(18.dp))
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -165,7 +174,8 @@ fun SearchScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(if (imeVisible) 10.dp else 14.dp))
+            if (!imeVisible) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -190,8 +200,9 @@ fun SearchScreen(
                     }
                 }
             }
+            }
 
-            if (state.query.isBlank() && state.history.isNotEmpty()) {
+            if (!imeVisible && state.query.isBlank() && state.history.isNotEmpty()) {
                 Spacer(Modifier.height(20.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Label("最近搜索")
@@ -304,7 +315,7 @@ fun SearchScreen(
                     start = if (wide) 34.dp else 14.dp,
                     end = if (wide) 34.dp else 14.dp,
                     top = 4.dp,
-                    bottom = bottomPadding,
+                    bottom = listBottom,
                 ),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -328,7 +339,7 @@ fun SearchScreen(
                     start = if (wide) 34.dp else 14.dp,
                     end = if (wide) 34.dp else 14.dp,
                     top = 4.dp,
-                    bottom = bottomPadding,
+                    bottom = listBottom,
                 ),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -340,7 +351,7 @@ fun SearchScreen(
             Column(
                 Modifier
                     .weight(1f)
-                    .padding(bottom = bottomPadding),
+                    .padding(bottom = listBottom),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 EmptyState(
@@ -359,7 +370,7 @@ fun SearchScreen(
                     start = if (wide) 34.dp else 14.dp,
                     end = if (wide) 34.dp else 14.dp,
                     top = 2.dp,
-                    bottom = bottomPadding,
+                    bottom = listBottom,
                 ),
             ) {
                 items(state.results, key = { "${it.source}-${it.sid}-${it.id}" }) { song ->
@@ -383,7 +394,7 @@ fun SearchScreen(
             Column(
                 Modifier
                     .weight(1f)
-                    .padding(bottom = bottomPadding),
+                    .padding(bottom = listBottom),
             ) {
                 when {
                     state.loading -> {

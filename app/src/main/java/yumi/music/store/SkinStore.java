@@ -63,6 +63,7 @@ public class SkinStore {
     private static final String KEY_FLOAT_ALPHA = "float_alpha";   // 悬浮窗不透明度 10–100%
     private static final String KEY_FLOAT_SCALE = "float_scale";   // 悬浮窗尺寸 50–100%
     private static final String KEY_STATUS_BAR = "status_bar_plugin"; // 手机状态栏插件
+    private static final String KEY_NOTIF_STYLE = "notif_style";       // 通知栏样式 0玻璃 1黑胶 2极简
     private static final String KEY_PRECACHE = "precache";
     private static final String KEY_AUTO_CACHE_ON = "auto_cache_on";
     private static final String KEY_AUTO_CACHE_MIN = "auto_cache_min";
@@ -473,6 +474,18 @@ public class SkinStore {
     /** 手机状态栏插件：通知栏显示封面/歌名/歌词/上一曲/播放/下一曲，默认开 */
     public boolean isStatusBarPlugin() {
         return sp.getBoolean(KEY_STATUS_BAR, true);
+    }
+
+    /** 通知栏样式：0 通透玻璃，1 黑胶夜场，2 极简胶囊 */
+    public int getNotifStyle() {
+        int v = sp.getInt(KEY_NOTIF_STYLE, 0);
+        if (v < 0 || v > 2) v = 0;
+        return v;
+    }
+
+    public void setNotifStyle(int n) {
+        if (n < 0 || n > 2) n = 0;
+        sp.edit().putInt(KEY_NOTIF_STYLE, n).apply();
     }
 
     public void setStatusBarPlugin(boolean on) {

@@ -87,17 +87,13 @@ fun StudioScreen(
     onSource: (Int) -> Unit,
     onQuality: (Int) -> Unit,
     onEffect: (Int) -> Unit,
-    downloadMode: Int = 0,
-    downloadDir: String = "",
-    downloadMigrating: Boolean = false,
-    onDownloadDir: (Int) -> Unit = {},
-    onDownloadClear: () -> Unit = {},
-    downloadCount: Int = 0,
 ) {
     val c = yumiColors
     val context = LocalContext.current
     val effectStore = remember { yumi.music.store.SkinStore(context) }
     var effectIndex by remember { mutableStateOf(effectStore.effect) }
+    var notifStyle by remember { mutableStateOf(effectStore.notifStyle) }
+    var notifOn by remember { mutableStateOf(effectStore.isStatusBarPlugin) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
@@ -230,69 +226,42 @@ fun StudioScreen(
         item {
             SettingCard(
                 number = "04",
-                title = "下载目录",
-                desc = "切换后已有下载会在后台逐首迁移；系统音乐库在文件管理器和电脑上都能直接看到。",
+                title = "通知栏播放器",
+                desc = "三套外观可选；关闭后只保留一条静默前台通知。",
             ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    YumiPill(
+                        text = "开启",
+                        selected = notifOn,
+                        onClick = {
+                            notifOn = true
+                            effectStore.isStatusBarPlugin = true
+                            yumi.music.MusicService.refreshNotification(context)
+                        },
+                    )
+                    YumiPill(
+                        text = "关闭",
+                        selected = !notifOn,
+                        onClick = {
+                            notifOn = false
+                            effectStore.isStatusBarPlugin = false
+                            yumi.music.MusicService.refreshNotification(context)
+                        },
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    YumiPill(
-                        text = "应用音乐目录",
-                        selected = downloadMode == 0,
-                        onClick = { onDownloadDir(0) },
-                    )
-                    YumiPill(
-                        text = "系统音乐库",
-                        selected = downloadMode == 1,
-                        onClick = { onDownloadDir(1) },
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Rounded.Folder,
-                        contentDescription = null,
-                        tint = c.sage,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = downloadDir,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.textDim,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if (downloadMigrating) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "正在迁移已有下载…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.accent,
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "已下载 $downloadCount 首",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.textDim,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = "清空下载",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = c.textDim,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .liquidClickable(
-                                onClick = onDownloadClear,
-                                pressedScale = 0.96f,
-                                glow = 0.04f,
-                                radius = 10.dp,
-                            )
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
+                    listOf("通透玻璃", "黑胶夜场", "极简胶囊").forEachIndexed { index, label ->
+                        YumiPill(
+                            text = label,
+                            selected = notifStyle == index,
+                            onClick = {
+                                notifStyle = index
+                                effectStore.notifStyle = index
+                                yumi.music.MusicService.refreshNotification(context)
+                            },
+                        )
+                    }
                 }
             }
         }

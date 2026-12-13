@@ -103,8 +103,6 @@ data class DownloadUiState(
     val failed: Set<String> = emptySet(),
     val dir: String = "",
     val totalBytes: Long = 0L,
-    val mode: Int = 0,
-    val migrating: Boolean = false,
 ) {
     fun isDownloaded(song: Song?): Boolean {
         if (song == null) return false
@@ -676,8 +674,6 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             failed = failed,
             dir = downloadManager.dirPath(),
             totalBytes = downloadManager.totalBytes(),
-            mode = downloadManager.getMode(),
-            migrating = downloadManager.isMigrating(),
         )
         val err = downloadManager.lastError()
         if (err != null && err != lastDownloadError) {
@@ -693,17 +689,6 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
 
     private var lastDownloadError: String? = null
     private var lastDownloadNotice: String? = null
-
-    /** 切换下载目录：0=应用音乐目录，1=系统音乐库 Music/YUMI。已有下载会后台迁移。 */
-    fun setDownloadDirMode(mode: Int) {
-        if (downloadManager.getMode() == mode) return
-        downloadManager.setMode(mode)
-        refreshDownloads()
-        _messages.tryEmit(
-            if (mode == 1) "下载目录已切到系统音乐库 Music/YUMI"
-            else "下载目录已切到应用音乐目录"
-        )
-    }
 
     /** 单曲下载：失败会自动提示，成功后进入「我的 → 已下载」。 */
     fun downloadSong(song: Song) {

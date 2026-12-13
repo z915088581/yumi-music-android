@@ -3,7 +3,6 @@ package yumi.music;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
@@ -51,8 +50,6 @@ public final class SongDownloadManager {
 
     private static final String SUB_DIR = "YUMI";
     private static final String INDEX_NAME = "index.json";
-    private static final String PREF = "yumi_modern";
-    private static final String KEY_MODE = "download_dir_mode";
     private static final String UA =
             "Mozilla/5.0 (Linux; Android 13; YumiMusic) AppleWebKit/537.36 Chrome/130 Mobile";
 
@@ -84,7 +81,6 @@ public final class SongDownloadManager {
     private volatile Listener listener;
     private volatile String lastError;
     private volatile String lastNotice;
-    private volatile boolean migrating;
     private boolean loaded = false;
     private long cachedTotal = -1L;
     private long lastNotify = 0L;
@@ -92,6 +88,7 @@ public final class SongDownloadManager {
     private SongDownloadManager(Context c) {
         this.app = c;
         loadIndex();
+        ensurePublic();
     }
 
     public void setListener(Listener l) {
@@ -109,56 +106,41 @@ public final class SongDownloadManager {
         return keyOf(s).replace(':', '_').replace('/', '_');
     }
 
-    // ---------------------------------------------------------------- 目录设置
+    // ---------------------------------------------------------------- 目录
 
-    private SharedPreferences prefs() {
-        return app.getSharedPreferences(PREF, Context.MODE_PRIVATE);
-    }
-
+    /** 固定写系统音乐库；旧版本留在应用私有目录的文件在启动时自动迁移。 */
     public int getMode() {
-        return prefs().getInt(KEY_MODE, MODE_APP);
+        return MODE_PUBLIC;
     }
 
-    /** 切换目录；已有下载会在后台排队迁移。 */
-    public boolean setMode(final int mode) {
-        final int old = getMode();
-        if (mode == old) return true;
-        prefs().edit().putInt(KEY_MODE, mode).apply();
-        final List<Song> songs = list();
-        if (!songs.isEmpty()) {
-            migrating = true;
-            lastNotice = "正在把 " + songs.size() + " 首下载迁移到"
-                    + (mode == MODE_PUBLIC ? "系统音乐库" : "应用音乐目录") + "…";
-            notifyNow();
-            pool.execute(new Runnable() {
-                public void run() {
-                    int done = 0;
-                    for (Song s : songs) {
-                        try {
-                            if (migrateOne(s, mode)) done++;
-                        } catch (Throwable t) {
-                            lastError = s.name + "：迁移失败 " + t.getMessage();
-                        }
-                    }
-                    migrating = false;
-                    lastNotice = "已迁移 " + done + " 首到"
-                            + (mode == MODE_PUBLIC ? "系统音乐库 Music/YUMI" : "应用音乐目录");
-                    notifyNow();
-                }
-            });
-        }
-        notifyNow();
-        return true;
-    }
-
-    public boolean isMigrating() {
-        return migrating;
-    }
-
-    /** 给界面展示的目录说明。 */
     public String dirPath() {
-        if (getMode() == MODE_PUBLIC) return "系统音乐库 · Music/YUMI";
-        return dir().getAbsolutePath();
+        return "系统音乐库 · Music/YUMI";
+    }
+
+    /** 老版本（2.10.12 之前）下载在 Android/data 里，升级后搬到 Music/YUMI。 */
+    private void ensurePublic() {
+        final List<Song> stale = new ArrayList<Song>();
+        synchronized (this) {
+            for (Song s : downloaded.values()) {
+                if (!isContent(s.localPath)) stale.add(s);
+            }
+        }
+        if (stale.isEmpty()) return;
+        lastNotice = "正在把 " + stale.size() + " 首旧下载搬到系统音乐库…";
+        pool.execute(new Runnable() {
+            public void run() {
+                int done = 0;
+                for (Song s : stale) {
+                    try {
+                        if (migrateOne(s)) done++;
+                    } catch (Throwable t) {
+                        lastError = s.name + "：迁移失败 " + t.getMessage();
+                    }
+                }
+                lastNotice = "已迁移 " + done + " 首到系统音乐库 Music/YUMI";
+                notifyNow();
+            }
+        });
     }
 
     // ---------------------------------------------------------------- 目录 / 索引
@@ -455,12 +437,7 @@ public final class SongDownloadManager {
             long total = conn.getContentLengthLong();
             long expected = MusicService.expectedMinBytes(song);
             in = conn.getInputStream();
-            String location;
-            if (getMode() == MODE_PUBLIC) {
-                location = writeToPublic(song, key, in, total, expected);
-            } else {
-                location = writeToApp(song, key, in, total, expected);
-            }
+            String location = writeToPublic(song, key, in, total, expected);
             song.localPath = location;
             song.addedAt = System.currentTimeMillis();
             synchronized (this) {
@@ -473,37 +450,6 @@ public final class SongDownloadManager {
         } finally {
             try { if (in != null) in.close(); } catch (Throwable ignored) { }
             try { if (conn != null) conn.disconnect(); } catch (Throwable ignored) { }
-        }
-    }
-
-    private String writeToApp(Song song, String key, InputStream in,
-                              long total, long expected) throws Exception {
-        File dir = dir();
-        File part = new File(dir, idOf(song) + ".part");
-        File target = new File(dir, fileName(song));
-        FileOutputStream out = null;
-        try {
-            out = new FileOutputStream(part);
-            copy(in, out, key, total, expected);
-            out.flush();
-            out.close();
-            out = null;
-            if (part.length() < expected * 6 / 10) {
-                long got = part.length();
-                part.delete();
-                throw new Exception("文件不完整（" + got + " B）");
-            }
-            if (target.exists()) target.delete();
-            if (!part.renameTo(target)) throw new Exception("写入失败");
-            try {
-                MediaScannerConnection.scanFile(app,
-                        new String[]{target.getAbsolutePath()}, new String[]{"audio/mpeg"}, null);
-            } catch (Throwable ignored) {
-            }
-            return target.getAbsolutePath();
-        } finally {
-            try { if (out != null) out.close(); } catch (Throwable ignored) { }
-            if (part.exists()) part.delete();
         }
     }
 
@@ -586,19 +532,15 @@ public final class SongDownloadManager {
         return c;
     }
 
-    /** 把一首歌搬到现在选中的目录；成功后更新索引并删旧文件。 */
-    private boolean migrateOne(Song song, int mode) throws Exception {
+    /** 把一首旧下载搬到系统音乐库；成功后更新索引并删旧文件。 */
+    private boolean migrateOne(Song song) throws Exception {
         String oldPath = song.localPath;
         if (oldPath == null || oldPath.length() == 0 || !exists(oldPath)) return false;
         long size = sizeOf(oldPath);
         InputStream in = openRead(oldPath);
         String newPath;
         try {
-            if (mode == MODE_PUBLIC) {
-                newPath = writeToPublic(song, keyOf(song), in, size, size);
-            } else {
-                newPath = writeToApp(song, keyOf(song), in, size, size);
-            }
+            newPath = writeToPublic(song, keyOf(song), in, size, size);
         } finally {
             try { in.close(); } catch (Throwable ignored) { }
         }

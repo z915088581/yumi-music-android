@@ -96,7 +96,6 @@ fun MineScreen(
     onDeleteDownload: (Song) -> Unit = {},
     onClearDownloads: () -> Unit = {},
     onDownloadSongs: (List<Song>) -> Unit = {},
-    onDownloadDir: (Int) -> Unit = {},
 ) {
     val c = yumiColors
     var section by rememberSaveable { mutableIntStateOf(0) }
@@ -268,27 +267,11 @@ fun MineScreen(
             }
             3 -> {
                 item {
-                    Column {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            YumiPill(
-                                text = "应用目录",
-                                selected = downloads.mode == 0,
-                                onClick = { onDownloadDir(0) },
-                            )
-                            YumiPill(
-                                text = "系统音乐库",
-                                selected = downloads.mode == 1,
-                                onClick = { onDownloadDir(1) },
-                            )
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = if (downloads.migrating) "正在迁移已有下载到新目录…"
-                            else "新下载会存到这里；切换目录后旧文件自动迁移。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (downloads.migrating) c.accent else c.textFaint,
-                        )
-                    }
+                    Text(
+                        text = "下载保存在系统音乐库 Music/YUMI，文件管理器可直接看到",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textFaint,
+                    )
                 }
                 val active = downloads.progress.filter { it.value in 0f..0.999f }
                 if (downloads.songs.isEmpty() && active.isEmpty()) {

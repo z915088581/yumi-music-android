@@ -322,6 +322,9 @@ fun PlayerScreen(
                 onClose = onClose,
                 onQueue = onQueueToggle,
                 onCycleMode = onCycleMode,
+                isDownloaded = isDownloaded,
+                downloadProgress = downloadProgress,
+                onDownload = onDownload,
                 wide = wide,
             )
             if (wide) {
@@ -369,9 +372,6 @@ fun PlayerScreen(
                             onAddToPlaylist = { onAddToPlaylist(song) },
                             effectMode = effectMode,
                             onEffectClick = { showEffects = true },
-                            isDownloaded = isDownloaded,
-                            downloadProgress = downloadProgress,
-                            onDownload = onDownload,
                         )
                     }
                 }
@@ -416,9 +416,6 @@ fun PlayerScreen(
                             compact = true,
                             effectMode = effectMode,
                             onEffectClick = { showEffects = true },
-                            isDownloaded = isDownloaded,
-                            downloadProgress = downloadProgress,
-                            onDownload = onDownload,
                         )
                         Spacer(
                             Modifier.height(
@@ -470,6 +467,9 @@ private fun PlayerTopBar(
     onClose: () -> Unit,
     onQueue: () -> Unit,
     onCycleMode: () -> Unit,
+    isDownloaded: Boolean = false,
+    downloadProgress: Float = -1f,
+    onDownload: () -> Unit = {},
     wide: Boolean,
 ) {
     val c = yumiColors
@@ -510,6 +510,33 @@ private fun PlayerTopBar(
             tint = c.textDim,
             onClick = onQueue,
         )
+        // 下载放右上角最外侧：不跟播放控制挤在一行
+        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+            when {
+                downloadProgress in 0f..0.999f -> {
+                    CircularProgressIndicator(
+                        progress = { downloadProgress },
+                        modifier = Modifier.size(26.dp),
+                        color = c.accent,
+                        trackColor = c.hairline,
+                        strokeWidth = 2.5.dp,
+                    )
+                    Text(
+                        text = "${(downloadProgress * 100).toInt()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.textDim,
+                        fontSize = 9.sp,
+                    )
+                }
+                else -> RoundIconButton(
+                    icon = if (isDownloaded) Icons.Rounded.CheckCircle else Icons.Rounded.FileDownload,
+                    contentDescription = if (isDownloaded) "已下载" else "下载",
+                    size = 40.dp,
+                    tint = if (isDownloaded) c.sage else c.textDim,
+                    onClick = onDownload,
+                )
+            }
+        }
     }
 }
 
@@ -750,9 +777,6 @@ private fun Transport(
     compact: Boolean = false,
     effectMode: Int = 0,
     onEffectClick: () -> Unit = {},
-    isDownloaded: Boolean = false,
-    downloadProgress: Float = -1f,
-    onDownload: () -> Unit = {},
 ) {
     val c = yumiColors
     val duration = if (state.durationMs > 0) state.durationMs
@@ -868,31 +892,6 @@ private fun Transport(
                 tint = if (effectMode == 0) c.textDim else c.accent,
                 onClick = onEffectClick,
             )
-            // 下载：未下载可点击；下载中显示环形进度；已完成变为实心对勾
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                when {
-                    downloadProgress in 0f..0.999f -> {
-                        CircularProgressIndicator(
-                            progress = { downloadProgress },
-                            modifier = Modifier.size(30.dp),
-                            color = c.accent,
-                            trackColor = c.hairline,
-                            strokeWidth = 2.5.dp,
-                        )
-                        Text(
-                            text = "${(downloadProgress * 100).toInt()}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.textDim,
-                        )
-                    }
-                    else -> RoundIconButton(
-                        icon = if (isDownloaded) Icons.Rounded.CheckCircle else Icons.Rounded.FileDownload,
-                        contentDescription = if (isDownloaded) "已下载" else "下载",
-                        tint = if (isDownloaded) c.sage else c.textDim,
-                        onClick = onDownload,
-                    )
-                }
-            }
         }
     }
 }

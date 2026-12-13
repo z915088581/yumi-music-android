@@ -37,6 +37,8 @@ public class MusicService extends Service {
     public static final String CMD_TOGGLE = "yumi.cmd.TOGGLE";
     public static final String CMD_NEXT = "yumi.cmd.NEXT";
     public static final String CMD_PREV = "yumi.cmd.PREV";
+    /** 只刷新通知外观（切换通知栏样式后调用）。 */
+    public static final String CMD_REFRESH_NOTIF = "yumi.cmd.REFRESH_NOTIF";
 
     // 播放模式
     public static final int MODE_LIST = 0;     // 列表循环
@@ -278,6 +280,8 @@ public class MusicService extends Service {
                 next();
             } else if (CMD_PREV.equals(a)) {
                 prev();
+            } else if (CMD_REFRESH_NOTIF.equals(a)) {
+                updateStatusNotification(true);
             }
         }
         return START_STICKY;
@@ -1214,6 +1218,24 @@ public class MusicService extends Service {
         }
     };
 
+    /** 切换样式后从 Activity 触发一次重建；服务没起来时启动服务即可。 */
+    public static void refreshNotification(Context c) {
+        try {
+            Intent i = new Intent(c, MusicService.class);
+            i.setAction(CMD_REFRESH_NOTIF);
+            c.startService(i);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private int notifStyle() {
+        try {
+            return new yumi.music.store.SkinStore(this).getNotifStyle();
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
     private boolean statusBarPluginOn() {
         try {
             return new yumi.music.store.SkinStore(this).isStatusBarPlugin();
@@ -1250,6 +1272,7 @@ public class MusicService extends Service {
         // 状态栏插件开启且有歌曲时始终显示完整媒体条，前台/后台都能操作；
         // 关掉插件或没有歌曲时只保留一条静默的前台通知。
         int ac = themeAccent();
+        int cardStyle = notifStyle();
         Song s = getCurrentSong();
         boolean rich = statusBarPluginOn() && (s != null || isPlaying());
         String title = s == null ? "YUMI MUSIC" : (s.name == null ? "YUMI MUSIC" : s.name);
@@ -1293,7 +1316,7 @@ public class MusicService extends Service {
             }
             b.setStyle(style);
             // 液态玻璃卡片：自定义 RemoteViews 叠在 MediaStyle 上，保留媒体会话与锁屏控制
-            android.widget.RemoteViews card = buildStatusRemoteViews(ac, s, title, artist);
+            android.widget.RemoteViews card = buildStatusRemoteViews(ac, s, title, artist, cardStyle);
             b.setCustomContentView(card);
             b.setCustomBigContentView(card);
             if (android.os.Build.VERSION.SDK_INT >= 31) {
@@ -1324,17 +1347,26 @@ public class MusicService extends Service {
     }
 
     private android.widget.RemoteViews buildStatusRemoteViews(int ac, Song s,
-                                                              String title, String artist) {
-        android.widget.RemoteViews rv = new android.widget.RemoteViews(
-                getPackageName(), R.layout.notification_status_bar);
+                                                              String title, String artist,
+                                                              int style) {
+        int layout = style == 1 ? R.layout.notification_status_vinyl
+                : style == 2 ? R.layout.notification_status_min
+                : R.layout.notification_status_bar;
+        android.widget.RemoteViews rv = new android.widget.RemoteViews(getPackageName(), layout);
+        int titleColor = style == 1 ? 0xF2FFFFFF : 0xF2111620;
+        int artistColor = style == 1 ? 0xB3FFFFFF : 0x8A111620;
+        int iconColor = style == 1 ? 0xCCFFFFFF : readableOnLight(ac);
+        rv.setTextColor(R.id.nsTitle, titleColor);
+        rv.setTextColor(R.id.nsArtist, artistColor);
         rv.setTextViewText(R.id.nsTitle, title);
         rv.setTextViewText(R.id.nsArtist, artist);
         String lyric = currentLyricLine();
         rv.setTextViewText(R.id.nsLyric, lyric);
         rv.setViewVisibility(R.id.nsLyric,
-                lyric.length() > 0 ? android.view.View.VISIBLE : android.view.View.GONE);
+                (style != 2 && lyric.length() > 0)
+                        ? android.view.View.VISIBLE : android.view.View.GONE);
         try {
-            rv.setTextColor(R.id.nsLyric, readableOnLight(ac));
+            rv.setTextColor(R.id.nsLyric, style == 1 ? 0x99FFFFFF : readableOnLight(ac));
         } catch (Throwable t) {
         }
         int coverSize = (int) (64 * getResources().getDisplayMetrics().density);
@@ -1343,12 +1375,12 @@ public class MusicService extends Service {
         android.graphics.Bitmap cb = notifCoverBitmap;
         if (cb == null) cb = IconFactory.defaultCover(ac, coverSize);
         rv.setImageViewBitmap(R.id.nsCover, cb);
-        int prevSize = (int) (38 * getResources().getDisplayMetrics().density);
-        int playSize = (int) (42 * getResources().getDisplayMetrics().density);
+        int prevSize = (int) ((style == 2 ? 28 : 38) * getResources().getDisplayMetrics().density);
+        int playSize = (int) ((style == 2 ? 36 : 42) * getResources().getDisplayMetrics().density);
         rv.setImageViewBitmap(R.id.nsPrev,
-                IconFactory.iconGhost(IconFactory.PREV, ac, prevSize));
+                IconFactory.iconGhost(IconFactory.PREV, iconColor, prevSize));
         rv.setImageViewBitmap(R.id.nsNext,
-                IconFactory.iconGhost(IconFactory.NEXT, ac, prevSize));
+                IconFactory.iconGhost(IconFactory.NEXT, iconColor, prevSize));
         rv.setImageViewBitmap(R.id.nsPlay,
                 IconFactory.iconRound(isPlaying() ? IconFactory.PAUSE : IconFactory.PLAY,
                         ac, playSize));
@@ -1456,7 +1488,7 @@ public class MusicService extends Service {
             int pos = getPosition();
             String key = (s == null ? "-" : String.valueOf(s.id)) + "|"
                     + isPlaying() + "|" + (pos / 2000) + "|" + currentLyricLine()
-                    + "|" + statusBarPluginOn() + "|" + appUiVisible;
+                    + "|" + statusBarPluginOn() + "|" + notifStyle() + "|" + appUiVisible;
             if (!force && key.equals(lastNotifKey)) return;
             lastNotifKey = key;
             Notification n = buildStatusNotification();
