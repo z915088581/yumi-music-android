@@ -6,14 +6,6 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
 
-    <ImageView
-        android:id="@+id/nsBg"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:alpha="0.42"
-        android:contentDescription="@null"
-        android:scaleType="centerCrop" />
-
     <View
         android:id="@+id/nsScrim"
         android:layout_width="match_parent"

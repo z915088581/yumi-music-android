@@ -393,14 +393,6 @@ public class MusicService extends Service {
                     | PlaybackState.ACTION_SKIP_TO_NEXT
                     | PlaybackState.ACTION_SKIP_TO_PREVIOUS
                     | PlaybackState.ACTION_SEEK_TO);
-            try {
-                PlaybackState.CustomAction queueAction = new PlaybackState.CustomAction.Builder(
-                        "yumi.queue", "播放队列", R.drawable.ic_stat_queue).build();
-                PlaybackState.CustomAction favAction = new PlaybackState.CustomAction.Builder(
-                        "yumi.fav", "收藏", R.drawable.ic_stat_heart).build();
-                pb.addCustomAction(queueAction);
-                pb.addCustomAction(favAction);
-            } catch (Throwable ignored) { }
             pb.setState(st, getPosition(), isPlaying() ? 1.0f : 0.0f);
             mediaSession.getClass().getMethod("setPlaybackState", PlaybackState.class)
                     .invoke(mediaSession, pb.build());
@@ -446,17 +438,6 @@ public class MusicService extends Service {
                 @Override public void onSkipToPrevious() {
                     if (!claimMediaKey()) return;
                     mHandler.post(new Runnable() { public void run() { prev(); }});
-                }
-                @Override public void onCustomAction(String action, android.os.Bundle extras) {
-                    if ("yumi.fav".equals(action)) {
-                        mHandler.post(new Runnable() { public void run() {
-                            toggleFavoriteFromNotification();
-                        }});
-                    } else if ("yumi.queue".equals(action)) {
-                        try {
-                            openAppPendingIntent().send();
-                        } catch (Throwable ignored) { }
-                    }
                 }
             };
             ms.setCallback(cb);
@@ -1334,7 +1315,8 @@ public class MusicService extends Service {
         Notification.Builder b = new Notification.Builder(this);
         if (rich) {
             ensureNotificationChannel(b);
-            int coverSize = (int) (192 * getResources().getDisplayMetrics().density);
+            // 通知 RemoteViews 有 Binder 事务大小限制，封面不能按 192dp 塞大图。
+            int coverSize = (int) (96 * getResources().getDisplayMetrics().density);
             String coverUrl = s == null || s.picUrl == null ? "" : s.picUrl;
             // 系统原生媒体条的大图来自 MediaSession artwork，不是 Builder.largeIcon；
             // 每次构建都确保当前封面已载入，通知才不会只剩一个空白音符图标。
@@ -1380,10 +1362,6 @@ public class MusicService extends Service {
             b.setStyle(style);
             // 收起/展开都挂同一张全宽大卡：封面、进度、五键控制，
             // 样式对标系统里的汽水音乐媒体条，不再只显示三颗按钮。
-            android.widget.RemoteViews hero =
-                    buildStatusRemoteViews(ac, s, title, artist, 3, true);
-            b.setCustomContentView(hero);
-            b.setCustomBigContentView(hero);
             if (android.os.Build.VERSION.SDK_INT >= 31) {
                 try {
                     java.lang.reflect.Method m = Notification.Builder.class
@@ -1447,9 +1425,6 @@ public class MusicService extends Service {
         android.graphics.Bitmap cb = notifCoverBitmap;
         if (cb == null) cb = IconFactory.defaultCover(ac, coverSize);
         rv.setImageViewBitmap(R.id.nsCover, cb);
-        if (style == 3) {
-            rv.setImageViewBitmap(R.id.nsBg, cb);
-        }
         int prevDp = style == 3 ? 30 : (style == 1 ? 34 : (expanded ? 36 : 32));
         int playDp = style == 3 ? 40 : (style == 1 ? 40 : (expanded ? 44 : 40));
         int prevSize = (int) (prevDp * getResources().getDisplayMetrics().density);
