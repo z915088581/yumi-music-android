@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -31,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -84,6 +87,12 @@ fun StudioScreen(
     onSource: (Int) -> Unit,
     onQuality: (Int) -> Unit,
     onEffect: (Int) -> Unit,
+    downloadMode: Int = 0,
+    downloadDir: String = "",
+    downloadMigrating: Boolean = false,
+    onDownloadDir: (Int) -> Unit = {},
+    onDownloadClear: () -> Unit = {},
+    downloadCount: Int = 0,
 ) {
     val c = yumiColors
     val context = LocalContext.current
@@ -214,6 +223,76 @@ fun StudioScreen(
                     if (rowIndex < EffectPresets.NAMES.toList().chunked(2).lastIndex) {
                         Spacer(Modifier.height(8.dp))
                     }
+                }
+            }
+        }
+
+        item {
+            SettingCard(
+                number = "04",
+                title = "下载目录",
+                desc = "切换后已有下载会在后台逐首迁移；系统音乐库在文件管理器和电脑上都能直接看到。",
+            ) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    YumiPill(
+                        text = "应用音乐目录",
+                        selected = downloadMode == 0,
+                        onClick = { onDownloadDir(0) },
+                    )
+                    YumiPill(
+                        text = "系统音乐库",
+                        selected = downloadMode == 1,
+                        onClick = { onDownloadDir(1) },
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Rounded.Folder,
+                        contentDescription = null,
+                        tint = c.sage,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = downloadDir,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textDim,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (downloadMigrating) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "正在迁移已有下载…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.accent,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "已下载 $downloadCount 首",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textDim,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "清空下载",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = c.textDim,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .liquidClickable(
+                                onClick = onDownloadClear,
+                                pressedScale = 0.96f,
+                                glow = 0.04f,
+                                radius = 10.dp,
+                            )
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
                 }
             }
         }

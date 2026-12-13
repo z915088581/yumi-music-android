@@ -1,7 +1,9 @@
 package yumi.music;
 
 import android.content.Context;
+import android.database.Cursor;
 import android.net.Uri;
+import android.provider.OpenableColumns;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -50,6 +52,7 @@ public class SysPlayer {
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private File file;
+    private Uri fileUri;
     private String url;
     private volatile boolean prepared, completed, error, stopped, paused;
     private volatile boolean downloadDone = true;
@@ -87,6 +90,7 @@ public class SysPlayer {
     public void setSource(String url, File cacheFile) {
         this.url = url;
         this.file = cacheFile;
+        this.fileUri = null;
         try {
             if (cacheFile != null) {
                 File parent = cacheFile.getParentFile();
@@ -94,6 +98,21 @@ public class SysPlayer {
             }
         } catch (Throwable ig) {
         }
+        resetSourceState();
+    }
+
+    /**
+     * 直接播放 content:// 文件（下载到系统音乐库 Music/YUMI 的歌就是这种）。
+     * MediaStore 给的是 Uri，拿不到稳定绝对路径，必须走解析器读。
+     */
+    public void setSourceUri(Uri uri) {
+        this.url = null;
+        this.file = null;
+        this.fileUri = uri;
+        resetSourceState();
+    }
+
+    private void resetSourceState() {
         this.token++;
         this.prepared = false;
         this.completed = false;
@@ -108,6 +127,11 @@ public class SysPlayer {
     }
 
     public void prepareAsync() {
+        if (fileUri != null) {
+            if (!uriExists(fileUri)) { fail(); return; }
+            openFile();
+            return;
+        }
         if (file == null) { fail(); return; }
         if (url == null || url.length() == 0) {
             if (!file.exists() || file.length() <= 0) { fail(); return; }
@@ -170,7 +194,8 @@ public class SysPlayer {
                         }
                         YLog.log("SysPlayer 就绪：dur=" + safeDuration()
                                 + " effect=" + EffectPresets.name(effectMode)
-                                + " file=" + file.getName());
+                                + " file=" + (fileUri != null
+                                    ? fileUri.getLastPathSegment() : file.getName()));
                         if (listener != null) listener.onPrepared();
                     } else if (state == Player.STATE_ENDED) {
                         completed = true;
@@ -184,13 +209,36 @@ public class SysPlayer {
                     if (my == token) fail();
                 }
             });
-            player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)));
+            player.setMediaItem(MediaItem.fromUri(fileUri != null ? fileUri : Uri.fromFile(file)));
             player.setPlayWhenReady(!startPaused);
             player.prepare();
         } catch (Throwable t) {
             YLog.log("SysPlayer 打开失败: " + t);
             fail();
         }
+    }
+
+    private boolean uriExists(Uri uri) {
+        try {
+            Cursor c = appContext.getContentResolver()
+                    .query(uri, new String[]{OpenableColumns.SIZE}, null, null, null);
+            if (c != null) {
+                try {
+                    if (c.moveToFirst() && !c.isNull(0)) return c.getLong(0) > 0;
+                } finally {
+                    c.close();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            InputStream in = appContext.getContentResolver().openInputStream(uri);
+            if (in != null) {
+                try { return true; } finally { in.close(); }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 
     // ---------- 下载（整首） ----------

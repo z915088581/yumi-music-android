@@ -1,8 +1,15 @@
 package yumi.music;
 
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.database.Cursor;
 import android.media.MediaScannerConnection;
+import android.net.Uri;
 import android.os.Environment;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -18,7 +25,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -27,19 +33,26 @@ import java.util.concurrent.Executors;
 import yumi.music.model.Song;
 
 /**
- * 歌曲下载：把整首歌存成应用外部音乐目录里的真实 mp3，并登记到索引。
+ * 歌曲下载：整首存成真实音频文件，支持两种目录并可随时切换。
  *
- * 为什么不用 MediaStore 写入公共 Music：targetSdk 35 下直接写公共目录会被拦，
- * 走 MediaStore 又会把文件变成 content://，播放内核只认真实路径。
- * 这里落在 getExternalFilesDir(Music)/YUMI，无需任何存储权限、不会被“清理缓存”带走，
- * 完成后再用 MediaScanner 通知系统媒体库，文件管理器与其它播放器也能看到。
+ * APP：getExternalFilesDir(Music)/YUMI，免权限、真实路径，但 Android 11+ 文件管理器里
+ *      藏在 Android/data 下，普通用户不好找。
+ * PUBLIC：写进系统媒体库 Music/YUMI，文件管理器、电脑 MTP 都能直接看到；
+ *      落盘走 MediaStore，不需要存储权限，代价是拿到的是 content:// URI，
+ *      所以播放内核额外支持 Uri 播放（SysPlayer.setSourceUri）。
  *
- * 索引 index.json 记录 id/歌名/歌手/时长/封面，卸载重装外的场景都能直接还原“已下载”列表。
+ * 索引 index.json 记录每首歌的实际位置（绝对路径或 content URI），
+ * 切换目录时会把已有下载逐首迁移过去，旧位置删除。
  */
 public final class SongDownloadManager {
 
+    public static final int MODE_APP = 0;
+    public static final int MODE_PUBLIC = 1;
+
     private static final String SUB_DIR = "YUMI";
     private static final String INDEX_NAME = "index.json";
+    private static final String PREF = "yumi_modern";
+    private static final String KEY_MODE = "download_dir_mode";
     private static final String UA =
             "Mozilla/5.0 (Linux; Android 13; YumiMusic) AppleWebKit/537.36 Chrome/130 Mobile";
 
@@ -70,7 +83,10 @@ public final class SongDownloadManager {
     private final Map<String, Song> downloaded = new LinkedHashMap<String, Song>();
     private volatile Listener listener;
     private volatile String lastError;
+    private volatile String lastNotice;
+    private volatile boolean migrating;
     private boolean loaded = false;
+    private long cachedTotal = -1L;
     private long lastNotify = 0L;
 
     private SongDownloadManager(Context c) {
@@ -93,6 +109,58 @@ public final class SongDownloadManager {
         return keyOf(s).replace(':', '_').replace('/', '_');
     }
 
+    // ---------------------------------------------------------------- 目录设置
+
+    private SharedPreferences prefs() {
+        return app.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+    }
+
+    public int getMode() {
+        return prefs().getInt(KEY_MODE, MODE_APP);
+    }
+
+    /** 切换目录；已有下载会在后台排队迁移。 */
+    public boolean setMode(final int mode) {
+        final int old = getMode();
+        if (mode == old) return true;
+        prefs().edit().putInt(KEY_MODE, mode).apply();
+        final List<Song> songs = list();
+        if (!songs.isEmpty()) {
+            migrating = true;
+            lastNotice = "正在把 " + songs.size() + " 首下载迁移到"
+                    + (mode == MODE_PUBLIC ? "系统音乐库" : "应用音乐目录") + "…";
+            notifyNow();
+            pool.execute(new Runnable() {
+                public void run() {
+                    int done = 0;
+                    for (Song s : songs) {
+                        try {
+                            if (migrateOne(s, mode)) done++;
+                        } catch (Throwable t) {
+                            lastError = s.name + "：迁移失败 " + t.getMessage();
+                        }
+                    }
+                    migrating = false;
+                    lastNotice = "已迁移 " + done + " 首到"
+                            + (mode == MODE_PUBLIC ? "系统音乐库 Music/YUMI" : "应用音乐目录");
+                    notifyNow();
+                }
+            });
+        }
+        notifyNow();
+        return true;
+    }
+
+    public boolean isMigrating() {
+        return migrating;
+    }
+
+    /** 给界面展示的目录说明。 */
+    public String dirPath() {
+        if (getMode() == MODE_PUBLIC) return "系统音乐库 · Music/YUMI";
+        return dir().getAbsolutePath();
+    }
+
     // ---------------------------------------------------------------- 目录 / 索引
 
     private File dir() {
@@ -105,10 +173,6 @@ public final class SongDownloadManager {
         File d = new File(ext, SUB_DIR);
         if (!d.exists()) d.mkdirs();
         return d;
-    }
-
-    public String dirPath() {
-        return dir().getAbsolutePath();
     }
 
     private File indexFile() {
@@ -138,10 +202,8 @@ public final class SongDownloadManager {
                 s.picUrl = o.optString("pic", "");
                 s.durationMs = o.optLong("ms", 0);
                 s.localPath = o.optString("path", "");
-                long at = o.optLong("at", 0);
-                s.addedAt = at;
-                File file = new File(s.localPath);
-                if (s.localPath.length() == 0 || !file.exists() || file.length() <= 0) continue;
+                s.addedAt = o.optLong("at", 0);
+                if (!exists(s.localPath)) continue;
                 downloaded.put(keyOf(s), s);
             }
         } catch (Throwable ignored) {
@@ -153,7 +215,6 @@ public final class SongDownloadManager {
             JSONObject root = new JSONObject();
             JSONArray items = new JSONArray();
             List<Song> all = new ArrayList<Song>(downloaded.values());
-            // 最新下载的排前面
             Collections.sort(all, new java.util.Comparator<Song>() {
                 public int compare(Song a, Song b) {
                     return Long.compare(b.addedAt, a.addedAt);
@@ -200,9 +261,84 @@ public final class SongDownloadManager {
         }
     }
 
+    // ---------------------------------------------------------------- 路径工具
+
+    private ContentResolver cr() {
+        return app.getContentResolver();
+    }
+
+    private static boolean isContent(String p) {
+        return p != null && p.startsWith("content://");
+    }
+
+    private boolean exists(String path) {
+        return sizeOf(path) > 0;
+    }
+
+    private long sizeOf(String path) {
+        if (path == null || path.length() == 0) return 0;
+        if (isContent(path)) {
+            try {
+                Uri uri = Uri.parse(path);
+                Cursor c = cr().query(uri, new String[]{OpenableColumns.SIZE}, null, null, null);
+                if (c != null) {
+                    try {
+                        if (c.moveToFirst() && !c.isNull(0)) return c.getLong(0);
+                    } finally {
+                        c.close();
+                    }
+                }
+                InputStream in = cr().openInputStream(uri);
+                if (in != null) {
+                    try { return 1L; } finally { in.close(); }
+                }
+            } catch (Throwable ignored) {
+            }
+            return 0;
+        }
+        try {
+            File f = new File(path);
+            return f.exists() ? f.length() : 0;
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    private InputStream openRead(String path) throws Exception {
+        if (isContent(path)) {
+            InputStream in = cr().openInputStream(Uri.parse(path));
+            if (in == null) throw new Exception("打不开已下载文件");
+            return in;
+        }
+        return new FileInputStream(path);
+    }
+
+    private void deletePath(String path) {
+        if (path == null || path.length() == 0) return;
+        try {
+            if (isContent(path)) {
+                cr().delete(Uri.parse(path), null, null);
+            } else {
+                File f = new File(path);
+                if (f.exists()) f.delete();
+                MediaScannerConnection.scanFile(app, new String[]{path}, null, null);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private String fileName(Song s) {
+        String raw = (s.name == null ? "" : s.name) + " - " + (s.artist == null ? "" : s.artist);
+        raw = raw.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+        if (raw.length() == 0) raw = idOf(s);
+        if (raw.length() > 60) raw = raw.substring(0, 60);
+        // 带上稳定 id，避免同名同歌手的两首不同版本互相覆盖
+        return raw + " (" + idOf(s) + ").mp3";
+    }
+
     // ---------------------------------------------------------------- 查询
 
-    /** 已下载的歌曲（按下载时间倒序），localPath 指向真实文件，可直接离线播放。 */
+    /** 已下载的歌曲（按下载时间倒序），localPath 指向真实文件或 content URI，可直接离线播放。 */
     public synchronized List<Song> list() {
         loadIndex();
         List<Song> out = new ArrayList<Song>(downloaded.values());
@@ -216,8 +352,8 @@ public final class SongDownloadManager {
 
     public synchronized boolean isDownloaded(Song s) {
         loadIndex();
-        Song hit = downloaded.get(keyOf(s));
-        return hit != null && new File(hit.localPath).length() > 0;
+        // 索引里的记录在写入时都校验过；这里不再查媒体库，避免播放页重组时走 IPC
+        return downloaded.containsKey(keyOf(s));
     }
 
     /** 正在下载返回 0..1；未在下载返回 -1。 */
@@ -233,23 +369,28 @@ public final class SongDownloadManager {
         }
     }
 
-    /** 最近一次失败原因；成功后清空。 */
-    public String lastError() {
-        return lastError;
-    }
-
     public Set<String> failedSnapshot() {
         synchronized (failed) {
             return new LinkedHashSet<String>(failed);
         }
     }
 
-    /** 总占用字节。 */
+    /** 最近一次失败原因；成功后清空。 */
+    public String lastError() {
+        return lastError;
+    }
+
+    /** 最近一次提示（迁移开始/完成），由 UI 做去重。 */
+    public String lastNotice() {
+        return lastNotice;
+    }
+
+    /** 总占用字节（带缓存，避免进度刷新时反复查媒体库）。 */
     public synchronized long totalBytes() {
+        if (cachedTotal >= 0) return cachedTotal;
         long sum = 0;
-        for (Song s : downloaded.values()) {
-            try { sum += new File(s.localPath).length(); } catch (Throwable ignored) { }
-        }
+        for (Song s : downloaded.values()) sum += sizeOf(s.localPath);
+        cachedTotal = sum;
         return sum;
     }
 
@@ -259,7 +400,7 @@ public final class SongDownloadManager {
         if (song == null) return;
         final String key = keyOf(song);
         if (isDownloaded(song)) {
-            notifyListener();
+            notifyNow();
             return;
         }
         synchronized (active) {
@@ -297,20 +438,16 @@ public final class SongDownloadManager {
     private boolean doDownload(Song song, String key) throws Exception {
         String url = Api.getPlayUrl(song, Api.getQualityPref());
         if (url == null || url.length() == 0) throw new Exception("取不到播放地址");
-        File dir = dir();
-        File part = new File(dir, idOf(song) + ".part");
-        File target = new File(dir, idOf(song) + ".mp3");
         HttpURLConnection conn = null;
         InputStream in = null;
-        FileOutputStream out = null;
         try {
-            conn = open(url, 0);
+            conn = open(url);
             int code = conn.getResponseCode();
             if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                 String loc = conn.getHeaderField("Location");
                 if (loc != null && loc.length() > 0) {
                     try { conn.disconnect(); } catch (Throwable ignored) { }
-                    conn = open(loc, 0);
+                    conn = open(loc);
                     code = conn.getResponseCode();
                 }
             }
@@ -318,61 +455,128 @@ public final class SongDownloadManager {
             long total = conn.getContentLengthLong();
             long expected = MusicService.expectedMinBytes(song);
             in = conn.getInputStream();
-            out = new FileOutputStream(part);
-            byte[] buf = new byte[16384];
-            long read = 0;
-            int n;
-            long lastTick = 0L;
-            while ((n = in.read(buf)) > 0) {
-                out.write(buf, 0, n);
-                read += n;
-                long now = System.currentTimeMillis();
-                if (now - lastTick > 240) {
-                    lastTick = now;
-                    float p;
-                    if (total > 0) {
-                        p = Math.min(0.99f, (float) read / (float) total);
-                    } else {
-                        p = Math.min(0.99f, (float) read / (float) Math.max(expected, 1L));
-                    }
-                    progress.put(key, p);
-                    notifyListener();
-                }
+            String location;
+            if (getMode() == MODE_PUBLIC) {
+                location = writeToPublic(song, key, in, total, expected);
+            } else {
+                location = writeToApp(song, key, in, total, expected);
             }
+            song.localPath = location;
+            song.addedAt = System.currentTimeMillis();
+            synchronized (this) {
+                downloaded.put(key, song);
+                cachedTotal = -1L;
+                saveIndex();
+            }
+            progress.put(key, 1f);
+            return true;
+        } finally {
+            try { if (in != null) in.close(); } catch (Throwable ignored) { }
+            try { if (conn != null) conn.disconnect(); } catch (Throwable ignored) { }
+        }
+    }
+
+    private String writeToApp(Song song, String key, InputStream in,
+                              long total, long expected) throws Exception {
+        File dir = dir();
+        File part = new File(dir, idOf(song) + ".part");
+        File target = new File(dir, fileName(song));
+        FileOutputStream out = null;
+        try {
+            out = new FileOutputStream(part);
+            copy(in, out, key, total, expected);
             out.flush();
             out.close();
             out = null;
             if (part.length() < expected * 6 / 10) {
-                // 明显偏小：多半是试听片段或坏链接，不当成完整歌曲
-                throw new Exception("文件不完整（" + part.length() + " B）");
+                long got = part.length();
+                part.delete();
+                throw new Exception("文件不完整（" + got + " B）");
             }
             if (target.exists()) target.delete();
             if (!part.renameTo(target)) throw new Exception("写入失败");
-            song.localPath = target.getAbsolutePath();
-            song.addedAt = System.currentTimeMillis();
-            synchronized (this) {
-                downloaded.put(key, song);
-                saveIndex();
-            }
-            progress.put(key, 1f);
             try {
                 MediaScannerConnection.scanFile(app,
                         new String[]{target.getAbsolutePath()}, new String[]{"audio/mpeg"}, null);
             } catch (Throwable ignored) {
             }
-            return true;
+            return target.getAbsolutePath();
         } finally {
             try { if (out != null) out.close(); } catch (Throwable ignored) { }
-            try { if (in != null) in.close(); } catch (Throwable ignored) { }
-            try { if (conn != null) conn.disconnect(); } catch (Throwable ignored) { }
-            if (part.exists() && !part.equals(new File(dir, idOf(song) + ".mp3"))) {
-                // 失败残留的 .part 删掉，避免越攒越多
-                if (!new File(dir, idOf(song) + ".mp3").exists()) part.delete();
-            }
+            if (part.exists()) part.delete();
         }
     }
 
-    private HttpURLConnection open(String url, int redirect) throws Exception {
+    private String writeToPublic(Song song, String key, InputStream in,
+                                 long total, long expected) throws Exception {
+        Uri uri = null;
+        try {
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName(song));
+            v.put(MediaStore.MediaColumns.MIME_TYPE, "audio/mpeg");
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                    Environment.DIRECTORY_MUSIC + "/" + SUB_DIR);
+            v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            v.put(MediaStore.Audio.Media.TITLE, song.name);
+            v.put(MediaStore.Audio.Media.ARTIST, song.artist);
+            v.put(MediaStore.Audio.Media.ALBUM, song.album);
+            v.put(MediaStore.Audio.Media.DURATION, song.durationMs);
+            v.put(MediaStore.Audio.Media.IS_MUSIC, 1);
+            uri = cr().insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, v);
+            if (uri == null) throw new Exception("媒体库拒绝写入");
+
+            java.io.OutputStream out = cr().openOutputStream(uri, "w");
+            if (out == null) throw new Exception("打不开媒体库文件");
+            long written;
+            try {
+                written = copy(in, out, key, total, expected);
+                out.flush();
+            } finally {
+                try { out.close(); } catch (Throwable ignored) { }
+            }
+            if (written < expected * 6 / 10) {
+                throw new Exception("文件不完整（" + written + " B）");
+            }
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            cr().update(uri, done, null, null);
+            return uri.toString();
+        } catch (Throwable t) {
+            if (uri != null) {
+                try { cr().delete(uri, null, null); } catch (Throwable ignored) { }
+            }
+            if (t instanceof Exception) throw (Exception) t;
+            throw new Exception(t.getMessage());
+        }
+    }
+
+    /** 写流并上报进度，返回写入字节数。 */
+    private long copy(InputStream in, java.io.OutputStream out,
+                      String key, long total, long expected) throws Exception {
+        byte[] buf = new byte[16384];
+        long read = 0;
+        int n;
+        long lastTick = 0L;
+        while ((n = in.read(buf)) > 0) {
+            out.write(buf, 0, n);
+            read += n;
+            long now = System.currentTimeMillis();
+            if (now - lastTick > 240) {
+                lastTick = now;
+                float p;
+                if (total > 0) {
+                    p = Math.min(0.99f, (float) read / (float) total);
+                } else {
+                    p = Math.min(0.99f, (float) read / (float) Math.max(expected, 1L));
+                }
+                progress.put(key, p);
+                notifyListener();
+            }
+        }
+        return read;
+    }
+
+    private HttpURLConnection open(String url) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(25000);
@@ -382,19 +586,45 @@ public final class SongDownloadManager {
         return c;
     }
 
+    /** 把一首歌搬到现在选中的目录；成功后更新索引并删旧文件。 */
+    private boolean migrateOne(Song song, int mode) throws Exception {
+        String oldPath = song.localPath;
+        if (oldPath == null || oldPath.length() == 0 || !exists(oldPath)) return false;
+        long size = sizeOf(oldPath);
+        InputStream in = openRead(oldPath);
+        String newPath;
+        try {
+            if (mode == MODE_PUBLIC) {
+                newPath = writeToPublic(song, keyOf(song), in, size, size);
+            } else {
+                newPath = writeToApp(song, keyOf(song), in, size, size);
+            }
+        } finally {
+            try { in.close(); } catch (Throwable ignored) { }
+        }
+        if (newPath == null) return false;
+        song.localPath = newPath;
+        synchronized (this) {
+            downloaded.put(keyOf(song), song);
+            cachedTotal = -1L;
+            saveIndex();
+        }
+        // 新位置确认可读后再删旧文件
+        if (exists(newPath)) {
+            deletePath(oldPath);
+            return true;
+        }
+        return false;
+    }
+
     public void delete(final Song song) {
         if (song == null) return;
         final String key = keyOf(song);
         synchronized (this) {
             Song hit = downloaded.remove(key);
             if (hit != null) {
-                try {
-                    File f = new File(hit.localPath);
-                    if (f.exists()) f.delete();
-                    MediaScannerConnection.scanFile(app,
-                            new String[]{hit.localPath}, null, null);
-                } catch (Throwable ignored) {
-                }
+                deletePath(hit.localPath);
+                cachedTotal = -1L;
                 saveIndex();
             }
         }
@@ -406,13 +636,10 @@ public final class SongDownloadManager {
     public void deleteAll() {
         synchronized (this) {
             for (Song s : new ArrayList<Song>(downloaded.values())) {
-                try {
-                    File f = new File(s.localPath);
-                    if (f.exists()) f.delete();
-                } catch (Throwable ignored) {
-                }
+                deletePath(s.localPath);
             }
             downloaded.clear();
+            cachedTotal = -1L;
             saveIndex();
         }
         notifyNow();
@@ -425,7 +652,7 @@ public final class SongDownloadManager {
         notifyNow();
     }
 
-    /** 关键状态（开始、成功、失败、删除）必须立刻通知，不能被节流吞掉。 */
+    /** 关键状态（开始、成功、失败、删除、迁移）必须立刻通知，不能被节流吞掉。 */
     private void notifyNow() {
         lastNotify = System.currentTimeMillis();
         Listener l = listener;

@@ -472,6 +472,7 @@ private fun AppContent(
                 onDeleteDownload = vm::deleteDownload,
                 onClearDownloads = vm::clearDownloads,
                 onDownloadSongs = vm::downloadSongs,
+                onDownloadDir = vm::setDownloadDirMode,
             )
             Tab.Studio -> StudioScreen(
                 sources = vm.repository.sources,
@@ -483,6 +484,12 @@ private fun AppContent(
                 onSource = vm::setSource,
                 onQuality = vm::setQuality,
                 onEffect = vm::setEffect,
+                downloadMode = downloads.mode,
+                downloadDir = downloads.dir,
+                downloadMigrating = downloads.migrating,
+                onDownloadDir = vm::setDownloadDirMode,
+                onDownloadClear = vm::clearDownloads,
+                downloadCount = downloads.songs.size,
             )
         }
     }

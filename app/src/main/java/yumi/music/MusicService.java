@@ -562,6 +562,9 @@ public class MusicService extends Service {
                                     player.setExpectedBytes(expectedMinBytes(song));
                                     player.setDurationHint((int) song.durationMs);
                                 }
+                            } else if (furl.startsWith("content://")) {
+                                // 下载到系统音乐库的歌：MediaStore 只给 content URI
+                                player.setSourceUri(android.net.Uri.parse(furl));
                             } else {
                                 player.setSource(null, new java.io.File(furl));
                             }
