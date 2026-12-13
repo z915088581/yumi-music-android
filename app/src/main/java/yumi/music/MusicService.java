@@ -1318,10 +1318,12 @@ public class MusicService extends Service {
             // 液态玻璃卡片：自定义 RemoteViews 叠在 MediaStyle 上，保留媒体会话与锁屏控制。
             // 系统原生（3）不挂自定义视图，交给 Android 13+ 的媒体条自己排版。
             android.widget.RemoteViews card = cardStyle == 3 ? null
-                    : buildStatusRemoteViews(ac, s, title, artist, cardStyle);
+                    : buildStatusRemoteViews(ac, s, title, artist, cardStyle, false);
             if (card != null) {
                 b.setCustomContentView(card);
-                b.setCustomBigContentView(card);
+                // 下拉后的展开态用更大的封面和进度条，而不是把同一个小条再显示一遍。
+                b.setCustomBigContentView(
+                        buildStatusRemoteViews(ac, s, title, artist, cardStyle, true));
             }
             if (android.os.Build.VERSION.SDK_INT >= 31) {
                 try {
@@ -1352,9 +1354,10 @@ public class MusicService extends Service {
 
     private android.widget.RemoteViews buildStatusRemoteViews(int ac, Song s,
                                                               String title, String artist,
-                                                              int style) {
+                                                              int style, boolean expanded) {
         int layout = style == 1 ? R.layout.notification_status_vinyl
                 : style == 2 ? R.layout.notification_status_min
+                : expanded ? R.layout.notification_status_expanded
                 : R.layout.notification_status_bar;
         android.widget.RemoteViews rv = new android.widget.RemoteViews(getPackageName(), layout);
         boolean night = isNightMode();
@@ -1375,15 +1378,15 @@ public class MusicService extends Service {
             rv.setTextColor(R.id.nsLyric, lightText ? 0x99FFFFFF : readableOnLight(ac));
         } catch (Throwable t) {
         }
-        int coverDp = style == 1 ? 56 : 46;
+        int coverDp = style == 1 ? 56 : (expanded ? 64 : 48);
         int coverSize = (int) (coverDp * getResources().getDisplayMetrics().density);
         String url = s == null || s.picUrl == null ? "" : s.picUrl;
         loadNotificationCover(url, ac, coverSize);
         android.graphics.Bitmap cb = notifCoverBitmap;
         if (cb == null) cb = IconFactory.defaultCover(ac, coverSize);
         rv.setImageViewBitmap(R.id.nsCover, cb);
-        int prevDp = style == 1 ? 34 : 28;
-        int playDp = style == 1 ? 40 : 34;
+        int prevDp = style == 1 ? 34 : (expanded ? 36 : 32);
+        int playDp = style == 1 ? 40 : (expanded ? 44 : 40);
         int prevSize = (int) (prevDp * getResources().getDisplayMetrics().density);
         int playSize = (int) (playDp * getResources().getDisplayMetrics().density);
         rv.setImageViewBitmap(R.id.nsPrev,
@@ -1397,6 +1400,17 @@ public class MusicService extends Service {
         rv.setOnClickPendingIntent(R.id.nsPlay, servicePendingIntent(102, CMD_TOGGLE));
         rv.setOnClickPendingIntent(R.id.nsNext, servicePendingIntent(103, CMD_NEXT));
         rv.setOnClickPendingIntent(R.id.nsRoot, openAppPendingIntent());
+        if (style == 0) {
+            int duration = getDuration();
+            if (duration > 0) {
+                int progress = (int) Math.min(1000L,
+                        Math.max(0L, (long) getPosition() * 1000L / duration));
+                rv.setViewVisibility(R.id.nsProgress, android.view.View.VISIBLE);
+                rv.setProgressBar(R.id.nsProgress, 1000, progress, false);
+            } else {
+                rv.setViewVisibility(R.id.nsProgress, android.view.View.GONE);
+            }
+        }
         return rv;
     }
 

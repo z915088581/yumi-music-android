@@ -78,13 +78,10 @@ private val effectHints = listOf(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StudioScreen(
-    sources: List<SourceOption>,
-    sourceIndex: Int,
     qualityLabels: List<String>,
     qualityIndex: Int,
     wide: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
-    onSource: (Int) -> Unit,
     onQuality: (Int) -> Unit,
     onEffect: (Int) -> Unit,
 ) {
@@ -126,42 +123,6 @@ fun StudioScreen(
         item {
             SettingCard(
                 number = "01",
-                title = "音源优先级",
-                desc = "自动会轮询五家官方接口；指定音源时只在单源内搜索。",
-            ) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    sources.forEach { src ->
-                        YumiPill(
-                            text = src.label,
-                            selected = src.index == sourceIndex,
-                            onClick = { onSource(src.index) },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Rounded.Wifi,
-                        contentDescription = null,
-                        tint = c.sage,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "当前：${sources.firstOrNull { it.index == sourceIndex }?.label ?: "自动"}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.textDim,
-                    )
-                }
-            }
-        }
-
-        item {
-            SettingCard(
-                number = "02",
                 title = "默认音质",
                 desc = "取流失败时会自动按音质档位降级，再跨源匹配免费版本。",
             ) {
@@ -179,7 +140,7 @@ fun StudioScreen(
 
         item {
             SettingCard(
-                number = "03",
+                number = "02",
                 title = "音效",
                 desc = "bwaudiofx 软件 DSP：16 组调音曲线，选中立即生效，切换不爆音。",
             ) {
@@ -225,9 +186,9 @@ fun StudioScreen(
 
         item {
             SettingCard(
-                number = "04",
+                number = "03",
                 title = "通知栏播放器",
-                desc = "四套外观可选；系统原生会跟随系统媒体条排版，最紧凑。",
+                desc = "全宽通知栏，封面、歌词、进度与控制都在一行；四套外观可选。",
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     YumiPill(

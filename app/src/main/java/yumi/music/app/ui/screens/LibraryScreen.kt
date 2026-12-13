@@ -859,7 +859,8 @@ private fun ProfileDialog(
     }
     val avatarImage = remember(avatar) { decodeAvatar(avatar) }
     val pwdOk = newPwd.isBlank() || (newPwd.length >= 6 && newPwd == confirm)
-    val canSave = nick.trim().isNotEmpty() && oldPwd.isNotBlank() && pwdOk && !account.busy
+    // 登录后的会话密码可直接保存；重启 App 后如提示验证，再填当前密码。
+    val canSave = nick.trim().isNotEmpty() && pwdOk && !account.busy
 
     Dialog(onDismissRequest = { if (!account.busy) onDismiss() }) {
         Column(
@@ -967,7 +968,7 @@ private fun ProfileDialog(
             AuthField(
                 value = oldPwd,
                 onValueChange = { oldPwd = it.take(64) },
-                placeholder = "当前密码（必填）",
+                placeholder = "当前密码（已登录可留空）",
                 password = true,
             )
             Spacer(Modifier.height(10.dp))
@@ -1157,7 +1158,7 @@ private fun compressAvatar(ctx: Context, uri: Uri): String? {
             )
         } else bmp
         val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 76, out)
+        scaled.compress(Bitmap.CompressFormat.JPEG, 62, out)
         "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }.getOrNull()
 }

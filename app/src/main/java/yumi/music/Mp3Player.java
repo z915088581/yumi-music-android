@@ -255,21 +255,11 @@ public class Mp3Player {
         downloadThread.start();
     }
 
-    /** 部分 CDN 只认来源页；Range 请求也必须是 identity 编码，避免被压缩成整段。 */
+    /** Range 请求必须是 identity 编码，避免被 CDN 压缩成整段导致解析失败。 */
     private static void applyPlayHeaders(java.net.HttpURLConnection conn, String url) {
         if (conn == null || url == null) return;
-        String u = url.toLowerCase();
         conn.setRequestProperty("Accept", "*/*");
         conn.setRequestProperty("Accept-Encoding", "identity");
-        if (u.contains("kuwo.cn")) {
-            conn.setRequestProperty("Referer", "http://www.kuwo.cn/");
-        } else if (u.contains("music.126.net") || u.contains("163.com")) {
-            conn.setRequestProperty("Referer", "https://music.163.com/");
-        } else if (u.contains("kugou.com")) {
-            conn.setRequestProperty("Referer", "http://m.kugou.com/");
-        } else if (u.contains("qq.com")) {
-            conn.setRequestProperty("Referer", "https://y.qq.com/");
-        }
     }
 
     /** 分段下载线程：Range 下载一段，写文件对应偏移；段完成后推进前缀进度 */

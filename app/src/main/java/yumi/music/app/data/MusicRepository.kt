@@ -33,7 +33,10 @@ class MusicRepository(context: Context) {
     private val lock = Any()
 
     init {
-        Api.setSrcPref(skin.srcPref)
+        // 2.10.16 起取消“音源优先级”，旧版本保存的单源偏好必须强制归零，
+        // 否则删掉设置卡后用户仍会被锁在某个源里，无法回到全源聚合。
+        skin.srcPref = SourceHub.SRC_AUTO
+        Api.setSrcPref(SourceHub.SRC_AUTO)
         Api.setQualityPref(skin.quality)
         // 让系统通知栏的收藏按钮也走同一份收藏数据
         MusicService.favStore = favorites
@@ -159,10 +162,10 @@ class MusicRepository(context: Context) {
     )
 
     var sourceIndex: Int
-        get() = skin.srcPref
+        get() = SourceHub.SRC_AUTO
         set(value) {
-            skin.srcPref = value
-            Api.setSrcPref(value)
+            skin.srcPref = SourceHub.SRC_AUTO
+            Api.setSrcPref(SourceHub.SRC_AUTO)
         }
 
     var qualityIndex: Int

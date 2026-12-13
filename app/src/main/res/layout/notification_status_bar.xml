@@ -1,88 +1,105 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v2.10.15 手机通知栏：紧凑玻璃条。
-     只保留封面 + 歌名/歌手（有歌词时加一行），控制键收窄，减少系统媒体卡里的空白。 -->
+<!-- v2.10.16 通知栏：铺满系统通知宽度，不再是一块悬浮小卡。
+     封面 + 标题/歌手/歌词 + 上一首/播放/下一首 + 全宽进度条。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/nsRoot"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/bg_notif_glass"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:paddingLeft="10dp"
-    android:paddingRight="6dp"
-    android:paddingTop="8dp"
-    android:paddingBottom="8dp">
-
-    <ImageView
-        android:id="@+id/nsCover"
-        android:layout_width="42dp"
-        android:layout_height="42dp"
-        android:background="@drawable/bg_cover_glass"
-        android:contentDescription="封面"
-        android:scaleType="centerCrop" />
+    android:background="@android:color/transparent"
+    android:orientation="vertical"
+    android:paddingStart="12dp"
+    android:paddingEnd="10dp"
+    android:paddingTop="9dp"
+    android:paddingBottom="7dp">
 
     <LinearLayout
-        android:layout_width="0dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginLeft="10dp"
-        android:layout_weight="1"
-        android:orientation="vertical">
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/nsTitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:singleLine="true"
-            android:fontFamily="sans-serif-medium"
-            android:text="YUMI MUSIC"
-            android:textColor="#F2111620"
-            android:textSize="14sp" />
+        <ImageView
+            android:id="@+id/nsCover"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_cover_glass"
+            android:contentDescription="封面"
+            android:scaleType="centerCrop" />
 
-        <TextView
-            android:id="@+id/nsArtist"
-            android:layout_width="match_parent"
+        <LinearLayout
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="1dp"
-            android:ellipsize="end"
-            android:singleLine="true"
-            android:text="车载音乐"
-            android:textColor="#8A111620"
-            android:textSize="10.5sp" />
+            android:layout_marginStart="11dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/nsLyric"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="1dp"
-            android:ellipsize="end"
-            android:singleLine="true"
-            android:text=""
-            android:textColor="#B3111620"
-            android:textSize="9.5sp" />
+            <TextView
+                android:id="@+id/nsTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:singleLine="true"
+                android:text="YUMI MUSIC"
+                android:textColor="#F2111620"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/nsArtist"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:text="车载音乐"
+                android:textColor="#99111620"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/nsLyric"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:text=""
+                android:textColor="#B3111620"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/nsPrev"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_marginStart="3dp"
+            android:contentDescription="上一曲"
+            android:scaleType="fitCenter" />
+
+        <ImageView
+            android:id="@+id/nsPlay"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="3dp"
+            android:layout_marginEnd="3dp"
+            android:contentDescription="播放"
+            android:scaleType="fitCenter" />
+
+        <ImageView
+            android:id="@+id/nsNext"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:contentDescription="下一曲"
+            android:scaleType="fitCenter" />
     </LinearLayout>
 
-    <ImageView
-        android:id="@+id/nsPrev"
-        android:layout_width="30dp"
-        android:layout_height="30dp"
-        android:layout_marginLeft="2dp"
-        android:contentDescription="上一曲"
-        android:scaleType="fitCenter" />
-
-    <ImageView
-        android:id="@+id/nsPlay"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
-        android:layout_marginLeft="2dp"
-        android:layout_marginRight="2dp"
-        android:contentDescription="播放"
-        android:scaleType="fitCenter" />
-
-    <ImageView
-        android:id="@+id/nsNext"
-        android:layout_width="30dp"
-        android:layout_height="30dp"
-        android:contentDescription="下一曲"
-        android:scaleType="fitCenter" />
+    <ProgressBar
+        android:id="@+id/nsProgress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="2.5dp"
+        android:layout_marginTop="6dp"
+        android:max="1000"
+        android:progress="0"
+        android:progressBackgroundTint="#1F000000"
+        android:progressTint="#2EC4B6" />
 </LinearLayout>

@@ -690,8 +690,37 @@ public class SourceHub {
         Song best = matchKuwo(target, q1);
         if (best != null) return best;
         // 带歌手搜不到时，退回只搜歌名；酷我很多曲目歌手字段不完整
-        if (primary.length() > 0) return matchKuwo(target, target.name);
-        return null;
+        if (primary.length() > 0) {
+            best = matchKuwo(target, target.name);
+            if (best != null) return best;
+        }
+        // 酷我没有结果时再让 QQ/酷狗兜底；VIP 曲仍可能拿到可播的普通版。
+        best = matchOther(target, q1);
+        if (best != null) return best;
+        return primary.length() > 0 ? matchOther(target, target.name) : null;
+    }
+
+    private static Song matchOther(Song target, String kw) {
+        if (kw == null || kw.length() == 0) return null;
+        Song best = null;
+        int bestScore = 0;
+        int[] order = {srcOf("qq"), srcOf("kugou")};
+        for (int i = 0; i < order.length; i++) {
+            try {
+                List<Song> list = searchSource(order[i], kw);
+                for (int k = 0; k < list.size(); k++) {
+                    Song c = list.get(k);
+                    if (c.source.equals(target.source)) continue;
+                    int score = score(target, c);
+                    if (score > bestScore) {
+                        bestScore = score;
+                        best = c;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return bestScore >= 55 ? best : null;
     }
 
     private static Song matchKuwo(Song target, String kw) {

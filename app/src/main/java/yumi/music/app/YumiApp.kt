@@ -474,13 +474,10 @@ private fun AppContent(
                 onDownloadSongs = vm::downloadSongs,
             )
             Tab.Studio -> StudioScreen(
-                sources = vm.repository.sources,
-                sourceIndex = search.sourceIndex,
                 qualityLabels = vm.repository.qualityLabels,
                 qualityIndex = vm.repository.qualityIndex,
                 wide = wide,
                 bottomPadding = bottomPadding,
-                onSource = vm::setSource,
                 onQuality = vm::setQuality,
                 onEffect = vm::setEffect,
             )

@@ -431,8 +431,9 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             _account.value = _account.value.copy(message = "昵称不能为空")
             return
         }
-        if (oldPwd.isBlank()) {
-            _account.value = _account.value.copy(message = "请输入当前密码")
+        val pwdForDecrypt = oldPwd.ifBlank { cloudSessionPwd }
+        if (pwdForDecrypt.isBlank()) {
+            _account.value = _account.value.copy(message = "请输入当前密码（重启 App 后需重新输入）")
             return
         }
         if (newPwd.isNotBlank()) {
@@ -459,7 +460,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching {
                     CloudAccount.updateProfile(
                         id,
-                        oldPwd,
+                        pwdForDecrypt,
                         newPwdOrEmpty,
                         n,
                         avatarValue,
@@ -474,13 +475,32 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             if (!result.isOk) {
-                _account.value = _account.value.copy(
+                // 云端桶满/网络失败时，至少把头像和资料落在本机，不能点了没反应。
+                withContext(Dispatchers.IO) {
+                    ctx.getSharedPreferences("yumi_acct_$id", Context.MODE_PRIVATE).edit()
+                        .putString("nick", n)
+                        .putString("avatar", avatarValue)
+                        .putString("bio", bio.trim())
+                        .apply {
+                            if (p.isNotEmpty()) putString("phone", p)
+                        }.apply()
+                    ctx.getSharedPreferences("yumi_account", Context.MODE_PRIVATE).edit()
+                        .putString("nick", n)
+                        .putString("nick_$id", n)
+                        .putString("avatar_$id", avatarValue)
+                        .putString("bio", bio.trim())
+                        .apply {
+                            if (p.isNotEmpty()) putString("phone", p)
+                        }.apply()
+                }
+                _account.value = readAccountState().copy(
                     busy = false,
-                    message = result.message.ifBlank { "资料更新失败，请稍后再试" },
+                    message = "资料已保存到本机；云端同步失败：" +
+                        result.message.ifBlank { "请稍后重试" },
                 )
                 return@launch
             }
-            val pwd = if (newPwdOrEmpty.isNotEmpty()) newPwdOrEmpty else oldPwd
+            val pwd = if (newPwdOrEmpty.isNotEmpty()) newPwdOrEmpty else pwdForDecrypt
             withContext(Dispatchers.IO) {
                 applyCloudSnapshot(
                     ctx,

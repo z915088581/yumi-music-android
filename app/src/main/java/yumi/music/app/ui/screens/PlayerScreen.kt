@@ -566,11 +566,12 @@ private fun FullLyricsOverlay(
     Box(
         Modifier
             .fillMaxSize()
+            .background(c.background)
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        tint.copy(alpha = if (c.isDark) 0.52f else 0.36f),
-                        c.background.copy(alpha = 0.97f),
+                        tint.copy(alpha = if (c.isDark) 0.24f else 0.16f),
+                        c.background.copy(alpha = 0.98f),
                         c.background,
                     ),
                 ),
@@ -615,6 +616,14 @@ private fun FullLyricsOverlay(
                 )
             }
             Spacer(Modifier.height(6.dp))
+            Text(
+                text = "滑动歌词跳转 · 轻点某句也可",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.textFaint,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(4.dp))
             LyricsPane(
                 lyrics = lyrics,
                 positionMs = positionMs,
@@ -631,12 +640,13 @@ private fun FullLyricsOverlay(
                     .padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = formatTime(positionMs) + " / " + formatTime(durationMs),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = c.textDim,
-                )
-                Spacer(Modifier.weight(1f))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    Text(
+                        text = formatTime(positionMs),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.textDim,
+                    )
+                }
                 Box(
                     Modifier
                         .size(44.dp)
@@ -657,12 +667,13 @@ private fun FullLyricsOverlay(
                         modifier = Modifier.size(24.dp),
                     )
                 }
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "滑动歌词跳转 · 轻点也可",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.textFaint,
-                )
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    Text(
+                        text = formatTime(durationMs),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.textDim,
+                    )
+                }
             }
             Spacer(
                 Modifier.height(
