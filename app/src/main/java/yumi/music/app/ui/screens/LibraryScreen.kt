@@ -851,6 +851,7 @@ private fun ProfileDialog(
     var avatar by remember(account.id) { mutableStateOf(account.avatar) }
     var bio by remember(account.id) { mutableStateOf(account.bio) }
     var phone by remember(account.id) { mutableStateOf(account.phone) }
+    var pwdOpen by remember { mutableStateOf(false) }
     var oldPwd by remember { mutableStateOf("") }
     var newPwd by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
@@ -953,38 +954,57 @@ private fun ProfileDialog(
                 keyboardType = KeyboardType.Number,
             )
             Spacer(Modifier.height(16.dp))
-            Text(
-                text = "修改密码",
-                style = MaterialTheme.typography.titleSmall,
-                color = c.text,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = "只改资料时，下面两项留空；改密码会立即让旧密码失效。",
-                style = MaterialTheme.typography.labelSmall,
-                color = c.textDim,
-            )
-            Spacer(Modifier.height(8.dp))
-            AuthField(
-                value = oldPwd,
-                onValueChange = { oldPwd = it.take(64) },
-                placeholder = "当前密码（已登录可留空）",
-                password = true,
-            )
-            Spacer(Modifier.height(10.dp))
-            AuthField(
-                value = newPwd,
-                onValueChange = { newPwd = it.take(64) },
-                placeholder = "新密码（至少 6 位，可留空）",
-                password = true,
-            )
-            Spacer(Modifier.height(10.dp))
-            AuthField(
-                value = confirm,
-                onValueChange = { confirm = it.take(64) },
-                placeholder = "再输一次新密码",
-                password = true,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "修改密码",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = c.text,
+                    )
+                    Text(
+                        text = if (pwdOpen) "改密码会立即让旧密码失效" else "只改头像、昵称、简介不用密码",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.textDim,
+                    )
+                }
+                Text(
+                    text = if (pwdOpen) "收起" else "展开改密",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.accent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .liquidClickable(
+                            onClick = { pwdOpen = !pwdOpen },
+                            pressedScale = 0.94f,
+                            glow = 0.08f,
+                            radius = 50.dp,
+                        )
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+            if (pwdOpen) {
+                Spacer(Modifier.height(8.dp))
+                AuthField(
+                    value = oldPwd,
+                    onValueChange = { oldPwd = it.take(64) },
+                    placeholder = "当前密码",
+                    password = true,
+                )
+                Spacer(Modifier.height(10.dp))
+                AuthField(
+                    value = newPwd,
+                    onValueChange = { newPwd = it.take(64) },
+                    placeholder = "新密码（至少 6 位）",
+                    password = true,
+                )
+                Spacer(Modifier.height(10.dp))
+                AuthField(
+                    value = confirm,
+                    onValueChange = { confirm = it.take(64) },
+                    placeholder = "再输一次新密码",
+                    password = true,
+                )
+            }
             account.message?.let { message ->
                 Spacer(Modifier.height(10.dp))
                 Text(

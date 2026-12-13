@@ -1272,7 +1272,6 @@ public class MusicService extends Service {
         // 状态栏插件开启且有歌曲时始终显示完整媒体条，前台/后台都能操作；
         // 关掉插件或没有歌曲时只保留一条静默的前台通知。
         int ac = themeAccent();
-        int cardStyle = notifStyle();
         Song s = getCurrentSong();
         boolean rich = statusBarPluginOn() && (s != null || isPlaying());
         String title = s == null ? "YUMI MUSIC" : (s.name == null ? "YUMI MUSIC" : s.name);
@@ -1315,16 +1314,8 @@ public class MusicService extends Service {
                 } catch (Throwable ignored) { }
             }
             b.setStyle(style);
-            // 液态玻璃卡片：自定义 RemoteViews 叠在 MediaStyle 上，保留媒体会话与锁屏控制。
-            // 系统原生（3）不挂自定义视图，交给 Android 13+ 的媒体条自己排版。
-            android.widget.RemoteViews card = cardStyle == 3 ? null
-                    : buildStatusRemoteViews(ac, s, title, artist, cardStyle, false);
-            if (card != null) {
-                b.setCustomContentView(card);
-                // 下拉后的展开态用更大的封面和进度条，而不是把同一个小条再显示一遍。
-                b.setCustomBigContentView(
-                        buildStatusRemoteViews(ac, s, title, artist, cardStyle, true));
-            }
+            // 交给系统 MediaStyle 原生媒体条排版：Android 13+ 会铺满通知宽度，
+            // 不再叠自定义小卡，避免看起来永远缩在一个框里。
             if (android.os.Build.VERSION.SDK_INT >= 31) {
                 try {
                     java.lang.reflect.Method m = Notification.Builder.class

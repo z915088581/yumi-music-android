@@ -187,6 +187,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     private var searchJob: Job? = null
+    private var searchSeq: Int = 0
     private var lyricJob: Job? = null
     private var lastRecordedKey: String? = null
 
@@ -306,6 +307,29 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             )
             _messages.tryEmit("歌单「$name」已导入 · $added 首")
         }
+    }
+
+    private fun saveLocalProfile(
+        id: String,
+        nick: String,
+        avatar: String,
+        bio: String,
+        phone: String,
+    ) {
+        val ctx = getApplication<Application>()
+        ctx.getSharedPreferences("yumi_acct_$id", Context.MODE_PRIVATE).edit()
+            .putString("nick", nick)
+            .putString("avatar", avatar)
+            .putString("bio", bio)
+            .putString("phone", phone)
+            .apply()
+        ctx.getSharedPreferences("yumi_account", Context.MODE_PRIVATE).edit()
+            .putString("nick", nick)
+            .putString("nick_$id", nick)
+            .putString("avatar_$id", avatar)
+            .putString("bio", bio)
+            .putString("phone", phone)
+            .apply()
     }
 
     private fun readAccountState(): AccountUiState {
@@ -432,11 +456,12 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val pwdForDecrypt = oldPwd.ifBlank { cloudSessionPwd }
-        if (pwdForDecrypt.isBlank()) {
-            _account.value = _account.value.copy(message = "请输入当前密码（重启 App 后需重新输入）")
+        val wantsPwdChange = newPwd.isNotBlank()
+        if (wantsPwdChange && pwdForDecrypt.isBlank()) {
+            _account.value = _account.value.copy(message = "修改密码需要先填当前密码")
             return
         }
-        if (newPwd.isNotBlank()) {
+        if (wantsPwdChange) {
             if (newPwd.length < 6) {
                 _account.value = _account.value.copy(message = "新密码至少 6 位")
                 return
@@ -456,6 +481,16 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         val avatarValue = avatar.trim()
         viewModelScope.launch {
             val ctx = getApplication<Application>()
+            // 只改头像/昵称/简介/手机号时不再要求确认密码：没有会话密码就直接落本机。
+            if (pwdForDecrypt.isBlank()) {
+                withContext(Dispatchers.IO) {
+                    saveLocalProfile(id, n, avatarValue, bio.trim(), p)
+                }
+                refreshLibrary()
+                _account.value = readAccountState().copy(message = "个人资料已保存")
+                _messages.tryEmit("个人资料已更新")
+                return@launch
+            }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     CloudAccount.updateProfile(
@@ -477,21 +512,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             if (!result.isOk) {
                 // 云端桶满/网络失败时，至少把头像和资料落在本机，不能点了没反应。
                 withContext(Dispatchers.IO) {
-                    ctx.getSharedPreferences("yumi_acct_$id", Context.MODE_PRIVATE).edit()
-                        .putString("nick", n)
-                        .putString("avatar", avatarValue)
-                        .putString("bio", bio.trim())
-                        .apply {
-                            if (p.isNotEmpty()) putString("phone", p)
-                        }.apply()
-                    ctx.getSharedPreferences("yumi_account", Context.MODE_PRIVATE).edit()
-                        .putString("nick", n)
-                        .putString("nick_$id", n)
-                        .putString("avatar_$id", avatarValue)
-                        .putString("bio", bio.trim())
-                        .apply {
-                            if (p.isNotEmpty()) putString("phone", p)
-                        }.apply()
+                    saveLocalProfile(id, n, avatarValue, bio.trim(), p)
                 }
                 _account.value = readAccountState().copy(
                     busy = false,
@@ -778,6 +799,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun scheduleSearch() {
         searchJob?.cancel()
+        searchSeq++
         val kw = _search.value.query.trim()
         if (kw.isEmpty()) {
             _search.value = _search.value.copy(results = emptyList(), searched = false, loading = false)
@@ -797,6 +819,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             artists = emptyList(),
             users = emptyList(),
         )
+        val seq = ++searchSeq
         searchJob = viewModelScope.launch {
             // 歌手 / 用户两条线并行拉，任一条失败都不影响歌曲结果
             val extra = async(Dispatchers.IO) {
@@ -808,7 +831,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             }
             runCatching { repository.search(keyword) }
                 .onSuccess { songs ->
-                    if (_search.value.query.trim() != keyword) return@onSuccess
+                    if (seq != searchSeq || _search.value.query.trim() != keyword) return@onSuccess
                     val (artists, users) = runCatching { extra.await() }
                         .getOrDefault(emptyList<ArtistItem>() to emptyList<MiyoUser>())
                     _search.value = _search.value.copy(
@@ -820,7 +843,11 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                         error = null,
                     )
                 }
-                .onFailure {
+                .onFailure { cause ->
+                    // 输入新关键词会取消上一次搜索，取消异常不是“搜索错误”。
+                    // 旧任务失败时若查询已变，也不能把新搜索覆盖成错误页。
+                    if (cause is kotlinx.coroutines.CancellationException) return@onFailure
+                    if (seq != searchSeq || _search.value.query.trim() != keyword) return@onFailure
                     _search.value = _search.value.copy(
                         loading = false,
                         searched = true,

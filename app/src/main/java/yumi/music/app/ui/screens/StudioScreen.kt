@@ -89,8 +89,6 @@ fun StudioScreen(
     val context = LocalContext.current
     val effectStore = remember { yumi.music.store.SkinStore(context) }
     var effectIndex by remember { mutableStateOf(effectStore.effect) }
-    var notifStyle by remember { mutableStateOf(effectStore.notifStyle) }
-    var notifOn by remember { mutableStateOf(effectStore.isStatusBarPlugin) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
@@ -184,55 +182,12 @@ fun StudioScreen(
             }
         }
 
-        item {
-            SettingCard(
-                number = "03",
-                title = "通知栏播放器",
-                desc = "全宽通知栏，封面、歌词、进度与控制都在一行；四套外观可选。",
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    YumiPill(
-                        text = "开启",
-                        selected = notifOn,
-                        onClick = {
-                            notifOn = true
-                            effectStore.isStatusBarPlugin = true
-                            yumi.music.MusicService.refreshNotification(context)
-                        },
-                    )
-                    YumiPill(
-                        text = "关闭",
-                        selected = !notifOn,
-                        onClick = {
-                            notifOn = false
-                            effectStore.isStatusBarPlugin = false
-                            yumi.music.MusicService.refreshNotification(context)
-                        },
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("通透玻璃", "黑胶夜场", "极简胶囊", "系统原生").forEachIndexed { index, label ->
-                        YumiPill(
-                            text = label,
-                            selected = notifStyle == index,
-                            onClick = {
-                                notifStyle = index
-                                effectStore.notifStyle = index
-                                yumi.music.MusicService.refreshNotification(context)
-                            },
-                        )
-                    }
-                }
-            }
-        }
-
         item { SteeringPanel() }
 
-        item { UpdateCard(number = "07") }
+        item { UpdateCard(number = "06") }
 
         item {
-            SettingCard(number = "08", title = "关于 YUMI", desc = "") {
+            SettingCard(number = "07", title = "关于 YUMI", desc = "") {
                 InfoRow("版本", "${BuildConfig.VERSION_NAME} · 通透玻璃")
                 InfoRow("最低系统", "Android 10（API 29）")
                 InfoRow("界面", "Jetpack Compose · Material 3")
