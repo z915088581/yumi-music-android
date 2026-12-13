@@ -77,6 +77,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,6 +92,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -105,6 +109,7 @@ import com.kyant.backdrop.effects.blur as backdropBlur
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import yumi.music.MusicService
 import yumi.music.ShareUtil
 import yumi.music.app.design.grainOverlay
@@ -616,6 +621,7 @@ private fun FullLyricsOverlay(
                     .fillMaxWidth(),
                 alignCenter = true,
                 onSeekLine = { onSeek(it.toInt()) },
+                seekOnScroll = true,
             )
             Row(
                 Modifier
@@ -929,6 +935,7 @@ private fun LyricsPane(
     modifier: Modifier = Modifier,
     alignCenter: Boolean,
     onSeekLine: ((Long) -> Unit)? = null,
+    seekOnScroll: Boolean = false,
 ) {
     val c = yumiColors
     if (lyrics.isEmpty()) {
@@ -945,14 +952,41 @@ private fun LyricsPane(
         lyrics.indexOfLast { it.time <= positionMs }.coerceAtLeast(0)
     }
     val listState = rememberLazyListState()
+    val userScrolling = remember { mutableStateOf(false) }
+    val scrollConnection = remember(seekOnScroll) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                if (seekOnScroll && source == NestedScrollSource.UserInput && abs(available.y) > 1f) {
+                    userScrolling.value = true
+                }
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        }
+    }
     LaunchedEffect(active) {
-        if (lyrics.isNotEmpty()) {
+        if (lyrics.isNotEmpty() && !userScrolling.value) {
             listState.animateScrollToItem((active - 2).coerceIn(0, (lyrics.size - 1).coerceAtLeast(0)))
+        }
+    }
+    LaunchedEffect(seekOnScroll, onSeekLine, lyrics) {
+        if (!seekOnScroll || onSeekLine == null) return@LaunchedEffect
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling && userScrolling.value) {
+                userScrolling.value = false
+                val info = listState.layoutInfo
+                val center = (info.viewportStartOffset + info.viewportEndOffset) / 2
+                val line = info.visibleItemsInfo.minByOrNull {
+                    abs(it.offset + it.size / 2 - center)
+                }
+                if (line != null && line.index in lyrics.indices) {
+                    onSeekLine(lyrics[line.index].time)
+                }
+            }
         }
     }
     LazyColumn(
         state = listState,
-        modifier = modifier,
+        modifier = modifier.nestedScroll(scrollConnection),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 40.dp),
     ) {
         itemsIndexed(lyrics) { index, line ->
