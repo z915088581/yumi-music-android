@@ -496,6 +496,13 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                     .putString("bio", bio.trim())
                 if (p.isNotEmpty()) editor.putString("phone", p)
                 editor.apply()
+                val session = ctx.getSharedPreferences("yumi_account", Context.MODE_PRIVATE).edit()
+                    .putString("nick", n)
+                    .putString("nick_$id", n)
+                    .putString("bio", bio.trim())
+                if (avatarValue.isNotEmpty()) session.putString("avatar_$id", avatarValue)
+                if (p.isNotEmpty()) session.putString("phone", p)
+                session.apply()
             }
             refreshLibrary()
             _account.value = readAccountState().copy(message = "个人资料已更新")
