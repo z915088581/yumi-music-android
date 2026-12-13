@@ -2012,9 +2012,16 @@ public class CloudAccount {
         }
     }
 
-    /** 修改资料/密码时同步云端；oldPwd 为当前密码，newPwd 为空表示不改密码。 */
+    /** 兼容旧调用：不修改个人简介。 */
     public static Result updateProfile(String id, String oldPwd, String newPwd,
                                        String nick, String avatar, String rawPhone) {
+        return updateProfile(id, oldPwd, newPwd, nick, avatar, rawPhone, null);
+    }
+
+    /** 修改资料/密码时同步云端；oldPwd 为当前密码，newPwd 为空表示不改密码。 */
+    public static Result updateProfile(String id, String oldPwd, String newPwd,
+                                       String nick, String avatar, String rawPhone,
+                                       String bio) {
         Result r = new Result();
         try {
             String uid = id == null ? "" : id.trim();
@@ -2042,6 +2049,7 @@ public class CloudAccount {
                 a.put("nickPub", nick);
             }
             if (avatar != null) data.put("avatar", avatar);
+            if (bio != null) data.put("bio", bio);
             // v357：绑定手机号后可用手机号登录；公开桶只存号码哈希和掩码。
             if (rawPhone != null && rawPhone.trim().length() > 0) {
                 String phone = normalizePhone(rawPhone);

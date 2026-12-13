@@ -235,6 +235,7 @@ public class Mp3Player {
                 h.setReadTimeout(10000);
                 h.setInstanceFollowRedirects(true);
                 h.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 4.2; YumiMusic)");
+                applyPlayHeaders(h, url);
                 total = h.getContentLength();
                 h.disconnect();
             } catch (Exception e) {
@@ -254,6 +255,23 @@ public class Mp3Player {
         downloadThread.start();
     }
 
+    /** 部分 CDN 只认来源页；Range 请求也必须是 identity 编码，避免被压缩成整段。 */
+    private static void applyPlayHeaders(java.net.HttpURLConnection conn, String url) {
+        if (conn == null || url == null) return;
+        String u = url.toLowerCase();
+        conn.setRequestProperty("Accept", "*/*");
+        conn.setRequestProperty("Accept-Encoding", "identity");
+        if (u.contains("kuwo.cn")) {
+            conn.setRequestProperty("Referer", "http://www.kuwo.cn/");
+        } else if (u.contains("music.126.net") || u.contains("163.com")) {
+            conn.setRequestProperty("Referer", "https://music.163.com/");
+        } else if (u.contains("kugou.com")) {
+            conn.setRequestProperty("Referer", "http://m.kugou.com/");
+        } else if (u.contains("qq.com")) {
+            conn.setRequestProperty("Referer", "https://y.qq.com/");
+        }
+    }
+
     /** 分段下载线程：Range 下载一段，写文件对应偏移；段完成后推进前缀进度 */
     private void downloadSeg(final int seg) {
         long start = (long) seg * segSize;
@@ -267,6 +285,7 @@ public class Mp3Player {
             conn.setInstanceFollowRedirects(true);
             conn.setRequestProperty("User-Agent",
                     "Mozilla/5.0 (Linux; Android 4.2; YumiMusic)");
+            applyPlayHeaders(conn, url);
             conn.setRequestProperty("Range", "bytes=" + start + "-" + end);
             java.io.InputStream in = conn.getInputStream();
             RandomAccessFile raf = new RandomAccessFile(cacheFile, "rw");
@@ -332,6 +351,7 @@ public class Mp3Player {
                 conn.setInstanceFollowRedirects(true);
                 conn.setRequestProperty("User-Agent",
                         "Mozilla/5.0 (Linux; Android 4.2; YumiMusic)");
+                applyPlayHeaders(conn, url);
                 if (base > 0) conn.setRequestProperty("Range", "bytes=" + base + "-");
                 activeConn = conn;
                 int code = conn.getResponseCode();

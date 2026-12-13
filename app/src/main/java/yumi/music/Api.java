@@ -8,7 +8,10 @@ import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 业务接口：官方音源网关（网易云 / 酷狗 / 酷我 / QQ / 汽水）。
@@ -475,8 +478,68 @@ public class Api {
         JSONObject pl = root.optJSONObject("playlist");
         if (pl == null) return new ArrayList<Song>();
         JSONArray tracks = pl.optJSONArray("tracks");
-        if (tracks == null) return new ArrayList<Song>();
-        return parseSongs(tracks);
+        List<Song> base = tracks == null ? new ArrayList<Song>() : parseSongs(tracks);
+        JSONArray trackIds = pl.optJSONArray("trackIds");
+        if (trackIds == null || trackIds.length() == 0) return base;
+
+        // v2.10.15：playlist/detail 的 tracks 只给前几首（未登录时常为 10/60），
+        // 完整曲目在 trackIds。按 trackIds 顺序补齐缺失歌曲，导入不再被截断。
+        LinkedHashSet<Long> order = new LinkedHashSet<Long>();
+        for (int i = 0; i < trackIds.length(); i++) {
+            JSONObject o = trackIds.optJSONObject(i);
+            long id = o == null ? 0 : o.optLong("id");
+            if (id != 0) order.add(id);
+        }
+        if (order.isEmpty()) return base;
+
+        Map<Long, Song> known = new LinkedHashMap<Long, Song>();
+        for (Song s : base) {
+            if (s != null && s.id != 0) known.put(s.id, s);
+        }
+        List<Long> missing = new ArrayList<Long>();
+        for (Long id : order) {
+            if (!known.containsKey(id)) missing.add(id);
+        }
+        // 每批 100 首，POST 表单不会撞 URL 长度；失败批次只影响该批。
+        for (int i = 0; i < missing.size(); i += 100) {
+            int end = Math.min(missing.size(), i + 100);
+            try {
+                List<Song> got = fetchSongDetails(missing.subList(i, end));
+                for (Song s : got) {
+                    if (s != null && s.id != 0 && !known.containsKey(s.id)) known.put(s.id, s);
+                }
+            } catch (Throwable ignored) { }
+        }
+
+        List<Song> out = new ArrayList<Song>();
+        for (Long id : order) {
+            Song s = known.get(id);
+            if (s != null && s.name != null && s.name.trim().length() > 0) out.add(s);
+        }
+        // trackIds 全部取不到时退回 tracks，避免空白。
+        return out.isEmpty() ? base : out;
+    }
+
+    /** v2.10.15：按歌曲 id 批量取详情，供完整歌单导入。 */
+    private static List<Song> fetchSongDetails(List<Long> ids) throws Exception {
+        if (ids == null || ids.isEmpty()) return new ArrayList<Song>();
+        StringBuilder c = new StringBuilder("[");
+        for (int i = 0; i < ids.size(); i++) {
+            if (i > 0) c.append(',');
+            c.append("{\"id\":").append(ids.get(i)).append('}');
+        }
+        c.append(']');
+        String form = "c=" + URLEncoder.encode(c.toString(), "UTF-8");
+        String body = null;
+        try {
+            body = Http.postOfficialFast(OFFICIAL + "/api/v3/song/detail", form, 12000);
+        } catch (Throwable ignored) { }
+        if (body == null || body.trim().length() == 0 || body.trim().startsWith("<")) {
+            body = Http.postOfficial(OFFICIAL + "/api/v3/song/detail", form);
+        }
+        JSONObject root = new JSONObject(body);
+        JSONArray songs = root.optJSONArray("songs");
+        return songs == null ? new ArrayList<Song>() : parseSongs(songs);
     }
 
     /** 推荐电台列表（v124：官方单分类快速请求，弱车机不再 9 分类串行竞速） */

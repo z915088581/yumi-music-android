@@ -1,6 +1,14 @@
 package yumi.music.app.ui.screens
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +21,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,7 +29,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -48,7 +59,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,6 +83,7 @@ import yumi.music.app.ui.components.Label
 import yumi.music.app.ui.components.RoundIconButton
 import yumi.music.app.ui.components.SongRow
 import yumi.music.app.ui.components.YumiPill
+import java.io.ByteArrayOutputStream
 import yumi.music.model.Song
 
 @Composable
@@ -91,6 +106,8 @@ fun MineScreen(
     onRegister: (String, String) -> Unit,
     onLogout: () -> Unit,
     onClearAccountMessage: () -> Unit,
+    onUpdateProfile: (String, String, String, String, String, String, String) -> Unit,
+    onRecover: (String, String, String) -> Unit,
     onImportPlaylist: (String) -> Unit,
     onClearImport: () -> Unit,
     onDeleteDownload: (Song) -> Unit = {},
@@ -103,9 +120,23 @@ fun MineScreen(
     var showImport by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<String?>(null) }
     var authMode by remember { mutableStateOf<Int?>(null) }
+    var showProfile by remember { mutableStateOf(false) }
+    var showRecover by remember { mutableStateOf(false) }
 
     LaunchedEffect(account.loggedIn) {
-        if (account.loggedIn) authMode = null
+        if (account.loggedIn) {
+            authMode = null
+            showRecover = false
+        } else {
+            showProfile = false
+        }
+    }
+
+    LaunchedEffect(account.message) {
+        val msg = account.message.orEmpty()
+        if (msg.startsWith("个人资料已更新") || msg.startsWith("资料与密码已更新")) {
+            showProfile = false
+        }
     }
 
     LazyColumn(
@@ -145,6 +176,10 @@ fun MineScreen(
                     authMode = 1
                 },
                 onLogout = onLogout,
+                onEdit = {
+                    onClearAccountMessage()
+                    showProfile = true
+                },
             )
             Spacer(Modifier.height(16.dp))
             Segmented(
@@ -419,6 +454,37 @@ fun MineScreen(
             onClearMessage = onClearAccountMessage,
             onLogin = onLogin,
             onRegister = onRegister,
+            onForgot = {
+                authMode = null
+                onClearAccountMessage()
+                showRecover = true
+            },
+        )
+    }
+
+    if (showProfile) {
+        ProfileDialog(
+            account = account,
+            onDismiss = {
+                if (!account.busy) {
+                    showProfile = false
+                    onClearAccountMessage()
+                }
+            },
+            onSave = onUpdateProfile,
+        )
+    }
+
+    if (showRecover) {
+        RecoverDialog(
+            account = account,
+            onDismiss = {
+                if (!account.busy) {
+                    showRecover = false
+                    onClearAccountMessage()
+                }
+            },
+            onRecover = onRecover,
         )
     }
 
@@ -448,12 +514,24 @@ fun MineScreen(
     }
 }
 
+/** 头像以 data:image/jpeg;base64 保存在加密账号快照里，避免跨设备依赖本机文件。 */
+private fun decodeAvatar(raw: String): ImageBitmap? {
+    if (raw.isBlank() || !raw.startsWith("data:image")) return null
+    val comma = raw.indexOf(',')
+    if (comma < 0) return null
+    return runCatching {
+        val bytes = Base64.decode(raw.substring(comma + 1), Base64.DEFAULT)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    }.getOrNull()
+}
+
 @Composable
 private fun ProfileCard(
     account: AccountUiState,
     onLogin: () -> Unit,
     onRegister: () -> Unit,
     onLogout: () -> Unit,
+    onEdit: () -> Unit,
 ) {
     val c = yumiColors
     Box(
@@ -464,21 +542,43 @@ private fun ProfileCard(
             .padding(18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            val avatar = remember(account.avatar) { decodeAvatar(account.avatar) }
             Box(
                 Modifier
                     .size(56.dp)
                     .clip(CircleShape)
-                    .background(c.accent.copy(alpha = 0.14f)),
+                    .background(c.accent.copy(alpha = 0.14f))
+                    .then(
+                        if (account.loggedIn) {
+                            Modifier.liquidClickable(
+                                onClick = onEdit,
+                                pressedScale = 0.92f,
+                                glow = 0.10f,
+                                radius = 28.dp,
+                            )
+                        } else Modifier,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                if (account.loggedIn) {
-                    Text(
+                when {
+                    account.loggedIn && avatar != null -> Image(
+                        bitmap = avatar,
+                        contentDescription = "头像",
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    account.loggedIn && account.avatar.startsWith("http") -> coil.compose.AsyncImage(
+                        model = account.avatar,
+                        contentDescription = "头像",
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    account.loggedIn -> Text(
                         text = account.nick.take(1).ifBlank { "我" },
                         style = MaterialTheme.typography.headlineMedium,
                         color = c.accent,
                     )
-                } else {
-                    Icon(
+                    else -> Icon(
                         Icons.Rounded.Person,
                         contentDescription = null,
                         tint = c.accent,
@@ -487,7 +587,11 @@ private fun ProfileCard(
                 }
             }
             Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .then(if (account.loggedIn) Modifier.clickable(enabled = true, onClick = onEdit) else Modifier),
+            ) {
                 Text(
                     text = if (account.loggedIn) account.nick else "未登录",
                     style = MaterialTheme.typography.headlineSmall,
@@ -511,6 +615,24 @@ private fun ProfileCard(
                         text = "手机 ${CloudAccount.maskPhone(account.phone)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = c.textFaint,
+                    )
+                }
+                if (account.loggedIn && account.bio.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = account.bio,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.textFaint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (account.loggedIn) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "点击头像或这里编辑资料 / 改密码",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.accent,
                     )
                 }
             }
@@ -561,6 +683,7 @@ private fun AuthDialog(
     onClearMessage: () -> Unit,
     onLogin: (String, String) -> Unit,
     onRegister: (String, String) -> Unit,
+    onForgot: () -> Unit,
 ) {
     val c = yumiColors
     var tab by remember(mode) { mutableIntStateOf(mode) }
@@ -696,9 +819,347 @@ private fun AuthDialog(
                     style = MaterialTheme.typography.labelSmall,
                     color = c.textFaint,
                 )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "忘记密码？在这台登录过的设备上找回",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.accent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .liquidClickable(
+                            onClick = onForgot,
+                            pressedScale = 0.95f,
+                            glow = 0.06f,
+                            radius = 10.dp,
+                        )
+                        .padding(horizontal = 2.dp, vertical = 4.dp),
+                )
             }
         }
     }
+}
+
+@Composable
+private fun ProfileDialog(
+    account: AccountUiState,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String, String, String, String, String) -> Unit,
+) {
+    val c = yumiColors
+    val ctx = LocalContext.current
+    var nick by remember(account.id) { mutableStateOf(account.nick) }
+    var avatar by remember(account.id) { mutableStateOf(account.avatar) }
+    var bio by remember(account.id) { mutableStateOf(account.bio) }
+    var phone by remember(account.id) { mutableStateOf(account.phone) }
+    var oldPwd by remember { mutableStateOf("") }
+    var newPwd by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) compressAvatar(ctx, uri)?.let { avatar = it }
+    }
+    val avatarImage = remember(avatar) { decodeAvatar(avatar) }
+    val pwdOk = newPwd.isBlank() || (newPwd.length >= 6 && newPwd == confirm)
+    val canSave = nick.trim().isNotEmpty() && oldPwd.isNotBlank() && pwdOk && !account.busy
+
+    Dialog(onDismissRequest = { if (!account.busy) onDismiss() }) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 650.dp)
+                .verticalScroll(rememberScrollState())
+                .yumiPanel(26.dp, solid = c.surface)
+                .border(1.dp, c.hairline, RoundedCornerShape(26.dp))
+                .padding(22.dp),
+        ) {
+            Text(
+                text = "个人资料",
+                style = MaterialTheme.typography.headlineSmall,
+                color = c.text,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "云账号 ID · ${account.id}",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.textDim,
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(68.dp)
+                        .clip(CircleShape)
+                        .background(c.accent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when {
+                        avatarImage != null -> Image(
+                            bitmap = avatarImage,
+                            contentDescription = "头像预览",
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        avatar.startsWith("http") -> coil.compose.AsyncImage(
+                            model = avatar,
+                            contentDescription = "头像预览",
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        else -> Text(
+                            text = nick.take(1).ifBlank { "我" },
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = c.accent,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "头像",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = c.text,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "从相册选择，自动压缩后随账号加密同步",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.textDim,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    AccountPill(
+                        text = "选择图片",
+                        filled = false,
+                        onClick = { picker.launch("image/*") },
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            AuthField(
+                value = nick,
+                onValueChange = { nick = it.take(20) },
+                placeholder = "昵称（1–20 字）",
+            )
+            Spacer(Modifier.height(10.dp))
+            AuthField(
+                value = bio,
+                onValueChange = { bio = it.take(60) },
+                placeholder = "个人简介（选填，60 字内）",
+            )
+            Spacer(Modifier.height(10.dp))
+            AuthField(
+                value = phone,
+                onValueChange = { phone = it.filter { ch -> ch.isDigit() }.take(11) },
+                placeholder = "手机号（选填，绑定后可用手机号登录）",
+                keyboardType = KeyboardType.Number,
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "修改密码",
+                style = MaterialTheme.typography.titleSmall,
+                color = c.text,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "只改资料时，下面两项留空；改密码会立即让旧密码失效。",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.textDim,
+            )
+            Spacer(Modifier.height(8.dp))
+            AuthField(
+                value = oldPwd,
+                onValueChange = { oldPwd = it.take(64) },
+                placeholder = "当前密码（必填）",
+                password = true,
+            )
+            Spacer(Modifier.height(10.dp))
+            AuthField(
+                value = newPwd,
+                onValueChange = { newPwd = it.take(64) },
+                placeholder = "新密码（至少 6 位，可留空）",
+                password = true,
+            )
+            Spacer(Modifier.height(10.dp))
+            AuthField(
+                value = confirm,
+                onValueChange = { confirm = it.take(64) },
+                placeholder = "再输一次新密码",
+                password = true,
+            )
+            account.message?.let { message ->
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.ember,
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, c.hairline, RoundedCornerShape(14.dp))
+                        .liquidClickable(
+                            onClick = onDismiss,
+                            enabled = !account.busy,
+                            pressedScale = 0.95f,
+                            glow = 0.06f,
+                            radius = 14.dp,
+                        )
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("取消", style = MaterialTheme.typography.labelLarge, color = c.textDim)
+                }
+                Box(
+                    Modifier
+                        .weight(1.5f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (canSave) c.accent else c.accent.copy(alpha = 0.3f))
+                        .liquidClickable(
+                            onClick = { onSave(nick.trim(), avatar, bio.trim(), phone.trim(), oldPwd, newPwd, confirm) },
+                            enabled = canSave,
+                            pressedScale = 0.95f,
+                            glow = 0.12f,
+                            radius = 14.dp,
+                        )
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (account.busy) "保存中…" else "保存资料",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = c.accentInk,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecoverDialog(
+    account: AccountUiState,
+    onDismiss: () -> Unit,
+    onRecover: (String, String, String) -> Unit,
+) {
+    val c = yumiColors
+    var id by remember { mutableStateOf("") }
+    var newPwd by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    val canSubmit = id.length == 8 && newPwd.length >= 6 && newPwd == confirm && !account.busy
+    Dialog(onDismissRequest = { if (!account.busy) onDismiss() }) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .yumiPanel(26.dp, solid = c.surface)
+                .border(1.dp, c.hairline, RoundedCornerShape(26.dp))
+                .padding(22.dp),
+        ) {
+            Text(
+                text = "找回密码",
+                style = MaterialTheme.typography.headlineSmall,
+                color = c.text,
+            )
+            Spacer(Modifier.height(5.dp))
+            Text(
+                text = "只支持在这台登录过的设备上找回；用本机快照重新加密，收藏和歌单不会丢。",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.textDim,
+            )
+            Spacer(Modifier.height(14.dp))
+            AuthField(
+                value = id,
+                onValueChange = { id = it.filter { ch -> ch.isDigit() }.take(8) },
+                placeholder = "8 位云账号 ID",
+                keyboardType = KeyboardType.Number,
+            )
+            Spacer(Modifier.height(10.dp))
+            AuthField(
+                value = newPwd,
+                onValueChange = { newPwd = it.take(64) },
+                placeholder = "新密码（至少 6 位）",
+                password = true,
+            )
+            Spacer(Modifier.height(10.dp))
+            AuthField(
+                value = confirm,
+                onValueChange = { confirm = it.take(64) },
+                placeholder = "再输一次新密码",
+                password = true,
+            )
+            account.message?.let { message ->
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.ember,
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, c.hairline, RoundedCornerShape(14.dp))
+                        .liquidClickable(
+                            onClick = onDismiss,
+                            enabled = !account.busy,
+                            pressedScale = 0.95f,
+                            glow = 0.06f,
+                            radius = 14.dp,
+                        )
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("取消", style = MaterialTheme.typography.labelLarge, color = c.textDim)
+                }
+                Box(
+                    Modifier
+                        .weight(1.6f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (canSubmit) c.accent else c.accent.copy(alpha = 0.3f))
+                        .liquidClickable(
+                            onClick = { onRecover(id, newPwd, confirm) },
+                            enabled = canSubmit,
+                            pressedScale = 0.95f,
+                            glow = 0.12f,
+                            radius = 14.dp,
+                        )
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (account.busy) "找回中…" else "重置并登录",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = c.accentInk,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun compressAvatar(ctx: Context, uri: Uri): String? {
+    return runCatching {
+        val bmp = ctx.contentResolver.openInputStream(uri)?.use { input ->
+            BitmapFactory.decodeStream(input)
+        } ?: return null
+        val max = maxOf(bmp.width, bmp.height)
+        val scaled = if (max > 180) {
+            val ratio = 180f / max
+            Bitmap.createScaledBitmap(
+                bmp,
+                (bmp.width * ratio).toInt().coerceAtLeast(1),
+                (bmp.height * ratio).toInt().coerceAtLeast(1),
+                true,
+            )
+        } else bmp
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 76, out)
+        "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }.getOrNull()
 }
 
 @Composable

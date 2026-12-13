@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v302 手机状态栏插件：系统通知栏里的媒体条。
-     封面 + 歌名/歌手/当前歌词 + 上一曲/播放/下一曲，全部由 MusicService 用 RemoteViews 更新。 -->
+<!-- v2.10.15 手机通知栏：紧凑玻璃条。
+     只保留封面 + 歌名/歌手（有歌词时加一行），控制键收窄，减少系统媒体卡里的空白。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/nsRoot"
     android:layout_width="match_parent"
@@ -8,15 +8,15 @@
     android:background="@drawable/bg_notif_glass"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingLeft="14dp"
-    android:paddingRight="10dp"
-    android:paddingTop="11dp"
-    android:paddingBottom="11dp">
+    android:paddingLeft="10dp"
+    android:paddingRight="6dp"
+    android:paddingTop="8dp"
+    android:paddingBottom="8dp">
 
     <ImageView
         android:id="@+id/nsCover"
-        android:layout_width="46dp"
-        android:layout_height="46dp"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
         android:background="@drawable/bg_cover_glass"
         android:contentDescription="封面"
         android:scaleType="centerCrop" />
@@ -34,46 +34,46 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:singleLine="true"
+            android:fontFamily="sans-serif-medium"
             android:text="YUMI MUSIC"
             android:textColor="#F2111620"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            android:textSize="14sp" />
 
         <TextView
             android:id="@+id/nsArtist"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="1dp"
             android:ellipsize="end"
             android:singleLine="true"
             android:text="车载音乐"
             android:textColor="#8A111620"
-            android:textSize="11sp" />
+            android:textSize="10.5sp" />
 
         <TextView
             android:id="@+id/nsLyric"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="1dp"
             android:ellipsize="end"
             android:singleLine="true"
             android:text=""
-            android:textColor="#CC111620"
-            android:textSize="11sp" />
+            android:textColor="#B3111620"
+            android:textSize="9.5sp" />
     </LinearLayout>
 
     <ImageView
         android:id="@+id/nsPrev"
-        android:layout_width="38dp"
-        android:layout_height="38dp"
+        android:layout_width="30dp"
+        android:layout_height="30dp"
         android:layout_marginLeft="2dp"
         android:contentDescription="上一曲"
         android:scaleType="fitCenter" />
 
     <ImageView
         android:id="@+id/nsPlay"
-        android:layout_width="42dp"
-        android:layout_height="42dp"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
         android:layout_marginLeft="2dp"
         android:layout_marginRight="2dp"
         android:contentDescription="播放"
@@ -81,8 +81,8 @@
 
     <ImageView
         android:id="@+id/nsNext"
-        android:layout_width="38dp"
-        android:layout_height="38dp"
+        android:layout_width="30dp"
+        android:layout_height="30dp"
         android:contentDescription="下一曲"
         android:scaleType="fitCenter" />
 </LinearLayout>

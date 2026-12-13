@@ -45,7 +45,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import yumi.music.app.SearchUiState
-import yumi.music.app.data.SourceOption
 import yumi.music.app.design.Citron
 import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.yumiColors
@@ -70,12 +69,10 @@ fun SearchScreen(
     state: SearchUiState,
     player: PlaybackUiState,
     favorites: List<Song>,
-    sources: List<SourceOption>,
     wide: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit,
-    onSelectSource: (Int) -> Unit,
     onTapHistory: (String) -> Unit,
     onClearHistory: () -> Unit,
     onPlay: (List<Song>, Int) -> Unit,
@@ -109,7 +106,7 @@ fun SearchScreen(
             ),
         ) {
             if (!imeVisible) {
-                Label("Search · 五源聚合")
+                Label("Search · 全源聚合")
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = "找一首，\n刚好合拍的。",
@@ -175,32 +172,6 @@ fun SearchScreen(
                 }
             }
             Spacer(Modifier.height(if (imeVisible) 10.dp else 14.dp))
-            if (!imeVisible) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                sources.take(4).forEach { src ->
-                    YumiPill(
-                        text = src.label,
-                        selected = state.sourceIndex == src.index,
-                        onClick = { onSelectSource(src.index) },
-                    )
-                }
-            }
-            if (sources.size > 4) {
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    sources.drop(4).forEach { src ->
-                        YumiPill(
-                            text = src.label,
-                            selected = state.sourceIndex == src.index,
-                            onClick = { onSelectSource(src.index) },
-                        )
-                    }
-                }
-            }
-            }
 
             if (!imeVisible && state.query.isBlank() && state.history.isNotEmpty()) {
                 Spacer(Modifier.height(20.dp))
@@ -387,6 +358,7 @@ fun SearchScreen(
                         },
                         onFavorite = { onToggleFavorite(song) },
                         onLongPress = { onLongPress(song) },
+                        showSourceBadge = true,
                     )
                 }
             }

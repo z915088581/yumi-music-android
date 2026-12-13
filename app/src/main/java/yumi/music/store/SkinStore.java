@@ -63,7 +63,7 @@ public class SkinStore {
     private static final String KEY_FLOAT_ALPHA = "float_alpha";   // 悬浮窗不透明度 10–100%
     private static final String KEY_FLOAT_SCALE = "float_scale";   // 悬浮窗尺寸 50–100%
     private static final String KEY_STATUS_BAR = "status_bar_plugin"; // 手机状态栏插件
-    private static final String KEY_NOTIF_STYLE = "notif_style";       // 通知栏样式 0玻璃 1黑胶 2极简
+    private static final String KEY_NOTIF_STYLE = "notif_style";       // 通知栏样式 0玻璃 1黑胶 2极简 3系统原生
     private static final String KEY_PRECACHE = "precache";
     private static final String KEY_AUTO_CACHE_ON = "auto_cache_on";
     private static final String KEY_AUTO_CACHE_MIN = "auto_cache_min";
@@ -476,15 +476,15 @@ public class SkinStore {
         return sp.getBoolean(KEY_STATUS_BAR, true);
     }
 
-    /** 通知栏样式：0 通透玻璃，1 黑胶夜场，2 极简胶囊 */
+    /** 通知栏样式：0 通透玻璃，1 黑胶夜场，2 极简胶囊，3 系统原生 */
     public int getNotifStyle() {
         int v = sp.getInt(KEY_NOTIF_STYLE, 0);
-        if (v < 0 || v > 2) v = 0;
+        if (v < 0 || v > 3) v = 0;
         return v;
     }
 
     public void setNotifStyle(int n) {
-        if (n < 0 || n > 2) n = 0;
+        if (n < 0 || n > 3) n = 0;
         sp.edit().putInt(KEY_NOTIF_STYLE, n).apply();
     }
 

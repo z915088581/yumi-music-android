@@ -116,13 +116,12 @@ public class SourceHub {
     }
 
     private static List<Song> autoSearch(final String kw) {
-        final List<List<Song>> parts = new ArrayList<List<Song>>();
-        ExecutorService pool = Executors.newFixedThreadPool(4);
-        List<Future<List<Song>>> futures = new ArrayList<Future<List<Song>>>();
+        // 五源并发，最多等 7 秒；先返回已到的源，别让最慢的站点把整页拖住。
+        List<Callable<List<Song>>> tasks = new ArrayList<Callable<List<Song>>>();
         int[] order = {SRC_NETEASE, SRC_KUWO, SRC_QQ, SRC_KUGOU};
         for (int i = 0; i < order.length; i++) {
             final int src = order[i];
-            futures.add(pool.submit(new Callable<List<Song>>() {
+            tasks.add(new Callable<List<Song>>() {
                 public List<Song> call() {
                     try {
                         return searchSource(src, kw);
@@ -130,11 +129,20 @@ public class SourceHub {
                         return new ArrayList<Song>();
                     }
                 }
-            }));
+            });
+        }
+        ExecutorService pool = Executors.newFixedThreadPool(tasks.size());
+        List<List<Song>> parts = new ArrayList<List<Song>>();
+        List<Future<List<Song>>> futures;
+        try {
+            futures = pool.invokeAll(tasks, 7, TimeUnit.SECONDS);
+        } catch (Throwable t) {
+            futures = new ArrayList<Future<List<Song>>>();
         }
         for (int i = 0; i < futures.size(); i++) {
             try {
-                parts.add(futures.get(i).get(12, TimeUnit.SECONDS));
+                Future<List<Song>> f = futures.get(i);
+                parts.add(f.isCancelled() ? new ArrayList<Song>() : f.get());
             } catch (Throwable t) {
                 parts.add(new ArrayList<Song>());
             }
@@ -392,16 +400,17 @@ public class SourceHub {
             first = e;
         }
 
-        // 跨源回退：用官方搜索按“歌名 + 歌手”在其它平台找同名曲
+        // 跨源回退先走酷我：一次搜索就能拿到可播地址，VIP 不必先等站点中继超时。
         Song matched = match(song);
         if (matched != null) {
             try {
                 String url = directPlay(matched, levelIdx);
                 if (url != null && url.length() > 0) return url;
             } catch (Exception e) {
-                // 继续抛原始错误
+                // 继续走站点解灰
             }
         }
+
         throw new Exception(first != null ? first.getMessage() : "该曲目在官方接口没有可用地址（可能为付费/版权受限）");
     }
 
@@ -676,33 +685,31 @@ public class SourceHub {
         if (target == null || target.name.length() == 0) return null;
         String primary = primaryArtist(target.artist);
         String q1 = (target.name + " " + primary).trim();
-        Song best = matchQuery(target, q1);
+        // 只查酷我：它是目前最稳定的免费回退源；QQ/酷狗对 VIP 基本不给地址，
+        // 串行查三家会让播放键停在“缓冲中”几十秒。
+        Song best = matchKuwo(target, q1);
         if (best != null) return best;
         // 带歌手搜不到时，退回只搜歌名；酷我很多曲目歌手字段不完整
-        if (primary.length() > 0) return matchQuery(target, target.name);
+        if (primary.length() > 0) return matchKuwo(target, target.name);
         return null;
     }
 
-    private static Song matchQuery(Song target, String kw) {
-        String[] order = {"kuwo", "qq", "kugou"};
+    private static Song matchKuwo(Song target, String kw) {
+        if (kw == null || kw.length() == 0) return null;
         Song best = null;
         int bestScore = 0;
-        for (int i = 0; i < order.length; i++) {
-            int src = srcOf(order[i]);
-            try {
-                List<Song> list = searchSource(src, kw);
-                for (int k = 0; k < list.size(); k++) {
-                    Song c = list.get(k);
-                    if (c.source.equals(target.source) && c.playId().equals(target.playId())) continue;
-                    int score = score(target, c);
-                    if (score > bestScore) {
-                        bestScore = score;
-                        best = c;
-                    }
+        try {
+            List<Song> list = searchKuwo(kw, 1, 24);
+            for (int k = 0; k < list.size(); k++) {
+                Song c = list.get(k);
+                if (c.source.equals(target.source)) continue;
+                int score = score(target, c);
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = c;
                 }
-            } catch (Throwable t) {
-                // 换下一源
             }
+        } catch (Throwable ignored) {
         }
         return bestScore >= 55 ? best : null;
     }

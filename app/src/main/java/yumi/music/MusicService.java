@@ -1315,10 +1315,14 @@ public class MusicService extends Service {
                 } catch (Throwable ignored) { }
             }
             b.setStyle(style);
-            // 液态玻璃卡片：自定义 RemoteViews 叠在 MediaStyle 上，保留媒体会话与锁屏控制
-            android.widget.RemoteViews card = buildStatusRemoteViews(ac, s, title, artist, cardStyle);
-            b.setCustomContentView(card);
-            b.setCustomBigContentView(card);
+            // 液态玻璃卡片：自定义 RemoteViews 叠在 MediaStyle 上，保留媒体会话与锁屏控制。
+            // 系统原生（3）不挂自定义视图，交给 Android 13+ 的媒体条自己排版。
+            android.widget.RemoteViews card = cardStyle == 3 ? null
+                    : buildStatusRemoteViews(ac, s, title, artist, cardStyle);
+            if (card != null) {
+                b.setCustomContentView(card);
+                b.setCustomBigContentView(card);
+            }
             if (android.os.Build.VERSION.SDK_INT >= 31) {
                 try {
                     java.lang.reflect.Method m = Notification.Builder.class
@@ -1353,9 +1357,11 @@ public class MusicService extends Service {
                 : style == 2 ? R.layout.notification_status_min
                 : R.layout.notification_status_bar;
         android.widget.RemoteViews rv = new android.widget.RemoteViews(getPackageName(), layout);
-        int titleColor = style == 1 ? 0xF2FFFFFF : 0xF2111620;
-        int artistColor = style == 1 ? 0xB3FFFFFF : 0x8A111620;
-        int iconColor = style == 1 ? 0xCCFFFFFF : readableOnLight(ac);
+        boolean night = isNightMode();
+        boolean lightText = style == 1 || night;
+        int titleColor = lightText ? 0xF2FFFFFF : 0xF2111620;
+        int artistColor = lightText ? 0xB3FFFFFF : 0x8A111620;
+        int iconColor = lightText ? 0xCCFFFFFF : readableOnLight(ac);
         rv.setTextColor(R.id.nsTitle, titleColor);
         rv.setTextColor(R.id.nsArtist, artistColor);
         rv.setTextViewText(R.id.nsTitle, title);
@@ -1366,17 +1372,20 @@ public class MusicService extends Service {
                 (style != 2 && lyric.length() > 0)
                         ? android.view.View.VISIBLE : android.view.View.GONE);
         try {
-            rv.setTextColor(R.id.nsLyric, style == 1 ? 0x99FFFFFF : readableOnLight(ac));
+            rv.setTextColor(R.id.nsLyric, lightText ? 0x99FFFFFF : readableOnLight(ac));
         } catch (Throwable t) {
         }
-        int coverSize = (int) (64 * getResources().getDisplayMetrics().density);
+        int coverDp = style == 1 ? 56 : 46;
+        int coverSize = (int) (coverDp * getResources().getDisplayMetrics().density);
         String url = s == null || s.picUrl == null ? "" : s.picUrl;
         loadNotificationCover(url, ac, coverSize);
         android.graphics.Bitmap cb = notifCoverBitmap;
         if (cb == null) cb = IconFactory.defaultCover(ac, coverSize);
         rv.setImageViewBitmap(R.id.nsCover, cb);
-        int prevSize = (int) ((style == 2 ? 28 : 38) * getResources().getDisplayMetrics().density);
-        int playSize = (int) ((style == 2 ? 36 : 42) * getResources().getDisplayMetrics().density);
+        int prevDp = style == 1 ? 34 : 28;
+        int playDp = style == 1 ? 40 : 34;
+        int prevSize = (int) (prevDp * getResources().getDisplayMetrics().density);
+        int playSize = (int) (playDp * getResources().getDisplayMetrics().density);
         rv.setImageViewBitmap(R.id.nsPrev,
                 IconFactory.iconGhost(IconFactory.PREV, iconColor, prevSize));
         rv.setImageViewBitmap(R.id.nsNext,
@@ -1387,7 +1396,18 @@ public class MusicService extends Service {
         rv.setOnClickPendingIntent(R.id.nsPrev, servicePendingIntent(101, CMD_PREV));
         rv.setOnClickPendingIntent(R.id.nsPlay, servicePendingIntent(102, CMD_TOGGLE));
         rv.setOnClickPendingIntent(R.id.nsNext, servicePendingIntent(103, CMD_NEXT));
+        rv.setOnClickPendingIntent(R.id.nsRoot, openAppPendingIntent());
         return rv;
+    }
+
+    private boolean isNightMode() {
+        try {
+            int mode = getResources().getConfiguration().uiMode
+                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+            return mode == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     /** 把强调色压到在浅色玻璃上仍然清晰可读的亮度。 */

@@ -2,8 +2,10 @@ package yumi.music.app.ui.screens
 
 import android.os.Build
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,6 +14,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -71,6 +75,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -86,6 +91,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -98,6 +104,7 @@ import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.blur as backdropBlur
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
 import yumi.music.MusicService
 import yumi.music.ShareUtil
 import yumi.music.app.design.grainOverlay
@@ -149,11 +156,16 @@ fun PlayerScreen(
     val c = yumiColors
     var shareTarget by remember { mutableStateOf<ShareContent?>(null) }
     var showEffects by remember { mutableStateOf(false) }
+    var showFullLyrics by remember { mutableStateOf(false) }
+    var pageDrag by remember { mutableFloatStateOf(0f) }
+    val dragScope = rememberCoroutineScope()
     val song = state.song
     val pageTint = song?.let { seedTint(it.name + it.artist, c.isDark) } ?: c.accent
     val visible = remember { Animatable(0f) }
     val playerBackdrop = rememberLayerBackdrop()
     val ambientBackdrop = LocalPlayerBackdrop.current ?: LocalGlassBackdrop.current
+    val dragThreshold = with(LocalDensity.current) { 118.dp.toPx() }
+    BackHandler(enabled = showFullLyrics) { showFullLyrics = false }
     // 播放页本身就是一整块盖在应用上的毛玻璃：直接采样 Ambient 的虚化封面，重度模糊后铺满全屏
     val glassPane = LocalGlassEnabled.current &&
         ambientBackdrop != null &&
@@ -166,7 +178,50 @@ fun PlayerScreen(
     Box(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = visible.value }
+            .graphicsLayer {
+                alpha = visible.value * (1f - (pageDrag / 1800f).coerceIn(0f, 0.32f))
+                translationY = pageDrag
+            }
+            .pointerInput(song?.id, showFullLyrics) {
+                if (showFullLyrics) return@pointerInput
+                val pageHeight = size.height.toFloat()
+                var dragAllowed = false
+                detectVerticalDragGestures(
+                    onDragStart = { offset ->
+                        // 只有上半屏（封面/歌名/空白区）下滑才退出；歌词列表留给滚动。
+                        dragAllowed = offset.y < pageHeight * 0.62f
+                    },
+                    onVerticalDrag = { change, amount ->
+                        if (dragAllowed && (amount > 0f || pageDrag > 0f)) {
+                            pageDrag = (pageDrag + amount).coerceAtLeast(0f)
+                            change.consume()
+                        }
+                    },
+                    onDragEnd = {
+                        if (pageDrag > dragThreshold) {
+                            dragScope.launch {
+                                animate(pageDrag, pageHeight, animationSpec = tween(220)) { v, _ ->
+                                    pageDrag = v
+                                }
+                                onClose()
+                            }
+                        } else {
+                            dragScope.launch {
+                                animate(pageDrag, 0f, animationSpec = tween(240)) { v, _ ->
+                                    pageDrag = v
+                                }
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        dragScope.launch {
+                            animate(pageDrag, 0f, animationSpec = tween(200)) { v, _ ->
+                                pageDrag = v
+                            }
+                        }
+                    },
+                )
+            }
             .then(
                 if (glassPane) {
                     Modifier.drawPlainBackdrop(
@@ -343,6 +398,7 @@ fun PlayerScreen(
                             song = song,
                             playing = state.playing,
                             size = 350.dp,
+                            onCoverClick = { showFullLyrics = true },
                         )
                         Spacer(Modifier.height(24.dp))
                         SongMeta(
@@ -362,6 +418,7 @@ fun PlayerScreen(
                                 .weight(1f)
                                 .fillMaxWidth(),
                             alignCenter = false,
+                            onSeekLine = { onSeek(it.toInt()) },
                         )
                         Transport(
                             state = state,
@@ -389,7 +446,12 @@ fun PlayerScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Spacer(Modifier.height(8.dp))
-                        Vinyl(song = song, playing = state.playing, size = artSize)
+                        Vinyl(
+                            song = song,
+                            playing = state.playing,
+                            size = artSize,
+                            onCoverClick = { showFullLyrics = true },
+                        )
                         Spacer(Modifier.height(14.dp))
                         SongMeta(
                             song = song,
@@ -405,6 +467,7 @@ fun PlayerScreen(
                                 .weight(1f)
                                 .fillMaxWidth(),
                             alignCenter = true,
+                            onSeekLine = { onSeek(it.toInt()) },
                         )
                         Transport(
                             state = state,
@@ -427,6 +490,26 @@ fun PlayerScreen(
             }
         }
     }
+    }
+
+    AnimatedVisibility(
+        visible = showFullLyrics && song != null,
+        enter = fadeIn(tween(180)) + slideInVertically(tween(260)) { it / 3 },
+        exit = fadeOut(tween(160)) + slideOutVertically(tween(220)) { it / 3 },
+    ) {
+        song?.let { s ->
+            FullLyricsOverlay(
+                song = s,
+                lyrics = lyrics,
+                positionMs = state.positionMs,
+                durationMs = if (state.durationMs > 0) state.durationMs.toInt()
+                else s.durationMs.toInt(),
+                playing = state.playing,
+                onSeek = onSeek,
+                onToggle = onToggle,
+                onClose = { showFullLyrics = false },
+            )
+        }
     }
 
     shareTarget?.let {
@@ -455,6 +538,128 @@ fun PlayerScreen(
                     onPlayIndex(it)
                     onQueueClose()
                 },
+            )
+        }
+    }
+}
+
+@Composable
+private fun FullLyricsOverlay(
+    song: Song,
+    lyrics: List<Lyric>,
+    positionMs: Int,
+    durationMs: Int,
+    playing: Boolean,
+    onSeek: (Int) -> Unit,
+    onToggle: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val c = yumiColors
+    val tint = seedTint(song.name + song.artist, c.isDark)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        tint.copy(alpha = if (c.isDark) 0.52f else 0.36f),
+                        c.background.copy(alpha = 0.97f),
+                        c.background,
+                    ),
+                ),
+            )
+            .grainOverlay(0.04f),
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(WindowInsets.statusBars.asPaddingValues())
+                .padding(horizontal = 22.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RoundIconButton(
+                    icon = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = "收起歌词",
+                    tint = c.text,
+                    onClick = onClose,
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "全歌词",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = c.textDim,
+                    )
+                    Text(
+                        text = song.name.ifBlank { "未知曲目" },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = c.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = song.sourceName(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.accent,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            LyricsPane(
+                lyrics = lyrics,
+                positionMs = positionMs,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                alignCenter = true,
+                onSeekLine = { onSeek(it.toInt()) },
+            )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = formatTime(positionMs) + " / " + formatTime(durationMs),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.textDim,
+                )
+                Spacer(Modifier.weight(1f))
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(c.accent)
+                        .liquidClickable(
+                            onClick = onToggle,
+                            pressedScale = 0.90f,
+                            glow = 0.16f,
+                            radius = 22.dp,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (playing) "暂停" else "播放",
+                        tint = c.accentInk,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "滑动浏览 · 轻点歌词跳转",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.textFaint,
+                )
+            }
+            Spacer(
+                Modifier.height(
+                    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 4.dp
+                ),
             )
         }
     }
@@ -541,7 +746,12 @@ private fun PlayerTopBar(
 }
 
 @Composable
-private fun Vinyl(song: Song, playing: Boolean, size: androidx.compose.ui.unit.Dp) {
+private fun Vinyl(
+    song: Song,
+    playing: Boolean,
+    size: androidx.compose.ui.unit.Dp,
+    onCoverClick: (() -> Unit)? = null,
+) {
     val c = yumiColors
     val tint = seedTint(song.name + song.artist, c.isDark)
     var angle by remember { mutableFloatStateOf(0f) }
@@ -557,7 +767,17 @@ private fun Vinyl(song: Song, playing: Boolean, size: androidx.compose.ui.unit.D
         }
     }
     Box(
-        modifier = Modifier.size(size),
+        modifier = Modifier
+            .size(size)
+            .then(
+                if (onCoverClick != null) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onCoverClick,
+                    )
+                } else Modifier,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         // 唱片本体：深色黑胶，不再跟随主题变成一块白盘
@@ -708,6 +928,7 @@ private fun LyricsPane(
     positionMs: Int,
     modifier: Modifier = Modifier,
     alignCenter: Boolean,
+    onSeekLine: ((Long) -> Unit)? = null,
 ) {
     val c = yumiColors
     if (lyrics.isEmpty()) {
@@ -739,6 +960,14 @@ private fun LyricsPane(
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .then(
+                        if (onSeekLine != null) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onSeekLine(line.time) }
+                        } else Modifier,
+                    )
                     .padding(vertical = 7.dp),
                 horizontalAlignment = if (alignCenter) Alignment.CenterHorizontally else Alignment.Start,
             ) {

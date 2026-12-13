@@ -75,6 +75,7 @@ data class AccountUiState(
     val nick: String = "",
     val phone: String = "",
     val avatar: String = "",
+    val bio: String = "",
     val loggedIn: Boolean = false,
     val busy: Boolean = false,
     val message: String? = null,
@@ -321,11 +322,13 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             .ifBlank { id }
         val phone = sp.text("phone").ifBlank { acct.text("phone") }
         val avatar = sp.text("avatar_$id").ifBlank { acct.text("avatar") }
+        val bio = acct.text("bio")
         return AccountUiState(
             id = id,
             nick = nick,
             phone = phone,
             avatar = avatar,
+            bio = bio,
             loggedIn = true,
         )
     }
@@ -407,6 +410,159 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 修改昵称/头像/手机号/密码；oldPwd 必填，newPwd 为空表示只改资料。 */
+    fun updateCloudProfile(
+        nick: String,
+        avatar: String,
+        bio: String,
+        phone: String,
+        oldPwd: String,
+        newPwd: String,
+        confirmPwd: String,
+    ) {
+        if (_account.value.busy) return
+        val id = _account.value.id
+        if (!_account.value.loggedIn || id.isBlank()) {
+            _account.value = _account.value.copy(message = "请先登录云账号")
+            return
+        }
+        val n = nick.trim()
+        if (n.isEmpty()) {
+            _account.value = _account.value.copy(message = "昵称不能为空")
+            return
+        }
+        if (oldPwd.isBlank()) {
+            _account.value = _account.value.copy(message = "请输入当前密码")
+            return
+        }
+        if (newPwd.isNotBlank()) {
+            if (newPwd.length < 6) {
+                _account.value = _account.value.copy(message = "新密码至少 6 位")
+                return
+            }
+            if (newPwd != confirmPwd) {
+                _account.value = _account.value.copy(message = "两次输入的新密码不一致")
+                return
+            }
+        }
+        val p = phone.trim()
+        if (p.isNotEmpty() && p.length != 11) {
+            _account.value = _account.value.copy(message = "手机号应为 11 位")
+            return
+        }
+        _account.value = _account.value.copy(busy = true, message = null)
+        val newPwdOrEmpty = newPwd.trim()
+        val avatarValue = avatar.trim()
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    CloudAccount.updateProfile(
+                        id,
+                        oldPwd,
+                        newPwdOrEmpty,
+                        n,
+                        avatarValue,
+                        p.ifBlank { null },
+                        bio.trim(),
+                    )
+                }.getOrElse {
+                    CloudAccount.Result().also { r ->
+                        r.status = CloudAccount.NETWORK
+                        r.message = it.message ?: "云服务连接失败"
+                    }
+                }
+            }
+            if (!result.isOk) {
+                _account.value = _account.value.copy(
+                    busy = false,
+                    message = result.message.ifBlank { "资料更新失败，请稍后再试" },
+                )
+                return@launch
+            }
+            val pwd = if (newPwdOrEmpty.isNotEmpty()) newPwdOrEmpty else oldPwd
+            withContext(Dispatchers.IO) {
+                applyCloudSnapshot(
+                    ctx,
+                    id,
+                    n,
+                    result.account ?: JSONObject(),
+                    pwd,
+                )
+                cloudSessionPwd = pwd
+                // 本地头像/简介/手机号也写进账号缓存，下一次冷启动不需要等云同步。
+                val editor = ctx.getSharedPreferences("yumi_acct_$id", Context.MODE_PRIVATE).edit()
+                    .putString("avatar", avatarValue)
+                    .putString("bio", bio.trim())
+                if (p.isNotEmpty()) editor.putString("phone", p)
+                editor.apply()
+            }
+            refreshLibrary()
+            _account.value = readAccountState().copy(message = "个人资料已更新")
+            _messages.tryEmit(
+                if (newPwdOrEmpty.isNotEmpty()) "资料与密码已更新" else "个人资料已更新",
+            )
+        }
+    }
+
+    /** 登录过的设备找回账号：用本机快照重加密，旧密码立刻失效，收藏/歌单不丢。 */
+    fun recoverCloud(idRaw: String, newPwd: String, confirmPwd: String) {
+        if (_account.value.busy) return
+        val id = idRaw.trim()
+        if (!id.matches(Regex("\\d{8}"))) {
+            _account.value = _account.value.copy(message = "请输入 8 位云账号 ID")
+            return
+        }
+        if (newPwd.length < 6) {
+            _account.value = _account.value.copy(message = "新密码至少 6 位")
+            return
+        }
+        if (newPwd != confirmPwd) {
+            _account.value = _account.value.copy(message = "两次输入的新密码不一致")
+            return
+        }
+        _account.value = _account.value.copy(busy = true, message = null)
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val snapshot = withContext(Dispatchers.IO) { CloudAccount.accountSnapshot(ctx, id) }
+            if (snapshot.length() == 0) {
+                _account.value = _account.value.copy(
+                    busy = false,
+                    message = "这台设备没有该账号的本地快照，无法找回",
+                )
+                return@launch
+            }
+            val result = withContext(Dispatchers.IO) {
+                runCatching { CloudAccount.recover(ctx, id, newPwd, snapshot) }.getOrElse {
+                    CloudAccount.Result().also { r ->
+                        r.status = CloudAccount.NETWORK
+                        r.message = it.message ?: "云服务连接失败"
+                    }
+                }
+            }
+            if (!result.isOk) {
+                _account.value = _account.value.copy(
+                    busy = false,
+                    message = result.message.ifBlank { "找回失败，请确认本机登录过该账号" },
+                )
+                return@launch
+            }
+            withContext(Dispatchers.IO) {
+                applyCloudSnapshot(
+                    ctx,
+                    id,
+                    result.nick.ifBlank { id },
+                    result.account ?: JSONObject(),
+                    newPwd,
+                )
+                cloudSessionPwd = newPwd
+            }
+            refreshLibrary()
+            _account.value = readAccountState().copy(message = "密码已重置，账号已找回")
+            _messages.tryEmit("账号已找回 · ${result.nick.ifBlank { id }}")
+        }
+    }
+
     private fun commitCloudSession(ctx: Application, result: CloudAccount.Result, pwd: String) {
         val local = CloudAccount.localSnapshot(ctx, result.id)
         val merged = CloudAccount.mergeSnapshots(local, result.account ?: JSONObject())
@@ -460,6 +616,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             .putString("playlists", snapshot.optString("playlists", ""))
             .putString("avatar", snapshot.optString("avatar", ""))
             .putString("phone", snapshot.optString("phone", ""))
+            .putString("bio", snapshot.optString("bio", ""))
             .apply()
     }
 

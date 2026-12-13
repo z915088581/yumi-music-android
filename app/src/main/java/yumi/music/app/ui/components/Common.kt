@@ -304,6 +304,7 @@ fun SongRow(
     onTap: () -> Unit,
     onFavorite: (() -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
+    showSourceBadge: Boolean = false,
 ) {
     val c = yumiColors
     val titleColor by animateColorAsState(
@@ -366,7 +367,29 @@ fun SongRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                if (song.sourceName().isNotEmpty()) {
+                if (showSourceBadge && song.sourceName().isNotEmpty()) {
+                    Spacer(Modifier.width(7.dp))
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(c.accent.copy(alpha = 0.10f))
+                            .border(
+                                0.5.dp,
+                                c.accent.copy(alpha = 0.30f),
+                                RoundedCornerShape(5.dp),
+                            )
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    ) {
+                        Text(
+                            text = song.sourceName(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.accent,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                    }
+                } else if (song.sourceName().isNotEmpty()) {
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = song.sourceName(),

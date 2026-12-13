@@ -227,7 +227,7 @@ fun StudioScreen(
             SettingCard(
                 number = "04",
                 title = "通知栏播放器",
-                desc = "三套外观可选；关闭后只保留一条静默前台通知。",
+                desc = "四套外观可选；系统原生会跟随系统媒体条排版，最紧凑。",
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     YumiPill(
@@ -251,7 +251,7 @@ fun StudioScreen(
                 }
                 Spacer(Modifier.height(10.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("通透玻璃", "黑胶夜场", "极简胶囊").forEachIndexed { index, label ->
+                    listOf("通透玻璃", "黑胶夜场", "极简胶囊", "系统原生").forEachIndexed { index, label ->
                         YumiPill(
                             text = label,
                             selected = notifStyle == index,
