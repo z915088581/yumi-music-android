@@ -190,11 +190,13 @@ fun PlayerScreen(
             .pointerInput(song?.id, showFullLyrics) {
                 if (showFullLyrics) return@pointerInput
                 val pageHeight = size.height.toFloat()
+                val pageWidth = size.width.toFloat()
                 var dragAllowed = false
                 detectVerticalDragGestures(
                     onDragStart = { offset ->
-                        // 只有上半屏（封面/歌名/空白区）下滑才退出；歌词列表留给滚动。
-                        dragAllowed = offset.y < pageHeight * 0.62f
+                        // 只有封面/歌名/空白区下滑才退出；歌词列表留给滚动。
+                        dragAllowed = offset.y < pageHeight * 0.62f &&
+                            (!wide || offset.x < pageWidth * 0.48f)
                     },
                     onVerticalDrag = { change, amount ->
                         if (dragAllowed && (amount > 0f || pageDrag > 0f)) {
@@ -657,7 +659,7 @@ private fun FullLyricsOverlay(
                 }
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = "滑动浏览 · 轻点歌词跳转",
+                    text = "滑动歌词跳转 · 轻点也可",
                     style = MaterialTheme.typography.labelSmall,
                     color = c.textFaint,
                 )
