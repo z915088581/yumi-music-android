@@ -1323,8 +1323,10 @@ public class MusicService extends Service {
                     .addAction(toggle)
                     .addAction(next);
             if (lyric.length() > 0) b.setSubText(lyric);
+            // 收起态只保留中间的播放/暂停，避免三颗按钮挤在左侧显得偏斜；
+            // 展开后由系统媒体条显示上一首/播放/下一首，左右对称。
             Notification.MediaStyle style = new Notification.MediaStyle()
-                    .setShowActionsInCompactView(0, 1, 2);
+                    .setShowActionsInCompactView(1);
             if (mediaSession instanceof MediaSession) {
                 try {
                     style.setMediaSession(((MediaSession) mediaSession).getSessionToken());

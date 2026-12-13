@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -18,11 +19,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Wifi
+import yumi.music.app.ui.components.RoundIconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -75,7 +84,7 @@ private val effectHints = listOf(
 )
 
 /** 设置页：原「调音台」的全部内容 + 方控 + 在线更新，集中在一页。 */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun StudioScreen(
     qualityLabels: List<String>,
@@ -84,11 +93,14 @@ fun StudioScreen(
     bottomPadding: androidx.compose.ui.unit.Dp,
     onQuality: (Int) -> Unit,
     onEffect: (Int) -> Unit,
+    onBack: () -> Unit = {},
 ) {
     val c = yumiColors
     val context = LocalContext.current
     val effectStore = remember { yumi.music.store.SkinStore(context) }
     var effectIndex by remember { mutableStateOf(effectStore.effect) }
+    var effectSheet by remember { mutableStateOf(false) }
+    val effectSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
@@ -100,30 +112,45 @@ fun StudioScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
-            Column {
-                Label("Settings · 设置")
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "让 YUMI\n更顺手。",
-                    style = if (wide) MaterialTheme.typography.displayMedium
-                    else MaterialTheme.typography.displaySmall,
-                    color = c.text,
+            Row(verticalAlignment = Alignment.Top) {
+                RoundIconButton(
+                    icon = Icons.Rounded.ArrowBack,
+                    contentDescription = "返回我的",
+                    tint = c.textDim,
+                    onClick = onBack,
                 )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "音源、音质、方控、更新和关于都在这一页；播放内核仍沿用 1.x 后端。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.textDim,
-                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Label("Settings · 设置")
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "让 YUMI\n更顺手。",
+                        style = if (wide) MaterialTheme.typography.displayMedium
+                        else MaterialTheme.typography.displaySmall,
+                        color = c.text,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "音质、音效、方控、更新和关于都收在这一页。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textDim,
+                    )
+                }
             }
         }
 
         item {
             SettingCard(
                 number = "01",
-                title = "默认音质",
-                desc = "取流失败时会自动按音质档位降级，再跨源匹配免费版本。",
+                title = "播放",
+                desc = "默认音质与音效合并；16 组曲线收进「选择音效」，页面不再铺一屏按钮。",
             ) {
+                Text(
+                    text = "默认音质",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = c.textDim,
+                )
+                Spacer(Modifier.height(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     qualityLabels.forEachIndexed { index, label ->
                         YumiPill(
@@ -133,73 +160,41 @@ fun StudioScreen(
                         )
                     }
                 }
-            }
-        }
-
-        item {
-            SettingCard(
-                number = "02",
-                title = "音效",
-                desc = "bwaudiofx 软件 DSP：16 组调音曲线，选中立即生效，切换不爆音。",
-            ) {
+                Spacer(Modifier.height(16.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(c.hairline.copy(alpha = 0.6f)),
+                )
+                Spacer(Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "当前音效",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.textDim,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = EffectPresets.NAMES.getOrElse(effectIndex) { "原声直出" },
-                        style = MaterialTheme.typography.titleSmall,
-                        color = c.accent,
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                EffectPresets.NAMES.toList().chunked(2).forEachIndexed { rowIndex, pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        pair.forEachIndexed { col, label ->
-                            val index = rowIndex * 2 + col
-                            EffectCell(
-                                index = index,
-                                label = label,
-                                hint = effectHints.getOrElse(index) { "" },
-                                selected = index == effectIndex,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    effectIndex = index
-                                    effectStore.effect = index
-                                    onEffect(index)
-                                },
-                            )
-                        }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "音效",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = c.textDim,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = EffectPresets.NAMES.getOrElse(effectIndex) { "原声直出" },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = c.accent,
+                        )
                     }
-                    if (rowIndex < EffectPresets.NAMES.toList().chunked(2).lastIndex) {
-                        Spacer(Modifier.height(8.dp))
-                    }
+                    YumiPill(
+                        text = "选择音效",
+                        selected = false,
+                        onClick = { effectSheet = true },
+                    )
                 }
             }
         }
 
         item { SteeringPanel() }
 
-        item { UpdateCard(number = "04") }
+        item { UpdateCard(number = "03") }
 
-        item {
-            SettingCard(number = "05", title = "关于 YUMI", desc = "") {
-                InfoRow("版本", "${BuildConfig.VERSION_NAME} · 通透玻璃")
-                InfoRow("最低系统", "Android 10（API 29）")
-                InfoRow("界面", "Jetpack Compose · Material 3")
-                InfoRow("后端", "SourceHub / MusicService 原样保留")
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "音乐版权归各平台与版权方所有。本项目仅用于个人学习与技术研究，请支持正版音乐。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.textFaint,
-                )
-            }
-        }
     }
 }
 
@@ -400,6 +395,25 @@ private fun UpdateCard(number: String) {
                 )
             }
         }
+
+        Spacer(Modifier.height(16.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(c.hairline.copy(alpha = 0.6f)),
+        )
+        Spacer(Modifier.height(14.dp))
+        InfoRow("版本", "${BuildConfig.VERSION_NAME} · 通透玻璃")
+        InfoRow("最低系统", "Android 10（API 29）")
+        InfoRow("界面", "Jetpack Compose · Material 3")
+        InfoRow("后端", "SourceHub / MusicService 原样保留")
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "音乐版权归各平台与版权方所有。本项目仅用于个人学习与技术研究，请支持正版音乐。",
+            style = MaterialTheme.typography.bodySmall,
+            color = c.textFaint,
+        )
     }
 }
 

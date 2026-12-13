@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FileDownload
@@ -113,6 +114,7 @@ fun MineScreen(
     onDeleteDownload: (Song) -> Unit = {},
     onClearDownloads: () -> Unit = {},
     onDownloadSongs: (List<Song>) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     val c = yumiColors
     var section by rememberSaveable { mutableIntStateOf(0) }
@@ -150,20 +152,51 @@ fun MineScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Label("PROFILE · 我的")
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "我的",
-                style = if (wide) MaterialTheme.typography.displayMedium
-                else MaterialTheme.typography.displaySmall,
-                color = c.text,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "${state.favorites.size} 首个人收藏 · ${state.playlists.size} 张收藏歌单 · ${downloads.songs.size} 首已下载",
-                style = MaterialTheme.typography.bodySmall,
-                color = c.textDim,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Label("PROFILE · 我的")
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "我的",
+                        style = if (wide) MaterialTheme.typography.displayMedium
+                        else MaterialTheme.typography.displaySmall,
+                        color = c.text,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "${state.favorites.size} 首个人收藏 · ${state.playlists.size} 张收藏歌单 · ${downloads.songs.size} 首已下载",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textDim,
+                    )
+                }
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .yumiPanel(50.dp, solid = c.surface)
+                        .border(1.dp, c.hairline, RoundedCornerShape(50))
+                        .liquidClickable(
+                            onClick = onOpenSettings,
+                            pressedScale = 0.94f,
+                            glow = 0.08f,
+                            radius = 50.dp,
+                        )
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Rounded.Settings,
+                        contentDescription = "设置",
+                        tint = c.textDim,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "设置",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.textDim,
+                    )
+                }
+            }
             Spacer(Modifier.height(16.dp))
             ProfileCard(
                 account = account,

@@ -2013,6 +2013,40 @@ public class CloudAccount {
     }
 
     /** 兼容旧调用：不修改个人简介。 */
+    /**
+     * 账号桶里本来就存了注册时的公开昵称；搜索用户时直接读这份目录，
+     * 不再只依赖 MIYO bootstrap。这样所有注册过的云账号都能被搜到。
+     */
+    public static List<JSONObject> publicProfiles(String keyword, int limit) {
+        List<JSONObject> out = new ArrayList<JSONObject>();
+        String q = keyword == null ? "" : keyword.trim().toLowerCase();
+        if (q.length() == 0) return out;
+        try {
+            JSONObject root = readRootFast();
+            JSONObject all = accounts(root);
+            java.util.Iterator<String> keys = all.keys();
+            while (keys.hasNext() && out.size() < Math.max(1, limit)) {
+                String k = keys.next();
+                JSONObject a = all.optJSONObject(k);
+                if (a == null) continue;
+                String id = a.optString("id", k);
+                String nick = a.optString("nickPub", "");
+                String bio = a.optString("bioPub", "");
+                if (id.length() == 0) continue;
+                if (!id.toLowerCase().contains(q) && !nick.toLowerCase().contains(q)
+                        && !bio.toLowerCase().contains(q)) continue;
+                JSONObject o = new JSONObject();
+                o.put("id", id);
+                o.put("nick", nick.length() == 0 ? id : nick);
+                o.put("bio", bio);
+                o.put("seed", false);
+                out.add(o);
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
     public static Result updateProfile(String id, String oldPwd, String newPwd,
                                        String nick, String avatar, String rawPhone) {
         return updateProfile(id, oldPwd, newPwd, nick, avatar, rawPhone, null);
@@ -2049,7 +2083,10 @@ public class CloudAccount {
                 a.put("nickPub", nick);
             }
             if (avatar != null) data.put("avatar", avatar);
-            if (bio != null) data.put("bio", bio);
+            if (bio != null) {
+                data.put("bio", bio);
+                a.put("bioPub", bio);
+            }
             // v357：绑定手机号后可用手机号登录；公开桶只存号码哈希和掩码。
             if (rawPhone != null && rawPhone.trim().length() > 0) {
                 String phone = normalizePhone(rawPhone);

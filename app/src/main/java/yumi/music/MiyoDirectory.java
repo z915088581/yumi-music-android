@@ -1,6 +1,7 @@
 package yumi.music;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -24,6 +25,11 @@ public class MiyoDirectory {
         List<MiyoUser> out = new ArrayList<MiyoUser>();
         if (q.length() == 0) return out;
         List<JSONObject> raw = new ArrayList<JSONObject>();
+        // 当前登录账号就是 MIYO 账号：先把自己放进搜索结果，断网也能找到。
+        JSONObject me = selfProfile(c, uid);
+        if (me != null) raw.add(me);
+        // 云端账号目录：所有注册过的云账号都有公开昵称，和 MIYO 用同一个 id。
+        raw.addAll(CloudAccount.publicProfiles(q, 40));
         try {
             JSONObject boot = new JSONObject(Http.getString(API + "/bootstrap?uid="
                     + URLEncoder.encode(uid == null ? "" : uid, "UTF-8")
@@ -59,10 +65,35 @@ public class MiyoDirectory {
                 }
                 prefs = sb.toString();
             }
-            out.add(new MiyoUser(id, nick, bio, prefs, o.optBoolean("seed", false)));
+            boolean isSelf = o.optBoolean("self", false)
+                    || (uid != null && id.equals(uid.trim()));
+            out.add(new MiyoUser(id, nick, bio, prefs,
+                    o.optBoolean("seed", false), isSelf));
             if (out.size() >= 40) break;
         }
         return out;
+    }
+
+    private static JSONObject selfProfile(Context c, String uid) {
+        try {
+            String id = uid == null ? "" : uid.trim();
+            if (id.length() == 0) return null;
+            SharedPreferences sp = c.getSharedPreferences("yumi_account", Context.MODE_PRIVATE);
+            SharedPreferences acct = c.getSharedPreferences("yumi_acct_" + id, Context.MODE_PRIVATE);
+            String nick = sp.getString("nick_" + id,
+                    sp.getString("nick", acct.getString("nick", "")));
+            String bio = acct.getString("bio", sp.getString("bio", ""));
+            if (nick == null || nick.length() == 0) return null;
+            JSONObject o = new JSONObject();
+            o.put("id", id);
+            o.put("nick", nick);
+            o.put("bio", bio == null ? "" : bio);
+            o.put("seed", false);
+            o.put("self", true);
+            return o;
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     public static void friend(final String uid, final String myNick, final String peer,

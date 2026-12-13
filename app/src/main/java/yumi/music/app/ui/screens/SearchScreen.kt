@@ -488,8 +488,13 @@ private fun UserResultRow(user: MiyoUser) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (user.bot) {
-            Text(
+        when {
+            user.self -> Text(
+                text = "我",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.accent,
+            )
+            user.bot -> Text(
                 text = "BOT",
                 style = MaterialTheme.typography.labelSmall,
                 color = c.textFaint,

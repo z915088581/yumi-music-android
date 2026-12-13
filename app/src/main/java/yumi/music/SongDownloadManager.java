@@ -3,12 +3,16 @@ package yumi.music;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -36,7 +40,7 @@ import yumi.music.model.Song;
  *
  * APP：getExternalFilesDir(Music)/YUMI，免权限、真实路径，但 Android 11+ 文件管理器里
  *      藏在 Android/data 下，普通用户不好找。
- * PUBLIC：写进系统媒体库 Music/YUMI，文件管理器、电脑 MTP 都能直接看到；
+ * PUBLIC：写进根目录 YUMI MUSIC，文件管理器、电脑 MTP 都能直接看到；
  *      落盘走 MediaStore，不需要存储权限，代价是拿到的是 content:// URI，
  *      所以播放内核额外支持 Uri 播放（SysPlayer.setSourceUri）。
  *
@@ -48,7 +52,7 @@ public final class SongDownloadManager {
     public static final int MODE_APP = 0;
     public static final int MODE_PUBLIC = 1;
 
-    private static final String SUB_DIR = "YUMI";
+    private static final String SUB_DIR = "YUMI MUSIC";
     private static final String INDEX_NAME = "index.json";
     private static final String UA =
             "Mozilla/5.0 (Linux; Android 13; YumiMusic) AppleWebKit/537.36 Chrome/130 Mobile";
@@ -114,10 +118,10 @@ public final class SongDownloadManager {
     }
 
     public String dirPath() {
-        return "系统音乐库 · Music/YUMI";
+        return "根目录 · YUMI MUSIC";
     }
 
-    /** 老版本（2.10.12 之前）下载在 Android/data 里，升级后搬到 Music/YUMI。 */
+    /** 老版本（2.10.12 之前）下载在 Android/data 里，升级后搬到 YUMI MUSIC。 */
     private void ensurePublic() {
         final List<Song> stale = new ArrayList<Song>();
         synchronized (this) {
@@ -137,7 +141,7 @@ public final class SongDownloadManager {
                         lastError = s.name + "：迁移失败 " + t.getMessage();
                     }
                 }
-                lastNotice = "已迁移 " + done + " 首到系统音乐库 Music/YUMI";
+                lastNotice = "已迁移 " + done + " 首到根目录 YUMI MUSIC";
                 notifyNow();
             }
         });
@@ -385,6 +389,10 @@ public final class SongDownloadManager {
             notifyNow();
             return;
         }
+        if (getMode() == MODE_PUBLIC && Build.VERSION.SDK_INT >= 30
+                && !Environment.isExternalStorageManager() && askRootOnce()) {
+            return;
+        }
         synchronized (active) {
             if (active.contains(key)) return;
             active.add(key);
@@ -453,22 +461,101 @@ public final class SongDownloadManager {
         }
     }
 
+    /** 首次下载提示一次所有文件权限；用户拒绝后不再反复弹设置页。 */
+    private boolean askRootOnce() {
+        try {
+            SharedPreferences sp = app.getSharedPreferences("yumi_download", Context.MODE_PRIVATE);
+            if (sp.getBoolean("root_asked", false)) return false;
+            sp.edit().putBoolean("root_asked", true).apply();
+            Intent i = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:" + app.getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            app.startActivity(i);
+            lastError = "请开启「所有文件访问权限」，返回后再点下载；未授权会自动存到 Download/YUMI MUSIC";
+            notifyNow();
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 有 All Files Access 时的真实根目录写入，返回绝对路径供播放内核直接读。 */
+    private String writeRootFile(Song song, String key, InputStream in,
+                                 long total, long expected) throws Exception {
+        File dir = new File(Environment.getExternalStorageDirectory(), SUB_DIR);
+        if (!dir.exists() && !dir.mkdirs()) throw new Exception("无法创建根目录 YUMI MUSIC");
+        File file = uniqueRootFile(dir, fileName(song));
+        FileOutputStream out = null;
+        try {
+            out = new FileOutputStream(file);
+            long written = copy(in, out, key, total, expected);
+            out.flush();
+            if (written < expected * 6 / 10) {
+                throw new Exception("文件不完整（" + written + " B）");
+            }
+            MediaScannerConnection.scanFile(app,
+                    new String[]{file.getAbsolutePath()},
+                    new String[]{"audio/mpeg"}, null);
+            return file.getAbsolutePath();
+        } catch (Throwable t) {
+            try { if (out != null) out.close(); } catch (Throwable ignored) { }
+            try { file.delete(); } catch (Throwable ignored) { }
+            if (t instanceof Exception) throw (Exception) t;
+            throw new Exception(t.getMessage());
+        } finally {
+            try { if (out != null) out.close(); } catch (Throwable ignored) { }
+        }
+    }
+
+    private File uniqueRootFile(File dir, String name) {
+        File f = new File(dir, name);
+        if (!f.exists()) return f;
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name;
+        String ext = dot > 0 ? name.substring(dot) : "";
+        for (int i = 2; i < 999; i++) {
+            File n = new File(dir, base + " (" + i + ")" + ext);
+            if (!n.exists()) return n;
+        }
+        return new File(dir, base + "-" + System.currentTimeMillis() + ext);
+    }
+
     private String writeToPublic(Song song, String key, InputStream in,
                                  long total, long expected) throws Exception {
+        // 用户授予“所有文件访问权限”后，直接写 /storage/emulated/0/YUMI MUSIC，
+        // 这才是真正的根目录；未授权则走 MediaStore，由系统决定可见目录。
+        if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
+            try {
+                return writeRootFile(song, key, in, total, expected);
+            } catch (Throwable t) {
+                // 已经读走了一部分输入流，不能再换目录重写；直接报错让用户重试。
+                if (t instanceof Exception) throw (Exception) t;
+                throw new Exception(t.getMessage());
+            }
+        }
         Uri uri = null;
         try {
             ContentValues v = new ContentValues();
             v.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName(song));
             v.put(MediaStore.MediaColumns.MIME_TYPE, "audio/mpeg");
-            v.put(MediaStore.MediaColumns.RELATIVE_PATH,
-                    Environment.DIRECTORY_MUSIC + "/" + SUB_DIR);
+            // 先试 MediaStore.Files 的存储根目录（/storage/emulated/0/YUMI MUSIC）；
+            // 多数 ROM 会拒绝根目录写入，再退回 Downloads 集合。
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, SUB_DIR);
             v.put(MediaStore.MediaColumns.IS_PENDING, 1);
-            v.put(MediaStore.Audio.Media.TITLE, song.name);
-            v.put(MediaStore.Audio.Media.ARTIST, song.artist);
-            v.put(MediaStore.Audio.Media.ALBUM, song.album);
-            v.put(MediaStore.Audio.Media.DURATION, song.durationMs);
-            v.put(MediaStore.Audio.Media.IS_MUSIC, 1);
-            uri = cr().insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, v);
+            try {
+                uri = cr().insert(MediaStore.Files.getContentUri("external"), v);
+            } catch (Throwable ignored) {
+                uri = null;
+            }
+            if (uri == null) {
+                uri = cr().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+            }
+            if (uri == null) {
+                // 部分 ROM 不允许根目录，退回系统 Download/YUMI MUSIC，至少不丢文件。
+                v.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                        Environment.DIRECTORY_DOWNLOADS + "/" + SUB_DIR);
+                uri = cr().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+            }
             if (uri == null) throw new Exception("媒体库拒绝写入");
 
             java.io.OutputStream out = cr().openOutputStream(uri, "w");

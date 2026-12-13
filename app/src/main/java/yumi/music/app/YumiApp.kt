@@ -62,6 +62,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -120,10 +121,11 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 private data class TabItem(val tab: Tab, val label: String, val icon: ImageVector)
 
+// 设置不再占底栏，入口移到「我的」右上角；中间放最常用的搜索。
 private val tabItems = listOf(
     TabItem(Tab.Listen, "聆听", Icons.Rounded.Radio),
+    TabItem(Tab.Search, "搜索", Icons.Rounded.Search),
     TabItem(Tab.Library, "我的", Icons.Rounded.Person),
-    TabItem(Tab.Studio, "设置", Icons.Rounded.Settings),
 )
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -161,7 +163,11 @@ fun YumiApp(vm: YumiViewModel) {
 
     BackHandler(enabled = showPlayer) { vm.closePlayer() }
     BackHandler(enabled = !showPlayer && detail != null) { vm.closeDetail() }
-    BackHandler(enabled = !showPlayer && detail == null && tab != Tab.Listen) {
+    BackHandler(enabled = !showPlayer && detail == null && tab == Tab.Studio) {
+        vm.selectTab(Tab.Library)
+    }
+    BackHandler(enabled = !showPlayer && detail == null
+            && tab != Tab.Listen && tab != Tab.Studio) {
         vm.selectTab(Tab.Listen)
     }
 
@@ -217,10 +223,11 @@ fun YumiApp(vm: YumiViewModel) {
                                     wide = true,
                                     bottomPadding = contentBottom,
                                     onLongPress = { actionSong = it },
+                                    onOpenSettings = { vm.selectTab(Tab.Studio) },
                                 )
                             }
                         }
-                        if (!imeVisible) {
+                        if (!imeVisible && tab != Tab.Studio) {
                             MiniPlayer(
                                 state = player,
                                 modifier = Modifier
@@ -257,10 +264,11 @@ fun YumiApp(vm: YumiViewModel) {
                                 wide = false,
                                 bottomPadding = contentBottom,
                                 onLongPress = { actionSong = it },
+                                onOpenSettings = { vm.selectTab(Tab.Studio) },
                             )
                         }
                     }
-                    if (!imeVisible) {
+                    if (!imeVisible && tab != Tab.Studio) {
                         MiniPlayer(
                             state = player,
                             modifier = Modifier.padding(horizontal = 12.dp),
@@ -418,6 +426,7 @@ private fun AppContent(
     wide: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
     onLongPress: (Song) -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     AnimatedContent(
         targetState = tab,
@@ -482,6 +491,7 @@ private fun AppContent(
                 onDeleteDownload = vm::deleteDownload,
                 onClearDownloads = vm::clearDownloads,
                 onDownloadSongs = vm::downloadSongs,
+                onOpenSettings = onOpenSettings,
             )
             Tab.Studio -> StudioScreen(
                 qualityLabels = vm.repository.qualityLabels,
@@ -490,6 +500,7 @@ private fun AppContent(
                 bottomPadding = bottomPadding,
                 onQuality = vm::setQuality,
                 onEffect = vm::setEffect,
+                onBack = { vm.selectTab(Tab.Library) },
             )
         }
     }
@@ -513,10 +524,11 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
         }
     }
 
-    // 四个 tab 等宽排满整条底栏；拖动时按手指 x 找最近的一栏。
-    val tabWidthPx = (barWidth / 4f).coerceAtLeast(1f)
+    // 各 tab 等宽排满整条底栏；拖动时按手指 x 找最近的一栏。
+    val tabWidthPx = (barWidth / tabItems.size.toFloat()).coerceAtLeast(1f)
     fun centerFor(index: Int): Float = tabWidthPx * (index + 0.5f)
-    fun indexAt(x: Float): Int = (x / tabWidthPx).toInt().coerceIn(0, 3)
+    fun indexAt(x: Float): Int = (x / tabWidthPx).toInt()
+        .coerceIn(0, tabItems.lastIndex)
 
     val selectedTabIndex = tabItems.indexOfFirst { it.tab == selected }.coerceAtLeast(0)
     val currentSelected by rememberUpdatedState(selected)
@@ -574,7 +586,7 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
                 onDragStart = { offset ->
                     val start = indexAt(offset.x)
                     previewIndex = start
-                    dragX = offset.x.coerceIn(centerFor(0), centerFor(3))
+                    dragX = offset.x.coerceIn(centerFor(0), centerFor(tabItems.lastIndex))
                     tapPillVisible = false
                     dragging = true
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -583,7 +595,7 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
                 },
                 onDrag = { change, _ ->
                     change.consume()
-                    dragX = change.position.x.coerceIn(centerFor(0), centerFor(3))
+                    dragX = change.position.x.coerceIn(centerFor(0), centerFor(tabItems.lastIndex))
                     val next = indexAt(change.position.x)
                     if (next != previewIndex) {
                         previewIndex = next

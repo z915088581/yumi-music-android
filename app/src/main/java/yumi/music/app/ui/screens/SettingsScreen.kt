@@ -635,6 +635,7 @@ private fun TipRow(title: String, body: String) {
 fun SteeringPanel() {
     val c = yumiColors
     val context = LocalContext.current
+    var expanded by remember { mutableStateOf(false) }
     val store = remember { SwcRuntime.store(context) }
     var protocolId by remember { mutableStateOf(store.protocolId) }
     var mappings by remember { mutableStateOf(store.mappings()) }
@@ -663,10 +664,31 @@ fun SteeringPanel() {
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SectionCard(
-            "03",
+            "02",
             "方控",
-            "协议、按键映射和调试提示合并在一张卡里，少占一屏。",
+            "协议、按键映射和调试提示合并在一张卡里；默认收起，点右侧展开。",
         ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = if (expanded) "全部方控设置" else "点开配置协议与方向盘按键",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = c.text,
+                    )
+                    Text(
+                        text = "当前：${SwcProtocols.byId(protocolId).label} · ${mappings.size} 个按键",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textDim,
+                    )
+                }
+                YumiPill(
+                    text = if (expanded) "收起" else "展开",
+                    selected = expanded,
+                    onClick = { expanded = !expanded },
+                )
+            }
+            if (expanded) {
+            Spacer(Modifier.height(16.dp))
             Text(
                 text = "协议",
                 style = MaterialTheme.typography.titleSmall,
@@ -782,6 +804,7 @@ fun SteeringPanel() {
             TipRow("车机 F1–F10", "加装方控、老车机常见。F1 上一首、F2 播放暂停、F3 下一首、F4/F5 音量。")
             TipRow("未知键", "记录时显示「未知键」也能绑定，右侧数字就是原始 keyCode，可对照车机协议。")
             TipRow("生效范围", "方控接管在应用前台最可靠；切到后台后，标准媒体键仍由系统 MediaSession 处理。")
+            }
         }
     }
 
