@@ -25,6 +25,7 @@ import yumi.music.CloudAccount
 import yumi.music.EffectPresets
 import yumi.music.MiyoDirectory
 import yumi.music.PlaylistImporter
+import yumi.music.SongDownloadManager
 import yumi.music.app.data.HomeFeed
 import yumi.music.app.data.MusicRepository
 import yumi.music.app.design.GlassStyle
@@ -96,6 +97,29 @@ data class LibraryUiState(
         song != null && favorites.any { it.id == song.id }
 }
 
+data class DownloadUiState(
+    val songs: List<Song> = emptyList(),
+    val progress: Map<String, Float> = emptyMap(),
+    val failed: Set<String> = emptySet(),
+    val dir: String = "",
+    val totalBytes: Long = 0L,
+) {
+    fun isDownloaded(song: Song?): Boolean {
+        if (song == null) return false
+        return songs.any { it.source == song.source && it.playId() == song.playId() }
+    }
+
+    fun progressOf(song: Song?): Float {
+        if (song == null) return -1f
+        return progress["${song.source}:${song.playId()}"] ?: -1f
+    }
+
+    fun isFailed(song: Song?): Boolean {
+        if (song == null) return false
+        return failed.contains("${song.source}:${song.playId()}")
+    }
+}
+
 data class CollectionDetail(
     val title: String,
     val subtitle: String = "",
@@ -125,6 +149,10 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _library = MutableStateFlow(LibraryUiState())
     val library: StateFlow<LibraryUiState> = _library.asStateFlow()
+
+    private val downloadManager = SongDownloadManager.get(app)
+    private val _downloads = MutableStateFlow(DownloadUiState())
+    val downloads: StateFlow<DownloadUiState> = _downloads.asStateFlow()
 
     private val _account = MutableStateFlow(AccountUiState())
     val account: StateFlow<AccountUiState> = _account.asStateFlow()
@@ -163,6 +191,10 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         CloudAccount.attach(app)
+        downloadManager.setListener {
+            viewModelScope.launch(Dispatchers.Main) { refreshDownloads() }
+        }
+        refreshDownloads()
         _account.value = readAccountState()
         player.start()
         refreshHome(initial = true)
@@ -628,6 +660,67 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         return map.map { (name, list) ->
             ArtistItem(0L, name, list.first().picUrl, 0, list.size)
         }
+    }
+
+    // ---------------- 下载 ----------------
+
+    private fun refreshDownloads() {
+        val songs = downloadManager.list()
+        val progress = downloadManager.progressSnapshot()
+        val failed = downloadManager.failedSnapshot()
+        _downloads.value = DownloadUiState(
+            songs = songs,
+            progress = progress,
+            failed = failed,
+            dir = downloadManager.dirPath(),
+            totalBytes = downloadManager.totalBytes(),
+        )
+        val err = downloadManager.lastError()
+        if (err != null && err != lastDownloadError) {
+            lastDownloadError = err
+            _messages.tryEmit("下载失败 · $err")
+        }
+    }
+
+    private var lastDownloadError: String? = null
+
+    /** 单曲下载：失败会自动提示，成功后进入「我的 → 已下载」。 */
+    fun downloadSong(song: Song) {
+        if (downloadManager.isDownloaded(song)) {
+            _messages.tryEmit("已经下载过了 · ${song.name}")
+            return
+        }
+        downloadManager.download(song)
+        refreshDownloads()
+        _messages.tryEmit("开始下载 · ${song.name}")
+    }
+
+    /** 批量下载：已在下载/已完成的自动跳过。 */
+    fun downloadSongs(list: List<Song>) {
+        if (list.isEmpty()) return
+        var added = 0
+        list.forEach { song ->
+            if (downloadManager.isDownloaded(song)) return@forEach
+            if (downloadManager.progressOf(song) >= 0f) return@forEach
+            downloadManager.download(song)
+            added++
+        }
+        refreshDownloads()
+        _messages.tryEmit(
+            if (added == 0) "这些歌都已经下载过了" else "已加入下载 · $added 首"
+        )
+    }
+
+    fun deleteDownload(song: Song) {
+        downloadManager.delete(song)
+        refreshDownloads()
+        _messages.tryEmit("已删除下载 · ${song.name}")
+    }
+
+    fun clearDownloads() {
+        downloadManager.deleteAll()
+        refreshDownloads()
+        _messages.tryEmit("已清空下载")
     }
 
     // ---------------- 收藏 / 歌单 ----------------

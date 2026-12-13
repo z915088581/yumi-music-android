@@ -26,9 +26,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -52,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import yumi.music.CloudAccount
 import yumi.music.app.AccountUiState
+import yumi.music.app.DownloadUiState
 import yumi.music.app.LibraryUiState
 import yumi.music.app.data.PlaylistInfo
 import yumi.music.app.design.liquidClickable
@@ -69,6 +74,7 @@ import yumi.music.model.Song
 @Composable
 fun MineScreen(
     state: LibraryUiState,
+    downloads: DownloadUiState,
     player: PlaybackUiState,
     account: AccountUiState,
     importState: yumi.music.app.ImportPlaylistUiState,
@@ -87,6 +93,9 @@ fun MineScreen(
     onClearAccountMessage: () -> Unit,
     onImportPlaylist: (String) -> Unit,
     onClearImport: () -> Unit,
+    onDeleteDownload: (Song) -> Unit = {},
+    onClearDownloads: () -> Unit = {},
+    onDownloadSongs: (List<Song>) -> Unit = {},
 ) {
     val c = yumiColors
     var section by rememberSaveable { mutableIntStateOf(0) }
@@ -120,7 +129,7 @@ fun MineScreen(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "${state.favorites.size} 首个人收藏 · ${state.playlists.size} 张收藏歌单",
+                text = "${state.favorites.size} 首个人收藏 · ${state.playlists.size} 张收藏歌单 · ${downloads.songs.size} 首已下载",
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textDim,
             )
@@ -139,7 +148,7 @@ fun MineScreen(
             )
             Spacer(Modifier.height(16.dp))
             Segmented(
-                labels = listOf("个人收藏", "收藏歌单", "最近播放"),
+                labels = listOf("收藏", "歌单", "最近", "下载"),
                 selected = section,
                 onSelect = { section = it },
             )
@@ -160,6 +169,8 @@ fun MineScreen(
                         ListActionBar(
                             text = "全部播放 · ${state.favorites.size} 首",
                             onClick = { onPlay(state.favorites, 0) },
+                            trailing = "全部下载",
+                            onTrailing = { onDownloadSongs(state.favorites) },
                         )
                     }
                     items(state.favorites, key = { "fav-${it.source}-${it.sid}-${it.id}" }) { song ->
@@ -251,6 +262,100 @@ fun MineScreen(
                             repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                         Spacer(Modifier.height(14.dp))
+                    }
+                }
+            }
+            3 -> {
+                val active = downloads.progress.filter { it.value in 0f..0.999f }
+                if (downloads.songs.isEmpty() && active.isEmpty()) {
+                    item {
+                        EmptyState(
+                            title = "还没有下载",
+                            subtitle = "长按歌曲或在大播放页点下载图标，离线也能听",
+                        )
+                    }
+                } else {
+                    if (active.isNotEmpty()) {
+                        item {
+                            Column {
+                                Text(
+                                    "正在下载 ${active.size} 首",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = c.textDim,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                active.entries.take(4).forEach { (_, p) ->
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        LinearProgressIndicator(
+                                            progress = { p.coerceIn(0f, 1f) },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(4.dp),
+                                            color = c.accent,
+                                            trackColor = c.hairline,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            "${(p * 100).toInt()}%",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = c.textDim,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (downloads.songs.isNotEmpty()) {
+                        item {
+                            ListActionBar(
+                                text = "全部播放 · ${downloads.songs.size} 首",
+                                onClick = { onPlay(downloads.songs, 0) },
+                                trailing = "清空",
+                                onTrailing = onClearDownloads,
+                            )
+                        }
+                        item {
+                            Text(
+                                text = "共 ${sizeText(downloads.totalBytes)} · ${downloads.dir}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.textFaint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(vertical = 2.dp),
+                            )
+                        }
+                        items(downloads.songs, key = { "down-${it.source}-${it.sid}-${it.id}" }) { song ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.weight(1f)) {
+                                    SongRow(
+                                        song = song,
+                                        isCurrent = player.song?.id == song.id,
+                                        isPlaying = player.playing && player.song?.id == song.id,
+                                        isFavorite = state.isFavorite(song),
+                                        modifier = Modifier.animateItem(),
+                                        onTap = {
+                                            val i = downloads.songs.indexOf(song)
+                                            onPlay(downloads.songs, if (i >= 0) i else 0)
+                                        },
+                                        onFavorite = { onToggleFavorite(song) },
+                                        onLongPress = { onLongPress(song) },
+                                    )
+                                }
+                                IconButton(onClick = { onDeleteDownload(song) }) {
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        contentDescription = "删除下载",
+                                        tint = c.textFaint,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1138,4 +1243,11 @@ private fun DeletePlaylistDialog(name: String, onDismiss: () -> Unit, onConfirm:
             }
         }
     }
+}
+
+private fun sizeText(bytes: Long): String {
+    if (bytes <= 0) return "0 MB"
+    val mb = bytes / 1024f / 1024f
+    return if (mb < 1024f) String.format(java.util.Locale.US, "%.1f MB", mb)
+    else String.format(java.util.Locale.US, "%.2f GB", mb / 1024f)
 }

@@ -61,6 +61,10 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -128,6 +132,7 @@ fun YumiApp(vm: YumiViewModel) {
     val home by vm.home.collectAsStateWithLifecycle()
     val search by vm.search.collectAsStateWithLifecycle()
     val library by vm.library.collectAsStateWithLifecycle()
+    val downloads by vm.downloads.collectAsStateWithLifecycle()
     val accountState by vm.account.collectAsStateWithLifecycle()
     val importState by vm.importPlaylist.collectAsStateWithLifecycle()
     val detail by vm.detail.collectAsStateWithLifecycle()
@@ -197,6 +202,7 @@ fun YumiApp(vm: YumiViewModel) {
                                     home = home,
                                     search = search,
                                     library = library,
+                                    downloads = downloads,
                                     account = accountState,
                                     importState = importState,
                                     player = player,
@@ -234,6 +240,7 @@ fun YumiApp(vm: YumiViewModel) {
                                 home = home,
                                 search = search,
                                 library = library,
+                                downloads = downloads,
                                 account = accountState,
                                 importState = importState,
                                 player = player,
@@ -315,6 +322,9 @@ fun YumiApp(vm: YumiViewModel) {
                     onAddToPlaylist = { actionSong = it },
                     effectMode = player.effectMode,
                     onEffect = vm::setEffect,
+                    isDownloaded = downloads.isDownloaded(player.song),
+                    downloadProgress = downloads.progressOf(player.song),
+                    onDownload = { player.song?.let { vm.downloadSong(it) } },
                 )
                 }
             }
@@ -348,6 +358,14 @@ fun YumiApp(vm: YumiViewModel) {
             song = song,
             playlists = library.playlists.map { it.name },
             isFavorite = library.isFavorite(song),
+            isDownloaded = downloads.isDownloaded(song),
+            downloadProgress = downloads.progressOf(song),
+            downloadFailed = downloads.isFailed(song),
+            onDownload = { vm.downloadSong(song) },
+            onDeleteDownload = {
+                vm.deleteDownload(song)
+                actionSong = null
+            },
             onDismiss = { actionSong = null },
             onShare = {
                 actionSong = null
@@ -381,6 +399,7 @@ private fun AppContent(
     home: HomeUiState,
     search: SearchUiState,
     library: LibraryUiState,
+    downloads: DownloadUiState,
     account: AccountUiState,
     importState: yumi.music.app.ImportPlaylistUiState,
     player: yumi.music.app.playback.PlaybackUiState,
@@ -431,6 +450,7 @@ private fun AppContent(
             )
             Tab.Library -> MineScreen(
                 state = library,
+                downloads = downloads,
                 player = player,
                 account = account,
                 importState = importState,
@@ -449,6 +469,9 @@ private fun AppContent(
                 onClearAccountMessage = vm::clearAccountMessage,
                 onImportPlaylist = vm::importPlaylistFrom,
                 onClearImport = vm::clearImportPlaylist,
+                onDeleteDownload = vm::deleteDownload,
+                onClearDownloads = vm::clearDownloads,
+                onDownloadSongs = vm::downloadSongs,
             )
             Tab.Studio -> StudioScreen(
                 sources = vm.repository.sources,
@@ -859,6 +882,11 @@ private fun SongActionSheet(
     song: Song,
     playlists: List<String>,
     isFavorite: Boolean,
+    isDownloaded: Boolean = false,
+    downloadProgress: Float = -1f,
+    downloadFailed: Boolean = false,
+    onDownload: () -> Unit = {},
+    onDeleteDownload: () -> Unit = {},
     onDismiss: () -> Unit,
     onShare: (Song) -> Unit,
     onToggleFavorite: () -> Unit,
@@ -946,6 +974,54 @@ private fun SongActionSheet(
                     style = MaterialTheme.typography.labelLarge,
                     color = c.text,
                 )
+            }
+            Spacer(Modifier.height(10.dp))
+            val downloading = downloadProgress in 0f..0.999f
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .yumiPanel(14.dp)
+                    .liquidClickable(
+                        onClick = { if (isDownloaded) onDeleteDownload() else if (!downloading) onDownload() },
+                        pressedScale = 0.97f,
+                        glow = 0.06f,
+                        radius = 14.dp,
+                    )
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    when {
+                        isDownloaded -> Icons.Rounded.CheckCircle
+                        downloadFailed -> Icons.Rounded.Refresh
+                        else -> Icons.Rounded.FileDownload
+                    },
+                    contentDescription = null,
+                    tint = if (isDownloaded) c.sage else c.accent,
+                    modifier = Modifier.size(19.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    when {
+                        isDownloaded -> "已下载 · 点此删除文件"
+                        downloading -> "下载中 ${(downloadProgress * 100).toInt()}%"
+                        downloadFailed -> "下载失败 · 点此重试"
+                        else -> "下载这首歌曲（离线可听）"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = c.text,
+                )
+                Spacer(Modifier.weight(1f))
+                if (downloading) {
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { downloadProgress },
+                        modifier = Modifier
+                            .width(64.dp)
+                            .height(4.dp),
+                        color = c.accent,
+                        trackColor = c.hairline,
+                    )
+                }
             }
             Spacer(Modifier.height(18.dp))
             Text("加入歌单", style = MaterialTheme.typography.labelLarge, color = c.textDim)
