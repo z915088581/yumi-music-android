@@ -348,6 +348,18 @@ public class MusicService extends Service {
                 if (song.durationMs > 0) {
                     mb.putLong(MediaMetadata.METADATA_KEY_DURATION, song.durationMs);
                 }
+                if (notifCoverBitmap != null) {
+                    mb.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, notifCoverBitmap);
+                    mb.putBitmap(MediaMetadata.METADATA_KEY_ART, notifCoverBitmap);
+                }
+                String line = currentLyricLine();
+                if (line.length() > 0) {
+                    mb.putString(MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION, line);
+                }
+                mb.putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE,
+                        song.name == null ? "" : song.name);
+                mb.putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE,
+                        song.artist == null ? "" : song.artist);
             }
             mediaSession.getClass().getMethod("setMetadata", MediaMetadata.class)
                     .invoke(mediaSession, mb.build());
@@ -357,7 +369,8 @@ public class MusicService extends Service {
             pb.setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
                     | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_STOP
                     | PlaybackState.ACTION_SKIP_TO_NEXT
-                    | PlaybackState.ACTION_SKIP_TO_PREVIOUS);
+                    | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                    | PlaybackState.ACTION_SEEK_TO);
             pb.setState(st, getPosition(), isPlaying() ? 1.0f : 0.0f);
             mediaSession.getClass().getMethod("setPlaybackState", PlaybackState.class)
                     .invoke(mediaSession, pb.build());
@@ -1280,7 +1293,11 @@ public class MusicService extends Service {
         Notification.Builder b = new Notification.Builder(this);
         if (rich) {
             ensureNotificationChannel(b);
-            int coverSize = (int) (64 * getResources().getDisplayMetrics().density);
+            int coverSize = (int) (128 * getResources().getDisplayMetrics().density);
+            String coverUrl = s == null || s.picUrl == null ? "" : s.picUrl;
+            // 系统原生媒体条的大图来自 MediaSession artwork，不是 Builder.largeIcon；
+            // 每次构建都确保当前封面已载入，通知才不会只剩一个空白音符图标。
+            loadNotificationCover(coverUrl, ac, coverSize);
             android.graphics.Bitmap cover = notifCoverBitmap;
             if (cover == null) cover = IconFactory.defaultCover(ac, coverSize);
             String lyric = currentLyricLine();
@@ -1467,6 +1484,7 @@ public class MusicService extends Service {
                 if (bmp == null || !url.equals(notifCoverUrl)) return;
                 try {
                     notifCoverBitmap = scaleCover(bmp, size);
+                    updateMediaSessionPlayback();
                     updateStatusNotification(true);
                 } catch (Throwable t) {
                 }

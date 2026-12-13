@@ -54,6 +54,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -168,6 +170,9 @@ fun YumiApp(vm: YumiViewModel) {
         val compactBottom = 10.dp
         val wideBottom = 18.dp
         val contentBottom = if (wide) wideBottom else compactBottom
+        val density = LocalDensity.current
+        // 键盘弹出时隐藏迷你播放器和底栏，否则它们会盖住搜索结果最后几首。
+        val imeVisible = WindowInsets.ime.getBottom(density) > 0
         val stateHolder = rememberSaveableStateHolder()
 
         AmbientBackdrop(
@@ -215,15 +220,17 @@ fun YumiApp(vm: YumiViewModel) {
                                 )
                             }
                         }
-                        MiniPlayer(
-                            state = player,
-                            modifier = Modifier
-                                .padding(horizontal = 24.dp)
-                                .padding(bottom = 14.dp),
-                            onOpen = vm::openPlayer,
-                            onToggle = vm::togglePlay,
-                            onNext = vm::next,
-                        )
+                        if (!imeVisible) {
+                            MiniPlayer(
+                                state = player,
+                                modifier = Modifier
+                                    .padding(horizontal = 24.dp)
+                                    .padding(bottom = 14.dp),
+                                onOpen = vm::openPlayer,
+                                onToggle = vm::togglePlay,
+                                onNext = vm::next,
+                            )
+                        }
                     }
                 }
             } else {
@@ -253,17 +260,19 @@ fun YumiApp(vm: YumiViewModel) {
                             )
                         }
                     }
-                    MiniPlayer(
-                        state = player,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        onOpen = vm::openPlayer,
-                        onToggle = vm::togglePlay,
-                        onNext = vm::next,
-                    )
-                    BottomBar(
-                        selected = tab,
-                        onSelect = vm::selectTab,
-                    )
+                    if (!imeVisible) {
+                        MiniPlayer(
+                            state = player,
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            onOpen = vm::openPlayer,
+                            onToggle = vm::togglePlay,
+                            onNext = vm::next,
+                        )
+                        BottomBar(
+                            selected = tab,
+                            onSelect = vm::selectTab,
+                        )
+                    }
                 }
             }
 
@@ -443,6 +452,7 @@ private fun AppContent(
                 onTapHistory = vm::tapHistory,
                 onClearHistory = vm::clearHistory,
                 onPlay = { list, index -> vm.playFrom(list, index) },
+                onOpenArtist = vm::openArtist,
                 onToggleFavorite = vm::toggleFavorite,
                 onLongPress = onLongPress,
             )

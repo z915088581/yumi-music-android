@@ -245,7 +245,11 @@ private fun DetailHead(
     val c = yumiColors
     var shareTarget by remember { mutableStateOf<ShareContent?>(null) }
     Column(modifier) {
-        Label(if (detail.localPlaylist != null) "My Playlist" else "Netease Playlist")
+        Label(
+            detail.label.ifBlank {
+                if (detail.localPlaylist != null) "My Playlist" else "Netease Playlist"
+            },
+        )
         Spacer(Modifier.height(8.dp))
         Text(
             text = detail.title,

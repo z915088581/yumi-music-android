@@ -123,6 +123,7 @@ data class DownloadUiState(
 
 data class CollectionDetail(
     val title: String,
+    val label: String = "",
     val subtitle: String = "",
     val cover: String = "",
     val songs: List<Song> = emptyList(),
@@ -705,6 +706,18 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openDetail(detail: CollectionDetail) {
         _detail.value = detail
+    }
+
+    /** 从搜索结果的歌手分组进入歌手页：复用详情页，只换头图、标题和曲目。 */
+    fun openArtist(name: String, songs: List<Song>, cover: String) {
+        if (name.isBlank() || songs.isEmpty()) return
+        _detail.value = CollectionDetail(
+            title = name,
+            label = "Artist",
+            subtitle = "歌手 · ${songs.size} 首",
+            cover = cover,
+            songs = songs,
+        )
     }
 
     fun openLocalPlaylist(name: String) {

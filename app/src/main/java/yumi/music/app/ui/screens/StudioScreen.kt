@@ -184,10 +184,10 @@ fun StudioScreen(
 
         item { SteeringPanel() }
 
-        item { UpdateCard(number = "06") }
+        item { UpdateCard(number = "04") }
 
         item {
-            SettingCard(number = "07", title = "关于 YUMI", desc = "") {
+            SettingCard(number = "05", title = "关于 YUMI", desc = "") {
                 InfoRow("版本", "${BuildConfig.VERSION_NAME} · 通透玻璃")
                 InfoRow("最低系统", "Android 10（API 29）")
                 InfoRow("界面", "Jetpack Compose · Material 3")

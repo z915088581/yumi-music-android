@@ -76,6 +76,7 @@ fun SearchScreen(
     onTapHistory: (String) -> Unit,
     onClearHistory: () -> Unit,
     onPlay: (List<Song>, Int) -> Unit,
+    onOpenArtist: (String, List<Song>, String) -> Unit,
     onToggleFavorite: (Song) -> Unit,
     onLongPress: (Song) -> Unit,
 ) {
@@ -298,7 +299,11 @@ fun SearchScreen(
                         count = songs.size,
                         onTap = {
                             focus.clearFocus()
-                            onPlay(songs, 0)
+                            onOpenArtist(
+                                name,
+                                songs,
+                                songs.firstOrNull()?.picUrl.orEmpty(),
+                            )
                         },
                     )
                 }
