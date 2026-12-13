@@ -37,6 +37,8 @@ public class MusicService extends Service {
     public static final String CMD_TOGGLE = "yumi.cmd.TOGGLE";
     public static final String CMD_NEXT = "yumi.cmd.NEXT";
     public static final String CMD_PREV = "yumi.cmd.PREV";
+    public static final String CMD_FAVORITE = "yumi.cmd.FAVORITE";
+    public static final String CMD_OPEN_QUEUE = "yumi.cmd.OPEN_QUEUE";
     /** 只刷新通知外观（切换通知栏样式后调用）。 */
     public static final String CMD_REFRESH_NOTIF = "yumi.cmd.REFRESH_NOTIF";
 
@@ -280,11 +282,31 @@ public class MusicService extends Service {
                 next();
             } else if (CMD_PREV.equals(a)) {
                 prev();
+            } else if (CMD_FAVORITE.equals(a)) {
+                toggleFavoriteFromNotification();
+            } else if (CMD_OPEN_QUEUE.equals(a)) {
+                try {
+                    openAppPendingIntent().send();
+                } catch (Throwable ignored) { }
             } else if (CMD_REFRESH_NOTIF.equals(a)) {
                 updateStatusNotification(true);
             }
         }
         return START_STICKY;
+    }
+
+    private void toggleFavoriteFromNotification() {
+        try {
+            Song s = getCurrentSong();
+            if (s == null) return;
+            FavoritesStore fs = favStore;
+            if (fs == null) {
+                fs = new FavoritesStore(this);
+                favStore = fs;
+            }
+            if (fs.isFav(s.id)) fs.remove(s.id); else fs.add(s);
+            updateStatusNotification(true);
+        } catch (Throwable ignored) { }
     }
 
     @SuppressWarnings("deprecation")
@@ -371,6 +393,14 @@ public class MusicService extends Service {
                     | PlaybackState.ACTION_SKIP_TO_NEXT
                     | PlaybackState.ACTION_SKIP_TO_PREVIOUS
                     | PlaybackState.ACTION_SEEK_TO);
+            try {
+                PlaybackState.CustomAction queueAction = new PlaybackState.CustomAction.Builder(
+                        "yumi.queue", "播放队列", R.drawable.ic_stat_queue).build();
+                PlaybackState.CustomAction favAction = new PlaybackState.CustomAction.Builder(
+                        "yumi.fav", "收藏", R.drawable.ic_stat_heart).build();
+                pb.addCustomAction(queueAction);
+                pb.addCustomAction(favAction);
+            } catch (Throwable ignored) { }
             pb.setState(st, getPosition(), isPlaying() ? 1.0f : 0.0f);
             mediaSession.getClass().getMethod("setPlaybackState", PlaybackState.class)
                     .invoke(mediaSession, pb.build());
@@ -416,6 +446,17 @@ public class MusicService extends Service {
                 @Override public void onSkipToPrevious() {
                     if (!claimMediaKey()) return;
                     mHandler.post(new Runnable() { public void run() { prev(); }});
+                }
+                @Override public void onCustomAction(String action, android.os.Bundle extras) {
+                    if ("yumi.fav".equals(action)) {
+                        mHandler.post(new Runnable() { public void run() {
+                            toggleFavoriteFromNotification();
+                        }});
+                    } else if ("yumi.queue".equals(action)) {
+                        try {
+                            openAppPendingIntent().send();
+                        } catch (Throwable ignored) { }
+                    }
                 }
             };
             ms.setCallback(cb);
@@ -1293,7 +1334,7 @@ public class MusicService extends Service {
         Notification.Builder b = new Notification.Builder(this);
         if (rich) {
             ensureNotificationChannel(b);
-            int coverSize = (int) (128 * getResources().getDisplayMetrics().density);
+            int coverSize = (int) (192 * getResources().getDisplayMetrics().density);
             String coverUrl = s == null || s.picUrl == null ? "" : s.picUrl;
             // 系统原生媒体条的大图来自 MediaSession artwork，不是 Builder.largeIcon；
             // 每次构建都确保当前封面已载入，通知才不会只剩一个空白音符图标。
@@ -1306,6 +1347,8 @@ public class MusicService extends Service {
                     isPlaying() ? IconFactory.PAUSE : IconFactory.PLAY,
                     isPlaying() ? "暂停" : "播放", 102, CMD_TOGGLE);
             Notification.Action next = mediaAction(IconFactory.NEXT, "下一曲", 103, CMD_NEXT);
+            Notification.Action queue = mediaAction(IconFactory.PLAYLIST, "播放队列", 105, CMD_OPEN_QUEUE);
+            Notification.Action fav = mediaAction(IconFactory.HEART_OUTLINE, "收藏", 104, CMD_FAVORITE);
             b.setSmallIcon(R.drawable.ic_stat_music)
                     .setOngoing(true)
                     .setOnlyAlertOnce(true)
@@ -1319,22 +1362,28 @@ public class MusicService extends Service {
                     .setTicker(title + (artist.length() > 0 ? " · " + artist : ""))
                     .setContentTitle(title)
                     .setContentText(artist)
+                    .addAction(queue)
                     .addAction(prev)
                     .addAction(toggle)
-                    .addAction(next);
+                    .addAction(next)
+                    .addAction(fav);
             if (lyric.length() > 0) b.setSubText(lyric);
             // 收起态只保留中间的播放/暂停，避免三颗按钮挤在左侧显得偏斜；
             // 展开后由系统媒体条显示上一首/播放/下一首，左右对称。
             Notification.MediaStyle style = new Notification.MediaStyle()
-                    .setShowActionsInCompactView(1);
+                    .setShowActionsInCompactView(2);
             if (mediaSession instanceof MediaSession) {
                 try {
                     style.setMediaSession(((MediaSession) mediaSession).getSessionToken());
                 } catch (Throwable ignored) { }
             }
             b.setStyle(style);
-            // 交给系统 MediaStyle 原生媒体条排版：Android 13+ 会铺满通知宽度，
-            // 不再叠自定义小卡，避免看起来永远缩在一个框里。
+            // 收起/展开都挂同一张全宽大卡：封面、进度、五键控制，
+            // 样式对标系统里的汽水音乐媒体条，不再只显示三颗按钮。
+            android.widget.RemoteViews hero =
+                    buildStatusRemoteViews(ac, s, title, artist, 3, true);
+            b.setCustomContentView(hero);
+            b.setCustomBigContentView(hero);
             if (android.os.Build.VERSION.SDK_INT >= 31) {
                 try {
                     java.lang.reflect.Method m = Notification.Builder.class
@@ -1365,13 +1414,14 @@ public class MusicService extends Service {
     private android.widget.RemoteViews buildStatusRemoteViews(int ac, Song s,
                                                               String title, String artist,
                                                               int style, boolean expanded) {
-        int layout = style == 1 ? R.layout.notification_status_vinyl
+        int layout = style == 3 ? R.layout.notification_status_hero
+                : style == 1 ? R.layout.notification_status_vinyl
                 : style == 2 ? R.layout.notification_status_min
                 : expanded ? R.layout.notification_status_expanded
                 : R.layout.notification_status_bar;
         android.widget.RemoteViews rv = new android.widget.RemoteViews(getPackageName(), layout);
         boolean night = isNightMode();
-        boolean lightText = style == 1 || night;
+        boolean lightText = style == 1 || style == 3 || night;
         int titleColor = lightText ? 0xF2FFFFFF : 0xF2111620;
         int artistColor = lightText ? 0xB3FFFFFF : 0x8A111620;
         int iconColor = lightText ? 0xCCFFFFFF : readableOnLight(ac);
@@ -1380,23 +1430,28 @@ public class MusicService extends Service {
         rv.setTextViewText(R.id.nsTitle, title);
         rv.setTextViewText(R.id.nsArtist, artist);
         String lyric = currentLyricLine();
-        rv.setTextViewText(R.id.nsLyric, lyric);
-        rv.setViewVisibility(R.id.nsLyric,
-                (style != 2 && lyric.length() > 0)
-                        ? android.view.View.VISIBLE : android.view.View.GONE);
+        if (style != 3) {
+            rv.setTextViewText(R.id.nsLyric, lyric);
+            rv.setViewVisibility(R.id.nsLyric,
+                    (style != 2 && lyric.length() > 0)
+                            ? android.view.View.VISIBLE : android.view.View.GONE);
+        }
         try {
             rv.setTextColor(R.id.nsLyric, lightText ? 0x99FFFFFF : readableOnLight(ac));
         } catch (Throwable t) {
         }
-        int coverDp = style == 1 ? 56 : (expanded ? 64 : 48);
+        int coverDp = style == 3 ? 64 : (style == 1 ? 56 : (expanded ? 64 : 48));
         int coverSize = (int) (coverDp * getResources().getDisplayMetrics().density);
         String url = s == null || s.picUrl == null ? "" : s.picUrl;
         loadNotificationCover(url, ac, coverSize);
         android.graphics.Bitmap cb = notifCoverBitmap;
         if (cb == null) cb = IconFactory.defaultCover(ac, coverSize);
         rv.setImageViewBitmap(R.id.nsCover, cb);
-        int prevDp = style == 1 ? 34 : (expanded ? 36 : 32);
-        int playDp = style == 1 ? 40 : (expanded ? 44 : 40);
+        if (style == 3) {
+            rv.setImageViewBitmap(R.id.nsBg, cb);
+        }
+        int prevDp = style == 3 ? 30 : (style == 1 ? 34 : (expanded ? 36 : 32));
+        int playDp = style == 3 ? 40 : (style == 1 ? 40 : (expanded ? 44 : 40));
         int prevSize = (int) (prevDp * getResources().getDisplayMetrics().density);
         int playSize = (int) (playDp * getResources().getDisplayMetrics().density);
         rv.setImageViewBitmap(R.id.nsPrev,
@@ -1410,7 +1465,23 @@ public class MusicService extends Service {
         rv.setOnClickPendingIntent(R.id.nsPlay, servicePendingIntent(102, CMD_TOGGLE));
         rv.setOnClickPendingIntent(R.id.nsNext, servicePendingIntent(103, CMD_NEXT));
         rv.setOnClickPendingIntent(R.id.nsRoot, openAppPendingIntent());
-        if (style == 0) {
+        if (style == 3) {
+            int qSize = (int) (30 * getResources().getDisplayMetrics().density);
+            rv.setImageViewBitmap(R.id.nsQueue,
+                    IconFactory.iconGhost(IconFactory.PLAYLIST, 0xCCFFFFFF, qSize));
+            boolean fav = s != null && favStore != null && favStore.isFav(s.id);
+            rv.setImageViewBitmap(R.id.nsFav,
+                    IconFactory.iconGhost(fav ? IconFactory.HEART : IconFactory.HEART_OUTLINE,
+                            0xCCFFFFFF, qSize));
+            rv.setOnClickPendingIntent(R.id.nsQueue, openAppPendingIntent());
+            rv.setOnClickPendingIntent(R.id.nsFav,
+                    servicePendingIntent(104, CMD_FAVORITE));
+            int duration = getDuration();
+            int position = Math.max(0, getPosition());
+            rv.setTextViewText(R.id.nsElapsed, formatNotificationTime(position));
+            rv.setTextViewText(R.id.nsDuration, formatNotificationTime(duration));
+        }
+        if (style == 0 || style == 3) {
             int duration = getDuration();
             if (duration > 0) {
                 int progress = (int) Math.min(1000L,
@@ -1422,6 +1493,12 @@ public class MusicService extends Service {
             }
         }
         return rv;
+    }
+
+    private String formatNotificationTime(int ms) {
+        int total = Math.max(0, ms / 1000);
+        return String.format(java.util.Locale.US, "%02d:%02d",
+                total / 60, total % 60);
     }
 
     private boolean isNightMode() {
@@ -1533,7 +1610,8 @@ public class MusicService extends Service {
             int pos = getPosition();
             String key = (s == null ? "-" : String.valueOf(s.id)) + "|"
                     + isPlaying() + "|" + (pos / 2000) + "|" + currentLyricLine()
-                    + "|" + statusBarPluginOn() + "|" + notifStyle() + "|" + appUiVisible;
+                    + "|" + statusBarPluginOn() + "|" + notifStyle() + "|" + appUiVisible
+                    + "|" + (s != null && favStore != null && favStore.isFav(s.id));
             if (!force && key.equals(lastNotifKey)) return;
             lastNotifKey = key;
             Notification n = buildStatusNotification();
