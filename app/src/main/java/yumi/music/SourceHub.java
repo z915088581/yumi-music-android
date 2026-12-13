@@ -437,6 +437,9 @@ public class SourceHub {
         if (o.opt("freeTrialInfo") != null && !o.isNull("freeTrialInfo")) {
             throw new Exception("网易云仅返回试听片段，请前往官方客户端收听");
         }
+        if (o.optInt("fee", 0) == 1 && o.optInt("payed", 0) == 0) {
+            throw new Exception("网易云 VIP 曲目未返回完整地址");
+        }
         return prefUrl(u);
     }
 
@@ -498,8 +501,10 @@ public class SourceHub {
         JSONObject d = data == null ? null : data.optJSONObject("data");
         JSONArray info = d == null ? null : d.optJSONArray("midurlinfo");
         if (info == null || info.length() == 0) return "";
-        String purl = info.optJSONObject(0).optString("purl", "");
+        JSONObject first = info.optJSONObject(0);
+        String purl = first == null ? "" : first.optString("purl", "");
         if (purl.length() == 0) return "";
+        if (first.optInt("fee", 0) == 1 && first.optInt("pay", 0) == 0) return "";
         JSONArray sip = d.optJSONArray("sip");
         String base = "http://aqqmusic.tc.qq.com/";
         if (sip != null) {
@@ -597,6 +602,13 @@ public class SourceHub {
             }
         }
         if (best == null) throw new Exception("汽水没有返回试听流");
+        long duration = root.optJSONObject("seo_track") == null ? 0
+                : root.optJSONObject("seo_track").optJSONObject("track") == null ? 0
+                : root.optJSONObject("seo_track").optJSONObject("track").optLong("duration", 0);
+        if (duration > 0 && duration < 1000) duration *= 1000;
+        if (duration > 60000 && bestSize > 0 && bestSize < duration / 1000 * 8000) {
+            throw new Exception("汽水只返回试听片段");
+        }
         return prefUrl(firstNonEmpty(best.optString("MainPlayUrl"), best.optString("BackupPlayUrl")));
     }
 

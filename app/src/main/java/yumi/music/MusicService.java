@@ -1344,24 +1344,25 @@ public class MusicService extends Service {
                     .setTicker(title + (artist.length() > 0 ? " · " + artist : ""))
                     .setContentTitle(title)
                     .setContentText(artist)
-                    .addAction(queue)
+                    // 前三个必须固定为上一首/播放/下一首，部分 ROM 会忽略
+                    // setShowActionsInCompactView，直接拿前三颗，顺序错了就会点串。
                     .addAction(prev)
                     .addAction(toggle)
                     .addAction(next)
+                    .addAction(queue)
                     .addAction(fav);
             if (lyric.length() > 0) b.setSubText(lyric);
-            // 收起态只保留中间的播放/暂停，避免三颗按钮挤在左侧显得偏斜；
-            // 展开后由系统媒体条显示上一首/播放/下一首，左右对称。
+            // 收起态只留中间的播放/暂停；部分 ROM 忽略这个设置时，
+            // 因为前三颗已经是上一首/播放/下一首，点击顺序也不会串。
             Notification.MediaStyle style = new Notification.MediaStyle()
-                    .setShowActionsInCompactView(2);
+                    .setShowActionsInCompactView(1);
             if (mediaSession instanceof MediaSession) {
                 try {
                     style.setMediaSession(((MediaSession) mediaSession).getSessionToken());
                 } catch (Throwable ignored) { }
             }
             b.setStyle(style);
-            // 收起/展开都挂同一张全宽大卡：封面、进度、五键控制，
-            // 样式对标系统里的汽水音乐媒体条，不再只显示三颗按钮。
+            // 通知样式回到系统原生媒体条：封面、进度、五键动作都由 MediaStyle 排版。
             if (android.os.Build.VERSION.SDK_INT >= 31) {
                 try {
                     java.lang.reflect.Method m = Notification.Builder.class
