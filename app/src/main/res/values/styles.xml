@@ -4,15 +4,14 @@
         <item name="android:windowBackground">@color/bg_main</item>
     </style>
     <!-- v2.0 现代前端：Compose 负责绘制，窗口只保留无标题、深色、全面屏基底 -->
-    <style name="YumiModernTheme" parent="android:Theme.Material.NoActionBar">
+    <style name="YumiModernThemeBase" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/bg_modern</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
-        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
+    <style name="YumiModernTheme" parent="YumiModernThemeBase" />
     <!-- v421：崩溃恢复页专用，不继承 YumiTheme，避免皮肤/沉浸式初始化把恢复页也拖崩。 -->
     <style name="CrashTheme" parent="android:Theme.Holo.Light.NoActionBar">
         <item name="android:windowBackground">@color/crash_bg</item>
