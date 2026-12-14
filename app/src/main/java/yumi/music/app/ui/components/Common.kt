@@ -1,6 +1,12 @@
 package yumi.music.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -59,6 +65,7 @@ import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.liquidGlass
 import yumi.music.app.design.liquidLongClickable
 import yumi.music.app.design.yumiColors
+import yumi.music.app.design.yumiPanel
 import yumi.music.model.Song
 import kotlin.math.abs
 
@@ -307,7 +314,6 @@ fun SongRow(
     onFavorite: (() -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
     onRemove: (() -> Unit)? = null,
-    onLocate: (() -> Unit)? = null,
     showSourceBadge: Boolean = false,
 ) {
     val c = yumiColors
@@ -410,15 +416,6 @@ fun SongRow(
             color = c.textFaint,
             modifier = Modifier.padding(horizontal = 8.dp),
         )
-        if (onLocate != null) {
-            RoundIconButton(
-                icon = Icons.Rounded.MyLocation,
-                contentDescription = "定位当前播放",
-                size = 32.dp,
-                tint = c.textFaint,
-                onClick = onLocate,
-            )
-        }
         if (onFavorite != null) {
             RoundIconButton(
                 icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -435,6 +432,46 @@ fun SongRow(
                 size = 32.dp,
                 tint = c.ember,
                 onClick = onRemove,
+            )
+        }
+    }
+}
+
+/**
+ * 悬浮定位：固定贴在列表右下角，比行内图标更稳，滚动时一直可点。
+ * 只在当前播放歌曲确实位于这张列表里时出现。
+ */
+@Composable
+fun LocateFab(
+    visible: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = yumiColors
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(tween(160)) + scaleIn(spring(dampingRatio = 0.72f, stiffness = 520f), initialScale = 0.82f),
+        exit = fadeOut(tween(120)) + scaleOut(tween(150), targetScale = 0.86f),
+    ) {
+        Box(
+            Modifier
+                .size(46.dp)
+                .yumiPanel(23.dp, solid = c.surface.copy(alpha = 0.88f))
+                .border(0.6.dp, c.hairline, CircleShape)
+                .liquidClickable(
+                    onClick = onClick,
+                    pressedScale = 0.90f,
+                    glow = 0.10f,
+                    radius = 23.dp,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Rounded.MyLocation,
+                contentDescription = "定位当前歌曲",
+                tint = c.accent,
+                modifier = Modifier.size(20.dp),
             )
         }
     }

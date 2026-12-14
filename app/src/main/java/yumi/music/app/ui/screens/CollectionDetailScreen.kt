@@ -61,6 +61,7 @@ import yumi.music.app.playback.PlaybackUiState
 import yumi.music.app.ui.components.CoverArt
 import yumi.music.app.ui.components.EmptyState
 import yumi.music.app.ui.components.Label
+import yumi.music.app.ui.components.LocateFab
 import yumi.music.app.ui.components.MiniPlayer
 import yumi.music.app.ui.components.ShareChoiceSheet
 import yumi.music.app.ui.components.ShareContent
@@ -243,41 +244,19 @@ fun CollectionDetailScreen(
             }
         }
 
-        if (currentSongIndex >= 0) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .navigationBarsPadding()
-                    .padding(
-                        end = if (wide) 40.dp else 20.dp,
-                        bottom = bottomPadding + 78.dp,
-                    ),
-            ) {
-                Box(
-                    Modifier
-                        .size(44.dp)
-                        .yumiPanel(22.dp, solid = c.surface.copy(alpha = 0.82f))
-                        .liquidClickable(
-                            onClick = {
-                                scope.launch {
-                                    listState.animateScrollToItem(currentSongIndex + 2)
-                                }
-                            },
-                            pressedScale = 0.90f,
-                            glow = 0.08f,
-                            radius = 22.dp,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Rounded.MyLocation,
-                        contentDescription = "定位当前歌曲",
-                        tint = c.accent,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-            }
-        }
+        LocateFab(
+            visible = currentSongIndex >= 0,
+            onClick = {
+                scope.launch { listState.animateScrollToItem(currentSongIndex + 2) }
+            },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(
+                    end = if (wide) 40.dp else 20.dp,
+                    bottom = bottomPadding + 78.dp,
+                ),
+        )
 
         MiniPlayer(
             state = player,

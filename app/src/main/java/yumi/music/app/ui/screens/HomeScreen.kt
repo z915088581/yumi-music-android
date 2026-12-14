@@ -57,6 +57,7 @@ import yumi.music.app.playback.PlaybackUiState
 import yumi.music.app.ui.components.CoverArt
 import yumi.music.app.ui.components.EmptyState
 import yumi.music.app.ui.components.Label
+import yumi.music.app.ui.components.LocateFab
 import yumi.music.app.ui.components.PlayingBars
 import yumi.music.app.ui.components.SectionHeader
 import yumi.music.app.ui.components.SongRow
@@ -93,6 +94,16 @@ fun HomeScreen(
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
 
+    val columns = if (wide) 4 else 2
+    val playlistRows = (home.feed.playlists.size + columns - 1) / columns
+    val recentOffset = 1 +
+            (if (home.loading) 1 else if (topSongs.isNotEmpty()) 2 else 0) +
+            (if (playlistRows > 0) 1 + playlistRows else 0) + 1
+    val recentCurrent = player.song?.let { cur ->
+        home.recent.indexOfFirst { it.id == cur.id }
+    } ?: -1
+
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -232,7 +243,6 @@ fun HomeScreen(
                     onAction = onRefresh,
                 )
             }
-            val columns = if (wide) 4 else 2
             items(home.feed.playlists.chunked(columns)) { rowItems ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -253,12 +263,6 @@ fun HomeScreen(
         }
 
         if (home.recent.isNotEmpty()) {
-            val columns = if (wide) 4 else 2
-            val playlistRows = if (home.feed.playlists.isEmpty()) 0
-            else (home.feed.playlists.size + columns - 1) / columns
-            val recentOffset = 1 +
-                    (if (home.loading) 1 else if (topSongs.isNotEmpty()) 2 else 0) +
-                    (if (playlistRows > 0) 1 + playlistRows else 0) + 1
             item {
                 SectionHeader(kicker = "History", title = "最近听过")
             }
@@ -274,10 +278,6 @@ fun HomeScreen(
                         onPlaySongs(list, if (i >= 0) i else 0)
                     },
                     onFavorite = { onToggleFavorite(song) },
-                    onLocate = player.song?.let { cur ->
-                        val i = home.recent.indexOfFirst { it.id == cur.id }
-                        if (i >= 0) ({ scope.launch { listState.animateScrollToItem(recentOffset + i) } }) else null
-                    },
                 )
             }
         }
@@ -308,6 +308,17 @@ fun HomeScreen(
                 )
             }
         }
+    }
+
+        LocateFab(
+            visible = recentCurrent >= 0,
+            onClick = {
+                scope.launch { listState.animateScrollToItem(recentOffset + recentCurrent) }
+            },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = if (wide) 36.dp else 18.dp, bottom = 16.dp),
+        )
     }
 }
 

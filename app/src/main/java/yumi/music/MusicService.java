@@ -1341,7 +1341,8 @@ public class MusicService extends Service {
                 : R.layout.notification_status_bar;
         android.widget.RemoteViews rv = new android.widget.RemoteViews(getPackageName(), layout);
         boolean night = isNightMode();
-        boolean lightText = style == 1 || style == 3 || night;
+        // style 3 不再自带深色底板，文字与图标跟随系统深浅色，不能一律压成白色。
+        boolean lightText = style == 1 || night;
         int titleColor = lightText ? 0xF2FFFFFF : 0xF2111620;
         int artistColor = lightText ? 0xB3FFFFFF : 0x8A111620;
         int iconColor = lightText ? 0xCCFFFFFF : readableOnLight(ac);
@@ -1373,16 +1374,16 @@ public class MusicService extends Service {
         int playSize = (int) (playDp * getResources().getDisplayMetrics().density);
         rv.setImageViewBitmap(R.id.nsPrev,
                 style == 3
-                        ? IconFactory.icon(IconFactory.PREV, 0xE6FFFFFF, prevSize)
+                        ? IconFactory.icon(IconFactory.PREV, iconColor, prevSize)
                         : IconFactory.iconGhost(IconFactory.PREV, iconColor, prevSize));
         rv.setImageViewBitmap(R.id.nsNext,
                 style == 3
-                        ? IconFactory.icon(IconFactory.NEXT, 0xE6FFFFFF, prevSize)
+                        ? IconFactory.icon(IconFactory.NEXT, iconColor, prevSize)
                         : IconFactory.iconGhost(IconFactory.NEXT, iconColor, prevSize));
         rv.setImageViewBitmap(R.id.nsPlay,
                 style == 3
                         ? IconFactory.icon(isPlayRequested() ? IconFactory.PAUSE : IconFactory.PLAY,
-                        0xE6FFFFFF, playSize)
+                        iconColor, playSize)
                         : IconFactory.iconRound(isPlayRequested() ? IconFactory.PAUSE : IconFactory.PLAY,
                         ac, playSize));
         rv.setOnClickPendingIntent(R.id.nsPrev, servicePendingIntent(101, CMD_PREV));
@@ -1392,10 +1393,10 @@ public class MusicService extends Service {
         if (style == 3) {
             int qSize = (int) (30 * getResources().getDisplayMetrics().density);
             rv.setImageViewBitmap(R.id.nsQueue,
-                    IconFactory.icon(IconFactory.PLAYLIST, ac, qSize));
+                    IconFactory.icon(IconFactory.PLAYLIST, iconColor, qSize));
             boolean fav = s != null && favStore != null && favStore.isFav(s.id);
             rv.setImageViewBitmap(R.id.nsFav,
-                    IconFactory.heart(0xE6FFFFFF, qSize, fav));
+                    IconFactory.heart(iconColor, qSize, fav));
             rv.setOnClickPendingIntent(R.id.nsQueue, openAppPendingIntent());
             rv.setOnClickPendingIntent(R.id.nsFav,
                     servicePendingIntent(104, CMD_FAVORITE));
@@ -1403,6 +1404,10 @@ public class MusicService extends Service {
             int position = Math.max(0, getPosition());
             rv.setTextViewText(R.id.nsElapsed, formatNotificationTime(position));
             rv.setTextViewText(R.id.nsDuration, formatNotificationTime(duration));
+            int subtle = lightText ? 0xB3FFFFFF : 0x8A111620;
+            rv.setTextColor(R.id.nsElapsed, subtle);
+            rv.setTextColor(R.id.nsDuration, subtle);
+            rv.setInt(R.id.nsProgress, "setTintColor", lightText ? 0xCCFFFFFF : 0xB3111620);
         }
         if (style == 0 || style == 3) {
             int duration = getDuration();

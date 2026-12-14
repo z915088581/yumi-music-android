@@ -83,6 +83,7 @@ import yumi.music.app.playback.PlaybackUiState
 import yumi.music.app.ui.components.CoverArt
 import yumi.music.app.ui.components.EmptyState
 import yumi.music.app.ui.components.Label
+import yumi.music.app.ui.components.LocateFab
 import yumi.music.app.ui.components.RoundIconButton
 import yumi.music.app.ui.components.SongRow
 import yumi.music.app.ui.components.YumiPill
@@ -130,6 +131,21 @@ fun MineScreen(
     var showProfile by remember { mutableStateOf(false) }
     var showRecover by remember { mutableStateOf(false) }
 
+    val activeSongs = when (section) {
+        0 -> state.favorites
+        2 -> state.recent
+        3 -> downloads.songs
+        else -> emptyList()
+    }
+    val activeOffset = when (section) {
+        0, 2 -> 2
+        3 -> 4 + if (downloads.progress.values.any { it in 0f..0.999f }) 1 else 0
+        else -> 0
+    }
+    val activeCurrent = player.song?.let { cur ->
+        activeSongs.indexOfFirst { it.id == cur.id }
+    } ?: -1
+
     LaunchedEffect(account.loggedIn) {
         if (account.loggedIn) {
             authMode = null
@@ -146,6 +162,7 @@ fun MineScreen(
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -261,10 +278,6 @@ fun MineScreen(
                             },
                             onFavorite = { onToggleFavorite(song) },
                             onLongPress = { onLongPress(song) },
-                            onLocate = player.song?.let { cur ->
-                                val i = state.favorites.indexOfFirst { it.id == cur.id }
-                                if (i >= 0) ({ scope.launch { listState.animateScrollToItem(2 + i) } }) else null
-                            },
                         )
                     }
                 }
@@ -414,7 +427,6 @@ fun MineScreen(
                                 modifier = Modifier.padding(vertical = 2.dp),
                             )
                         }
-                        val downloadOffset = 4 + if (active.isNotEmpty()) 1 else 0
                         items(downloads.songs, key = { "down-${it.source}-${it.sid}-${it.id}" }) { song ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.weight(1f)) {
@@ -430,10 +442,6 @@ fun MineScreen(
                                         },
                                         onFavorite = { onToggleFavorite(song) },
                                         onLongPress = { onLongPress(song) },
-                                        onLocate = player.song?.let { cur ->
-                                            val i = downloads.songs.indexOfFirst { it.id == cur.id }
-                                            if (i >= 0) ({ scope.launch { listState.animateScrollToItem(downloadOffset + i) } }) else null
-                                        },
                                     )
                                 }
                                 IconButton(onClick = { onDeleteDownload(song) }) {
@@ -477,15 +485,22 @@ fun MineScreen(
                             },
                             onFavorite = { onToggleFavorite(song) },
                             onLongPress = { onLongPress(song) },
-                            onLocate = player.song?.let { cur ->
-                                val i = state.recent.indexOfFirst { it.id == cur.id }
-                                if (i >= 0) ({ scope.launch { listState.animateScrollToItem(2 + i) } }) else null
-                            },
                         )
                     }
                 }
             }
         }
+    }
+
+        LocateFab(
+            visible = activeCurrent >= 0,
+            onClick = {
+                scope.launch { listState.animateScrollToItem(activeOffset + activeCurrent) }
+            },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = if (wide) 40.dp else 20.dp, bottom = 16.dp),
+        )
     }
 
     if (showCreate) {

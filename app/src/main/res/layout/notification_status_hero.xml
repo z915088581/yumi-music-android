@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 2.10.20 通知栏：对标汽水音乐的大媒体卡。
-     封面 + 标题/歌手 + 时间/进度 + 队列/上一首/播放/下一首/收藏。 -->
+<!-- 通知栏大媒体卡：封面 + 标题/歌手 + 时间/进度 + 队列/上一首/播放/下一首/收藏。
+     2.10.30 起不再自带圆角底板，内容直接铺在系统通知卡片上，避免「框里再套一个播放器」。 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/nsRoot"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:background="@drawable/bg_notification_scrim">
+    android:layout_height="wrap_content">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -76,7 +75,7 @@
                 android:textColor="#B3FFFFFF"
                 android:textSize="10sp" />
 
-            <ProgressBar
+            <yumi.music.TintProgressBar
                 android:id="@+id/nsProgress"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="0dp"
@@ -85,9 +84,7 @@
                 android:layout_marginEnd="4dp"
                 android:layout_weight="1"
                 android:max="1000"
-                android:progress="0"
-                android:progressBackgroundTint="#33FFFFFF"
-                android:progressTint="#CCFFFFFF" />
+                android:progress="0" />
 
             <TextView
                 android:id="@+id/nsDuration"

@@ -59,6 +59,7 @@ import yumi.music.app.design.yumiPanel
 import yumi.music.app.playback.PlaybackUiState
 import yumi.music.app.ui.components.EmptyState
 import yumi.music.app.ui.components.Label
+import yumi.music.app.ui.components.LocateFab
 import yumi.music.app.ui.components.RoundIconButton
 import yumi.music.app.ui.components.SongRow
 import yumi.music.app.ui.components.YumiPill
@@ -91,6 +92,9 @@ fun SearchScreen(
     val c = yumiColors
     val resultsListState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val resultsCurrent = player.song?.let { cur ->
+        state.results.indexOfFirst { it.id == cur.id }
+    } ?: -1
     val focus = LocalFocusManager.current
     val density = LocalDensity.current
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
@@ -344,9 +348,10 @@ fun SearchScreen(
                 )
             }
         } else if (state.results.isNotEmpty()) {
+            Box(Modifier.weight(1f)) {
             LazyColumn(
                 state = resultsListState,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
                     start = if (wide) 34.dp else 14.dp,
                     end = if (wide) 34.dp else 14.dp,
@@ -368,13 +373,20 @@ fun SearchScreen(
                         },
                         onFavorite = { onToggleFavorite(song) },
                         onLongPress = { onLongPress(song) },
-                        onLocate = player.song?.let { cur ->
-                            val i = state.results.indexOfFirst { it.id == cur.id }
-                            if (i >= 0) ({ scope.launch { resultsListState.animateScrollToItem(i) } }) else null
-                        },
                         showSourceBadge = true,
                     )
                 }
+            }
+                LocateFab(
+                    visible = resultsCurrent >= 0 && !imeVisible,
+                    onClick = {
+                        focus.clearFocus()
+                        scope.launch { resultsListState.animateScrollToItem(resultsCurrent) }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = if (wide) 34.dp else 14.dp, bottom = 12.dp),
+                )
             }
         } else {
             Column(

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -128,6 +129,7 @@ import yumi.music.app.playback.PlaybackUiState
 import yumi.music.app.ui.components.CoverArt
 import yumi.music.app.ui.components.EmptyState
 import yumi.music.app.ui.components.Label
+import yumi.music.app.ui.components.LocateFab
 import yumi.music.app.ui.components.MiniPlayer
 import yumi.music.app.ui.components.RoundIconButton
 import yumi.music.app.ui.components.ShareChoiceSheet
@@ -1266,29 +1268,11 @@ private fun QueueSheet(
                 color = c.text,
             )
             Spacer(Modifier.weight(1f))
-            if (currentIndex >= 0) {
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .yumiPanel(20.dp, solid = c.surface.copy(alpha = 0.82f))
-                        .liquidClickable(
-                            onClick = {
-                                scope.launch { listState.animateScrollToItem(currentIndex) }
-                            },
-                            pressedScale = 0.90f,
-                            glow = 0.06f,
-                            radius = 20.dp,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Rounded.MyLocation,
-                        contentDescription = "定位当前歌曲",
-                        tint = c.accent,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
+            Text(
+                text = if (currentIndex >= 0) "${currentIndex + 1} / ${queue.size}" else "${queue.size} 首",
+                style = MaterialTheme.typography.labelMedium,
+                color = c.textFaint,
+            )
         }
         Spacer(Modifier.height(12.dp))
         if (queue.isEmpty()) {
@@ -1299,7 +1283,13 @@ private fun QueueSheet(
                 modifier = Modifier.padding(vertical = 20.dp),
             )
         } else {
-            LazyColumn(state = listState, modifier = Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+            ) {
                 itemsIndexed(queue) { index, song ->
                     val active = index == currentIndex
                     Row(
@@ -1350,6 +1340,18 @@ private fun QueueSheet(
                             color = c.textFaint,
                         )
                     }
+                }
+            }
+                if (currentIndex >= 0) {
+                    LocateFab(
+                        visible = true,
+                        onClick = {
+                            scope.launch { listState.animateScrollToItem(currentIndex) }
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 2.dp, bottom = 14.dp),
+                    )
                 }
             }
         }
