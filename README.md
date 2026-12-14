@@ -1,6 +1,6 @@
-# YUMI MUSIC · Android 2.10.28
+# YUMI MUSIC · Android 2.10.29
 
-> 当前版本 **2.10.28** · [下载 APK](https://github.com/z915088581/yumi-music-android/releases/tag/v2.10.28)
+> 当前版本 **2.10.29** · [下载 APK](https://github.com/z915088581/yumi-music-android/releases/tag/v2.10.29)
 
 <p align="center">
   <img src="docs/preview/home.png" width="235" alt="首页" />
@@ -13,6 +13,13 @@
 </p>
 
 > 预览图按当前 Compose 主题与真实排版 1:1 绘制，用于展示界面结构；实际字体、玻璃折射与封面会因设备与歌曲不同。
+
+## 2.10.29 液态玻璃 Dock 与自适应布局（2026-12-14）
+
+- **悬浮液态玻璃 Dock**：底栏改成悬浮玻璃条，Android 13+ 走实时折射，Android 12 保留模糊，Android 7–11 用清晰可读的静态底色，最低版本仍是 Android 7.0
+- **按窗口自适应**：由可用窗口空间决定底栏还是侧栏，矮横屏优先保留播放控件与搜索结果，不绑定具体分辨率
+- **折射取样**：只采样封面氛围层，不采样滚动列表，避免列表滚动时玻璃抖动
+- 新增 `WindowLayout` 与窗口布局单元测试
 
 ## 2.10.28 合并 PR #7 / #8（2026-12-14）
 
