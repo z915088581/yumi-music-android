@@ -465,7 +465,7 @@ private fun UpdateCard(number: String) {
         )
         Spacer(Modifier.height(14.dp))
         InfoRow("版本", "${BuildConfig.VERSION_NAME} · 通透玻璃")
-        InfoRow("最低系统", "Android 10（API 29）")
+        InfoRow("最低系统", "Android 7.0（API 24）")
         InfoRow("界面", "Jetpack Compose · Material 3")
         InfoRow("后端", "SourceHub / MusicService 原样保留")
         Spacer(Modifier.height(8.dp))

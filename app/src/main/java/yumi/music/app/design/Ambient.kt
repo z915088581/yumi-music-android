@@ -22,8 +22,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlin.math.abs
 import kotlin.random.Random
 
@@ -47,13 +45,13 @@ fun AmbientBackdrop(
     val glass = LocalGlassEnabled.current
     val style = LocalGlassStyle.current
 
-    val backdrop = rememberLayerBackdrop()
+    val backdrop = rememberYumiBackdrop()
 
     Box(modifier = modifier.background(c.background)) {
         Box(
             Modifier
                 .matchParentSize()
-                .layerBackdrop(backdrop),
+                .yumiBackdrop(backdrop),
         ) {
         if (glass && !coverUrl.isNullOrBlank() && Build.VERSION.SDK_INT >= 31) {
             // 真实封面的虚化景：放大 1.25 倍避免模糊后边缘露底
@@ -100,7 +98,7 @@ fun AmbientBackdrop(
                 modifier = Modifier
                     .fillMaxSize()
                     .let {
-                        if (glass) {
+                        if (glass && backdrop != null) {
                             if (style == GlassStyle.Clear) it.blur(12.dp) else it.blur(26.dp)
                         } else {
                             it

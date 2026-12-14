@@ -47,7 +47,7 @@ import kotlin.random.Random
  * 4. **环境色**：面板从封面 / 强调色里吸一点颜色，玻璃后面才有「景」，不是纯灰片。
  *
  * 真背景模糊依赖 Android 12（API 31）的 RenderEffect，由 [AmbientBackdrop] 承担；
- * Android 10/11 上退化为更浓的环境色晕染，观感接近但更省电。
+ * Android 7–11 上退化为更浓的环境色晕染，观感接近但更省电。
  */
 
 val LocalGlassEnabled = staticCompositionLocalOf { false }
@@ -225,7 +225,8 @@ fun Modifier.liquidGlass(
                     },
                 )
             } else {
-                Modifier
+                // 无模糊层时加深底色，保证浮在列表上的歌词和按钮仍然可读。
+                Modifier.background((if (dark) InkRaised else PaperRaised).copy(alpha = 0.90f))
             },
         )
         .drawWithCache {

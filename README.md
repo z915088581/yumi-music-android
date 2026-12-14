@@ -14,15 +14,15 @@
 
 ## 2.10 更新
 
-- **歌曲下载**：长按歌曲或大播放页右上角下载键，整首存进系统音乐库 `Music/YUMI`，文件管理器与电脑可直接看到；我的页新增「下载」分区，支持进度、全部播放、删除与占用统计
+- **歌曲下载**：长按歌曲或大播放页右上角下载键，Android 10+ 保存到系统音乐库 `Music/YUMI`；Android 7–9 保存到应用专属音乐目录；我的页新增「下载」分区，支持进度、全部播放、删除与占用统计
 - **大播放页重排**：下载键移到右上角最外侧，播放控制行不再拥挤；下载中显示环形进度，完成后点亮对勾
 - **通知栏播放器三套外观**：通透玻璃 / 黑胶夜场 / 极简胶囊，在「设置 → 通知栏播放器」里切换，立即重建通知
 - **搜索键盘遮挡修复**：键盘弹出时自动收起标题与音源栏，结果列表同步让出底部 dock 留白
-- **下载目录固定为系统音乐库**：不再提供目录切换，旧版本留在应用私有目录的下载会在启动时自动迁移
+- **下载不需要全盘访问权限**：旧下载保留原有位置，应用不会在启动时自动搬运或删除文件
 
 多平台官方音源播放器。**后端架构原样保留，前端 UI 与交互整体重写**。
 
-- 原生 Android，最低 **Android 10（API 29）**，targetSdk 35
+- 原生 Android，最低安装版本 **Android 7.0（API 24）**，targetSdk 35
 - 前端：**Jetpack Compose + Material 3**，自研 *Afterglow / 余烬* 设计系统，可选 **Liquid Glass / 液态玻璃** 材质
 - 后端：`SourceHub` / `Api` / `Http` / `MusicService` / `store` 全部沿用 1.x，未引入任何第三方灰色音源
 - 自适应：手机竖屏用底部导航 + 悬浮迷你播放器；车机 / 平板横屏自动切换侧边导航 + 双栏播放页
@@ -37,7 +37,7 @@
 | 播放页 | 全屏 Overlay + 旋转封面 | 黑胶唱片、逐行滚动歌词、队列 BottomSheet |
 | 收藏 / 歌单 | 长按弹窗 | 统一 SongActionSheet，长按任意歌曲即可加入歌单 |
 | 动效 | View 动画 | Compose 转场、列表增删动画、唱片匀速旋转、氛围光晕 |
-| 兼容性 | minSdk 17 / targetSdk 24 | minSdk 29 / targetSdk 35，前台服务媒体类型、通知权限、分区存储 |
+| 兼容性 | minSdk 17 / targetSdk 24 | minSdk 24 / targetSdk 35，按系统版本处理媒体服务与存储 |
 
 旧界面文件仍保留在仓库中（作为内部历史入口），但启动器、通知栏入口、开机自启全部指向新的 `app.YumiActivity`。
 
@@ -193,12 +193,14 @@ app/src/main/java/yumi/music/
 
 主界面「调音台」可切换音源；自填网关协议仍见 [docs/API.md](docs/API.md)，任何实现 `/api/search`、`/api/play`、`/api/lyric` 的服务都能接入。2.0 为方便局域网 http 网关，`usesCleartextTraffic` 保持开启。
 
-## 兼容性说明（Android 10+）
+## 兼容性说明（Android 7.0+）
 
 - `MusicService` 声明 `foregroundServiceType="mediaPlayback"`，并申请 `FOREGROUND_SERVICE_MEDIA_PLAYBACK`
 - Android 13+ 首次启动请求 `POST_NOTIFICATIONS`；拒绝只影响媒体通知，不影响播放
 - 媒体权限改为 `READ_MEDIA_AUDIO`（Android 13+），旧系统回落到 `READ_EXTERNAL_STORAGE`
-- 全界面边到边，状态栏 / 导航栏图标随深浅主题自动切换
+- 低版本系统以不依赖实时模糊的半透明背景显示界面
+- Android 7–9 的新下载只供本应用管理，可在「我的 → 下载」访问；Android 10+ 的新下载可从系统音乐目录访问
+- 真机验收应分别测试 Android 7.0、Android 9 车机和 Android 12+：首次启动、在线播放、后台/通知栏控件、下载后离线播放、应用重启后旧下载仍可使用
 
 ## 免责声明
 

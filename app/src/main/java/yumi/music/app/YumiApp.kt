@@ -116,8 +116,8 @@ import yumi.music.app.ui.screens.SearchScreen
 import yumi.music.app.ui.screens.StudioScreen
 import yumi.music.ShareUtil
 import yumi.music.model.Song
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import yumi.music.app.design.rememberYumiBackdrop
+import yumi.music.app.design.yumiBackdrop
 
 private data class TabItem(val tab: Tab, val label: String, val icon: ImageVector)
 
@@ -187,11 +187,11 @@ fun YumiApp(vm: YumiViewModel) {
             coverUrl = player.song?.picUrl,
         ) {
             // 播放页毛玻璃采样的是“打开播放页那一刻的主界面”，不是只有封面背景
-            val contentBackdrop = rememberLayerBackdrop()
+            val contentBackdrop = rememberYumiBackdrop()
             Box(
                 Modifier
                     .fillMaxSize()
-                    .layerBackdrop(contentBackdrop),
+                    .yumiBackdrop(contentBackdrop),
             ) {
             if (wide) {
                 Row(Modifier.fillMaxSize()) {

@@ -46,7 +46,7 @@ public class MediaButtonReceiver extends BroadcastReceiver {
         cmd.setAction(act == 0 ? MusicService.CMD_TOGGLE
                 : (act == 1 ? MusicService.CMD_NEXT : MusicService.CMD_PREV));
         try {
-            context.startService(cmd);
+            androidx.core.content.ContextCompat.startForegroundService(context, cmd);
         } catch (Throwable t) {
             YLog.log("wheel cmd: " + t);
         }
