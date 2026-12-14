@@ -167,12 +167,15 @@ class PlayerController(context: Context) {
 
     /** 切换音效预设：服务未连接时先记下，连上后补应用。 */
     fun setEffect(index: Int) {
+        // 先落盘，再交给服务；服务未连接/被杀后下一次启动仍会恢复同一档音效。
+        val safe = yumi.music.EffectPresets.clamp(index)
+        runCatching { yumi.music.store.SkinStore(app).setEffect(safe) }
         val svc = service
         if (svc == null) {
-            pendingEffect = index
+            pendingEffect = safe
             return
         }
-        runCatching { svc.applyEffect(index) }
+        runCatching { svc.applyEffect(safe) }
         snapshot()
     }
 

@@ -291,6 +291,12 @@ public class MusicService extends Service {
             } else if (CMD_REFRESH_NOTIF.equals(a)) {
                 updateStatusNotification(true);
             }
+            // 通知栏按钮点完立即重绘，不等下一次 2 秒 tick；
+            // 系统媒体条也同步一次 PlaybackState，播放/暂停图标不会滞后。
+            if (!CMD_REFRESH_NOTIF.equals(a)) {
+                updateStatusNotification(true);
+                updateMediaSessionPlayback();
+            }
         }
         return START_STICKY;
     }
@@ -1249,7 +1255,7 @@ public class MusicService extends Service {
                 }
             } catch (Throwable t) {
             }
-            if (fgStarted) mHandler.postDelayed(this, 2000);
+            if (fgStarted) mHandler.postDelayed(this, 1000);
         }
     };
 
@@ -1316,7 +1322,7 @@ public class MusicService extends Service {
         if (rich) {
             ensureNotificationChannel(b);
             // 通知 RemoteViews 有 Binder 事务大小限制，封面不能按 192dp 塞大图。
-            int coverSize = (int) (96 * getResources().getDisplayMetrics().density);
+            int coverSize = (int) (64 * getResources().getDisplayMetrics().density);
             String coverUrl = s == null || s.picUrl == null ? "" : s.picUrl;
             // 系统原生媒体条的大图来自 MediaSession artwork，不是 Builder.largeIcon；
             // 每次构建都确保当前封面已载入，通知才不会只剩一个空白音符图标。
@@ -1362,7 +1368,17 @@ public class MusicService extends Service {
                 } catch (Throwable ignored) { }
             }
             b.setStyle(style);
-            // 通知样式回到系统原生媒体条：封面、进度、五键动作都由 MediaStyle 排版。
+            // 默认展开的大媒体卡：compact / big 都挂同一张 RemoteViews。
+            // 2.10.20 的闪退来自多余 nsBg 绑定和 192dp 封面，这里已去掉；
+            // 构建或系统拒绝 RemoteViews 时回退到 MediaStyle 原生条。
+            try {
+                android.widget.RemoteViews hero =
+                        buildStatusRemoteViews(ac, s, title, artist, 3, true);
+                b.setCustomContentView(hero);
+                b.setCustomBigContentView(hero);
+            } catch (Throwable t) {
+                YLog.log("notification hero: " + t);
+            }
             if (android.os.Build.VERSION.SDK_INT >= 31) {
                 try {
                     java.lang.reflect.Method m = Notification.Builder.class
@@ -1585,7 +1601,7 @@ public class MusicService extends Service {
             Song s = getCurrentSong();
             int pos = getPosition();
             String key = (s == null ? "-" : String.valueOf(s.id)) + "|"
-                    + isPlaying() + "|" + (pos / 2000) + "|" + currentLyricLine()
+                    + isPlaying() + "|" + (pos / 1000) + "|" + currentLyricLine()
                     + "|" + statusBarPluginOn() + "|" + notifStyle() + "|" + appUiVisible
                     + "|" + (s != null && favStore != null && favStore.isFav(s.id));
             if (!force && key.equals(lastNotifKey)) return;

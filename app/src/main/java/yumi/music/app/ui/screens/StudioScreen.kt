@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Wifi
 import yumi.music.app.ui.components.RoundIconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -195,6 +196,65 @@ fun StudioScreen(
 
         item { UpdateCard(number = "03") }
 
+    }
+
+    if (effectSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { effectSheet = false },
+            sheetState = effectSheetState,
+            containerColor = c.surface,
+            contentColor = c.text,
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 16.dp, bottom = 28.dp),
+            ) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Column(Modifier.weight(1f)) {
+                        Text("音效", style = MaterialTheme.typography.headlineSmall, color = c.text)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            "16 组调音曲线，选中立即生效并记住",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.textDim,
+                        )
+                    }
+                    Icon(
+                        Icons.Rounded.GraphicEq,
+                        contentDescription = null,
+                        tint = c.accent,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    EffectPresets.NAMES.forEachIndexed { index, name ->
+                        YumiPill(
+                            text = name,
+                            selected = index == effectIndex,
+                            onClick = {
+                                effectIndex = index
+                                effectStore.setEffect(index)
+                                onEffect(index)
+                                effectSheet = false
+                            },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = effectHints.getOrElse(effectIndex) { "选中后立即切换" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textFaint,
+                )
+            }
+        }
     }
 }
 
