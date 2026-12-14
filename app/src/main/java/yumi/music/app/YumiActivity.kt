@@ -20,7 +20,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -37,7 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
@@ -79,26 +85,30 @@ class YumiActivity : ComponentActivity() {
             val dark by vm.darkTheme.collectAsStateWithLifecycle()
             val glass by vm.glassTheme.collectAsStateWithLifecycle()
             val glassStyle by vm.glassStyle.collectAsStateWithLifecycle()
-            // 分辨率自适应：以 411dp 手机为基准，超大屏/车机放大，超小屏收缩；
-            // 只改 Compose 的 dp 密度，不动系统字体缩放，避免破坏无障碍字号。
-            val config = LocalConfiguration.current
-            val baseDensity = LocalDensity.current
-            val uiScale = adaptiveScale(config.screenWidthDp, config.screenHeightDp)
-            CompositionLocalProvider(
-                LocalDensity provides Density(
-                    density = baseDensity.density * uiScale,
-                    fontScale = baseDensity.fontScale,
-                ),
-            ) {
-                YumiTheme(darkTheme = false, glass = true, glassStyle = GlassStyle.Clear) {
-                    ApplySystemBars(dark = dark)
-                    var showSplash by remember { mutableStateOf(true) }
-                    LaunchedEffect(Unit) {
-                        delay(820)
-                        showSplash = false
-                    }
-                    Box(Modifier.fillMaxSize()) {
-                        YumiApp(vm)
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val baseDensity = LocalDensity.current
+                val direction = LocalLayoutDirection.current
+                val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
+                val layout = windowLayout(
+                    widthDp = maxWidth.value,
+                    heightDp = maxHeight.value,
+                    horizontalInsets = (bars.calculateLeftPadding(direction) + bars.calculateRightPadding(direction)).value,
+                    verticalInsets = (bars.calculateTopPadding() + bars.calculateBottomPadding()).value,
+                )
+                CompositionLocalProvider(
+                    LocalDensity provides Density(
+                        density = baseDensity.density * layout.uiScale,
+                        fontScale = baseDensity.fontScale,
+                    ),
+                ) {
+                    YumiTheme(darkTheme = false, glass = true, glassStyle = GlassStyle.Clear) {
+                        ApplySystemBars(dark = dark)
+                        var showSplash by remember { mutableStateOf(true) }
+                        LaunchedEffect(Unit) {
+                            delay(820)
+                            showSplash = false
+                        }
+                        YumiApp(vm, layout)
                         AnimatedVisibility(
                             visible = showSplash,
                             exit = fadeOut(tween(520)),
@@ -172,22 +182,6 @@ class YumiActivity : ComponentActivity() {
         if (!granted) {
             notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-    }
-}
-
-/** 分辨率自适应缩放：手机保持 1.0，平板/车机按可用 dp 放大，极小屏略收缩。 */
-private fun adaptiveScale(widthDp: Int, heightDp: Int): Float {
-    if (widthDp <= 0 || heightDp <= 0) return 1f
-    if (heightDp < 480) {
-        // 低高度横屏（车机 1280×480 等）不放大，优先保证一屏能放下。
-        return if (widthDp < 340) 0.92f else 1f
-    }
-    return when {
-        widthDp >= 1280 -> 1.15f
-        widthDp >= 960 -> 1.08f
-        widthDp >= 720 -> 1.03f
-        widthDp < 340 -> 0.92f
-        else -> 1f
     }
 }
 

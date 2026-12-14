@@ -25,14 +25,16 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -189,16 +191,14 @@ fun PlayerScreen(
                 alpha = visible.value * (1f - (pageDrag / 1800f).coerceIn(0f, 0.32f))
                 translationY = pageDrag
             }
-            .pointerInput(song?.id, showFullLyrics) {
+            .pointerInput(song?.id, showFullLyrics, wide, dragThreshold) {
                 if (showFullLyrics) return@pointerInput
-                val pageHeight = size.height.toFloat()
-                val pageWidth = size.width.toFloat()
                 var dragAllowed = false
                 detectVerticalDragGestures(
                     onDragStart = { offset ->
                         // 只有封面/歌名/空白区下滑才退出；歌词列表留给滚动。
-                        dragAllowed = offset.y < pageHeight * 0.62f &&
-                            (!wide || offset.x < pageWidth * 0.48f)
+                        dragAllowed = offset.y < size.height * 0.62f &&
+                            (!wide || offset.x < size.width * 0.48f)
                     },
                     onVerticalDrag = { change, amount ->
                         if (dragAllowed && (amount > 0f || pageDrag > 0f)) {
@@ -209,7 +209,7 @@ fun PlayerScreen(
                     onDragEnd = {
                         if (pageDrag > dragThreshold) {
                             dragScope.launch {
-                                animate(pageDrag, pageHeight, animationSpec = tween(220)) { v, _ ->
+                                animate(pageDrag, size.height.toFloat(), animationSpec = tween(220)) { v, _ ->
                                     pageDrag = v
                                 }
                                 onClose()
@@ -379,7 +379,7 @@ fun PlayerScreen(
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(WindowInsets.statusBars.asPaddingValues()),
+                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)),
         ) {
             PlayerTopBar(
                 source = song.sourceName(),
@@ -392,93 +392,63 @@ fun PlayerScreen(
                 onDownload = onDownload,
                 wide = wide,
             )
-            if (wide) {
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 44.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(
-                        Modifier.weight(0.88f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Vinyl(
-                            song = song,
-                            playing = state.playing,
-                            size = 350.dp,
-                            onCoverClick = { showFullLyrics = true },
-                        )
-                        Spacer(Modifier.height(24.dp))
-                        SongMeta(
-                            song = song,
-                            isFavorite = isFavorite,
-                            onToggleFavorite = onToggleFavorite,
-                            onShare = { shareTarget = ShareContent.SongItem(song) },
-                            center = true,
-                        )
-                    }
-                    Spacer(Modifier.width(40.dp))
-                    Column(Modifier.weight(1.12f)) {
-                        LyricsPane(
-                            lyrics = lyrics,
-                            positionMs = state.positionMs,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            alignCenter = false,
-                            onSeekLine = { onSeek(it.toInt()) },
-                        )
-                        Transport(
-                            state = state,
-                            onToggle = onToggle,
-                            onNext = onNext,
-                            onPrevious = onPrevious,
-                            onSeek = onSeek,
-                            onAddToPlaylist = { onAddToPlaylist(song) },
-                            effectMode = effectMode,
-                            onEffectClick = { showEffects = true },
-                        )
-                    }
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val tight = maxHeight < 420.dp || (wide && maxWidth < 700.dp)
+                val margin = when {
+                    tight || maxWidth < 340.dp -> 12.dp
+                    wide -> 32.dp
+                    else -> 22.dp
                 }
-            } else {
-                BoxWithConstraints(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 22.dp),
+                val album: @Composable (Modifier) -> Unit = { modifier ->
+                    AlbumPane(
+                        song = song,
+                        playing = state.playing,
+                        isFavorite = isFavorite,
+                        onToggleFavorite = onToggleFavorite,
+                        onShare = { shareTarget = ShareContent.SongItem(song) },
+                        onOpenLyrics = { showFullLyrics = true },
+                        split = wide,
+                        compact = tight,
+                        modifier = modifier,
+                    )
+                }
+                Row(
+                    Modifier.fillMaxSize()
+                        .padding(horizontal = margin)
+                        .padding(bottom = if (tight) 4.dp else 8.dp),
                 ) {
-                    val rawSize = minOf(maxWidth * 0.68f, maxHeight * 0.34f)
-                    val artSize = if (rawSize < 150.dp) 150.dp else if (rawSize > 300.dp) 300.dp else rawSize
-                    Column(
-                        Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Spacer(Modifier.height(8.dp))
-                        Vinyl(
-                            song = song,
-                            playing = state.playing,
-                            size = artSize,
-                            onCoverClick = { showFullLyrics = true },
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        SongMeta(
-                            song = song,
-                            isFavorite = isFavorite,
-                            onToggleFavorite = onToggleFavorite,
-                            onShare = { shareTarget = ShareContent.SongItem(song) },
-                            center = true,
-                        )
-                        LyricsPane(
-                            lyrics = lyrics,
-                            positionMs = state.positionMs,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            alignCenter = true,
-                            onSeekLine = { onSeek(it.toInt()) },
-                        )
+                    if (wide) {
+                        album(Modifier.weight(if (tight) 0.4f else 0.44f).fillMaxHeight())
+                        Spacer(Modifier.width(if (tight) 12.dp else 32.dp))
+                    }
+                    // 控制区先按实际高度测量，剩余空间才分给封面和歌词。
+                    Column(Modifier.weight(if (tight) 0.6f else 0.56f).fillMaxHeight()) {
+                        if (!wide) {
+                            album(Modifier.weight(if (tight) 3f else 1.8f).fillMaxWidth())
+                        }
+                        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                            if (maxHeight < 160.dp) {
+                                // 低矮窗口只显示当前一句；点歌名或唱片仍能打开完整歌词。
+                                val line = lyrics.lastOrNull { it.time <= state.positionMs } ?: lyrics.firstOrNull()
+                                Text(
+                                    text = line?.text?.ifBlank { "· · ·" } ?: "纯音乐，请欣赏",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (line == null) c.textFaint else c.accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.align(Alignment.Center)
+                                        .clickable { showFullLyrics = true },
+                                )
+                            } else {
+                                LyricsPane(
+                                    lyrics = lyrics,
+                                    positionMs = state.positionMs,
+                                    modifier = Modifier.fillMaxSize(),
+                                    alignCenter = !wide,
+                                    onSeekLine = { onSeek(it.toInt()) },
+                                )
+                            }
+                        }
                         Transport(
                             state = state,
                             onToggle = onToggle,
@@ -486,14 +456,9 @@ fun PlayerScreen(
                             onPrevious = onPrevious,
                             onSeek = onSeek,
                             onAddToPlaylist = { onAddToPlaylist(song) },
-                            compact = true,
+                            compact = !wide || tight,
                             effectMode = effectMode,
                             onEffectClick = { showEffects = true },
-                        )
-                        Spacer(
-                            Modifier.height(
-                                WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 6.dp
-                            ),
                         )
                     }
                 }
@@ -594,7 +559,7 @@ private fun FullLyricsOverlay(
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(WindowInsets.statusBars.asPaddingValues())
+                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
                 .padding(horizontal = 22.dp),
         ) {
             Row(
@@ -675,11 +640,7 @@ private fun FullLyricsOverlay(
                 isFavorite = isFavorite,
                 onFavorite = onToggleFavorite,
             )
-            Spacer(
-                Modifier.height(
-                    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 4.dp
-                ),
-            )
+            Spacer(Modifier.height(4.dp))
         }
     }
 }
@@ -710,9 +671,17 @@ private fun PlayerTopBar(
         )
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Label("Now Playing")
+            Text(
+                text = "NOW PLAYING",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.textFaint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Text(
                 text = "官方音源 · $source",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textDim,
             )
@@ -889,55 +858,76 @@ private fun Vinyl(
 }
 
 @Composable
-private fun SongMeta(
+private fun AlbumPane(
     song: Song,
+    playing: Boolean,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     onShare: () -> Unit,
-    center: Boolean,
+    onOpenLyrics: () -> Unit,
+    split: Boolean,
+    compact: Boolean,
+    modifier: Modifier,
 ) {
     val c = yumiColors
-    Box(Modifier.fillMaxWidth()) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = if (center) 48.dp else 0.dp),
-            horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start,
+    Column(
+        modifier,
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        // 先留出歌名和操作按钮。唱片按剩余的宽、高取小边，不强制最小直径。
+        BoxWithConstraints(
+            Modifier.weight(1f, fill = false).fillMaxWidth()
+                .padding(bottom = if (compact) 6.dp else 16.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = song.name.ifBlank { "未知曲目" },
-                style = MaterialTheme.typography.headlineMedium,
-                color = c.text,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = if (center) TextAlign.Center else TextAlign.Start,
-                modifier = Modifier.fillMaxWidth(),
+            val side = if (split) minOf(maxWidth, maxHeight, 350.dp)
+                       else minOf(maxWidth * 0.68f, maxHeight, 300.dp)
+            if (side >= 48.dp) {
+                Vinyl(song, playing, size = side, onCoverClick = onOpenLyrics)
+            }
+        }
+        Box(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 44.dp)
+                    .clickable(onClickLabel = "全歌词", onClick = onOpenLyrics),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = song.name.ifBlank { "未知曲目" },
+                    style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                    color = c.text,
+                    maxLines = if (compact) 1 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = song.artist.ifBlank { "未知歌手" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.textDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            RoundIconButton(
+                icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                contentDescription = "收藏",
+                modifier = Modifier.align(Alignment.CenterStart),
+                tint = if (isFavorite) c.ember else c.textFaint,
+                onClick = onToggleFavorite,
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = song.artist.ifBlank { "未知歌手" },
-                style = MaterialTheme.typography.bodyMedium,
-                color = c.textDim,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = if (center) TextAlign.Center else TextAlign.Start,
-                modifier = Modifier.fillMaxWidth(),
+            RoundIconButton(
+                icon = Icons.Rounded.Share,
+                contentDescription = "分享歌曲",
+                modifier = Modifier.align(Alignment.CenterEnd),
+                tint = c.textDim,
+                onClick = onShare,
             )
         }
-        RoundIconButton(
-            icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-            contentDescription = "收藏",
-            modifier = Modifier.align(Alignment.CenterStart),
-            tint = if (isFavorite) c.ember else c.textFaint,
-            onClick = onToggleFavorite,
-        )
-        RoundIconButton(
-            icon = Icons.Rounded.Share,
-            contentDescription = "分享歌曲",
-            modifier = Modifier.align(Alignment.CenterEnd),
-            tint = c.textDim,
-            onClick = onShare,
-        )
     }
 }
 
@@ -1072,7 +1062,10 @@ private fun Transport(
                             radius = 26.dp,
                             tint = seedTint(state.song?.let { it.name + it.artist }, c.isDark),
                         )
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .padding(
+                            horizontal = if (compact) 8.dp else 16.dp,
+                            vertical = if (compact) 6.dp else 12.dp,
+                        )
                 } else {
                     Modifier
                 },
