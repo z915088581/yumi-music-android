@@ -1,30 +1,27 @@
 package yumi.music.app
 
 import androidx.activity.compose.BackHandler
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -33,10 +30,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -52,10 +47,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -130,7 +133,7 @@ private val tabItems = listOf(
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun YumiApp(vm: YumiViewModel) {
+internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
     val c = yumiColors
     val tab by vm.tab.collectAsStateWithLifecycle()
     val home by vm.home.collectAsStateWithLifecycle()
@@ -171,8 +174,10 @@ fun YumiApp(vm: YumiViewModel) {
         vm.selectTab(Tab.Listen)
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 840.dp || (maxWidth >= 700.dp && maxWidth > maxHeight)
+    Box(Modifier.fillMaxSize()) {
+        val wide = layout.useRail
+        val contentInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
         val compactBottom = 10.dp
         val wideBottom = 18.dp
         val contentBottom = if (wide) wideBottom else compactBottom
@@ -193,61 +198,21 @@ fun YumiApp(vm: YumiViewModel) {
                     .fillMaxSize()
                     .yumiBackdrop(contentBackdrop),
             ) {
-            if (wide) {
-                Row(Modifier.fillMaxSize()) {
+            // 横竖屏共用一个内容节点；只增减导航，保留搜索焦点、表单和滚动位置。
+            Row(Modifier.fillMaxSize().windowInsetsPadding(contentInsets)) {
+                if (wide) {
                     SideRail(
                         selected = tab,
                         onSelect = vm::selectTab,
+                        compact = layout.compactRail,
                     )
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .statusBarsPadding(),
-                    ) {
-                        Box(Modifier.weight(1f)) {
-                            stateHolder.SaveableStateProvider(tab) {
-                                AppContent(
-                                    vm = vm,
-                                    tab = tab,
-                                    home = home,
-                                    search = search,
-                                    library = library,
-                                    downloads = downloads,
-                                    account = accountState,
-                                    importState = importState,
-                                    player = player,
-                                    dark = dark,
-                                    glass = glass,
-                                    glassStyle = glassStyle,
-                                    wide = true,
-                                    bottomPadding = contentBottom,
-                                    onLongPress = { actionSong = it },
-                                    onOpenSettings = { vm.selectTab(Tab.Studio) },
-                                )
-                            }
-                        }
-                        if (!imeVisible && tab != Tab.Studio) {
-                            MiniPlayer(
-                                state = player,
-                                modifier = Modifier
-                                    .padding(horizontal = 24.dp)
-                                    .padding(bottom = 14.dp),
-                                onOpen = vm::openPlayer,
-                                onToggle = vm::togglePlay,
-                                onNext = vm::next,
-                                onPrevious = vm::previous,
-                                isFavorite = library.isFavorite(player.song),
-                                onFavorite = { player.song?.let(vm::toggleFavorite) },
-                            )
-                        }
-                    }
                 }
-            } else {
                 Column(
                     Modifier
-                        .fillMaxSize()
-                        .statusBarsPadding(),
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .imePadding()
+                        .then(if (wide || tab == Tab.Studio) Modifier.navigationBarsPadding() else Modifier),
                 ) {
                     Box(Modifier.weight(1f)) {
                         stateHolder.SaveableStateProvider(tab) {
@@ -264,7 +229,7 @@ fun YumiApp(vm: YumiViewModel) {
                                 dark = dark,
                                 glass = glass,
                                 glassStyle = glassStyle,
-                                wide = false,
+                                wide = wide,
                                 bottomPadding = contentBottom,
                                 onLongPress = { actionSong = it },
                                 onOpenSettings = { vm.selectTab(Tab.Studio) },
@@ -274,7 +239,9 @@ fun YumiApp(vm: YumiViewModel) {
                     if (!imeVisible && tab != Tab.Studio) {
                         MiniPlayer(
                             state = player,
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            modifier = if (wide) {
+                                Modifier.padding(horizontal = 24.dp).padding(bottom = 14.dp)
+                            } else Modifier.padding(horizontal = 12.dp),
                             onOpen = vm::openPlayer,
                             onToggle = vm::togglePlay,
                             onNext = vm::next,
@@ -282,10 +249,12 @@ fun YumiApp(vm: YumiViewModel) {
                             isFavorite = library.isFavorite(player.song),
                             onFavorite = { player.song?.let(vm::toggleFavorite) },
                         )
-                        BottomBar(
-                            selected = tab,
-                            onSelect = vm::selectTab,
-                        )
+                        if (!wide) {
+                            BottomBar(
+                                selected = tab,
+                                onSelect = vm::selectTab,
+                            )
+                        }
                     }
                 }
             }
@@ -293,7 +262,7 @@ fun YumiApp(vm: YumiViewModel) {
             // 歌单详情：覆盖主界面，但保留迷你播放器在底部之外
             AnimatedVisibility(
                 visible = detail != null,
-                modifier = Modifier.statusBarsPadding(),
+                modifier = Modifier.windowInsetsPadding(contentInsets),
                 enter = slideInHorizontally(tween(320)) { it / 4 } + fadeIn(tween(240)),
                 exit = slideOutHorizontally(tween(260)) { it / 4 } + fadeOut(tween(200)),
             ) {
@@ -332,7 +301,7 @@ fun YumiApp(vm: YumiViewModel) {
                     state = player,
                     lyrics = lyrics,
                     isFavorite = library.isFavorite(player.song),
-                    wide = wide,
+                    wide = layout.splitPlayer,
                     showQueue = showQueue,
                     onClose = vm::closePlayer,
                     onToggle = vm::togglePlay,
@@ -438,402 +407,255 @@ private fun AppContent(
     onLongPress: (Song) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    AnimatedContent(
-        targetState = tab,
-        transitionSpec = {
-            (fadeIn(tween(220)) + slideInVertically(tween(240)) { it / 18 }) togetherWith
-                (fadeOut(tween(160)) + slideOutVertically(tween(160)) { -it / 18 })
-        },
-        label = "tab",
-    ) { current ->
-        when (current) {
-            Tab.Listen -> HomeScreen(
-                home = home,
-                player = player,
-                favorites = library.favorites,
-                wide = wide,
-                bottomPadding = bottomPadding,
-                onSelectTab = vm::selectTab,
-                onOpenPlayer = vm::openPlayer,
-                onPlaySongs = { list, index -> vm.playFrom(list, index) },
-                onToggleFavorite = vm::toggleFavorite,
-                onOpenPlaylist = vm::openRemotePlaylist,
-                onRefresh = { vm.refreshHome() },
-            )
-            Tab.Search -> SearchScreen(
-                state = search,
-                player = player,
-                favorites = library.favorites,
-                wide = wide,
-                bottomPadding = bottomPadding,
-                onQueryChange = vm::onQueryChange,
-                onSubmit = vm::submitSearch,
-                onTapHistory = vm::tapHistory,
-                onClearHistory = vm::clearHistory,
-                onPlay = { list, index -> vm.playFrom(list, index) },
-                onOpenArtist = vm::openArtist,
-                onToggleFavorite = vm::toggleFavorite,
-                onLongPress = onLongPress,
-            )
-            Tab.Library -> MineScreen(
-                state = library,
-                downloads = downloads,
-                player = player,
-                account = account,
-                importState = importState,
-                wide = wide,
-                bottomPadding = bottomPadding,
-                onPlay = { list, index -> vm.playFrom(list, index) },
-                onToggleFavorite = vm::toggleFavorite,
-                onLongPress = onLongPress,
-                onOpenPlaylist = vm::openLocalPlaylist,
-                onCreatePlaylist = vm::createPlaylist,
-                onDeletePlaylist = vm::removePlaylist,
-                onClearRecent = vm::clearRecent,
-                onLogin = vm::loginCloud,
-                onRegister = vm::registerCloud,
-                onLogout = vm::logoutCloud,
-                onClearAccountMessage = vm::clearAccountMessage,
-                onUpdateProfile = vm::updateCloudProfile,
-                onRecover = vm::recoverCloud,
-                onImportPlaylist = vm::importPlaylistFrom,
-                onClearImport = vm::clearImportPlaylist,
-                onDeleteDownload = vm::deleteDownload,
-                onClearDownloads = vm::clearDownloads,
-                onDownloadSongs = vm::downloadSongs,
-                onOpenSettings = onOpenSettings,
-            )
-            Tab.Studio -> StudioScreen(
-                qualityLabels = vm.repository.qualityLabels,
-                qualityIndex = vm.repository.qualityIndex,
-                wide = wide,
-                bottomPadding = bottomPadding,
-                onQuality = vm::setQuality,
-                onEffect = vm::setEffect,
-                onBack = { vm.selectTab(Tab.Library) },
-            )
-        }
+    when (tab) {
+        Tab.Listen -> HomeScreen(
+            home = home,
+            player = player,
+            favorites = library.favorites,
+            wide = wide,
+            bottomPadding = bottomPadding,
+            onSelectTab = vm::selectTab,
+            onOpenPlayer = vm::openPlayer,
+            onPlaySongs = { list, index -> vm.playFrom(list, index) },
+            onToggleFavorite = vm::toggleFavorite,
+            onOpenPlaylist = vm::openRemotePlaylist,
+            onRefresh = { vm.refreshHome() },
+        )
+        Tab.Search -> SearchScreen(
+            state = search,
+            player = player,
+            favorites = library.favorites,
+            wide = wide,
+            bottomPadding = bottomPadding,
+            onQueryChange = vm::onQueryChange,
+            onSubmit = vm::submitSearch,
+            onTapHistory = vm::tapHistory,
+            onClearHistory = vm::clearHistory,
+            onPlay = { list, index -> vm.playFrom(list, index) },
+            onOpenArtist = vm::openArtist,
+            onToggleFavorite = vm::toggleFavorite,
+            onLongPress = onLongPress,
+        )
+        Tab.Library -> MineScreen(
+            state = library,
+            downloads = downloads,
+            player = player,
+            account = account,
+            importState = importState,
+            wide = wide,
+            bottomPadding = bottomPadding,
+            onPlay = { list, index -> vm.playFrom(list, index) },
+            onToggleFavorite = vm::toggleFavorite,
+            onLongPress = onLongPress,
+            onOpenPlaylist = vm::openLocalPlaylist,
+            onCreatePlaylist = vm::createPlaylist,
+            onDeletePlaylist = vm::removePlaylist,
+            onClearRecent = vm::clearRecent,
+            onLogin = vm::loginCloud,
+            onRegister = vm::registerCloud,
+            onLogout = vm::logoutCloud,
+            onClearAccountMessage = vm::clearAccountMessage,
+            onUpdateProfile = vm::updateCloudProfile,
+            onRecover = vm::recoverCloud,
+            onImportPlaylist = vm::importPlaylistFrom,
+            onClearImport = vm::clearImportPlaylist,
+            onDeleteDownload = vm::deleteDownload,
+            onClearDownloads = vm::clearDownloads,
+            onDownloadSongs = vm::downloadSongs,
+            onOpenSettings = onOpenSettings,
+        )
+        Tab.Studio -> StudioScreen(
+            qualityLabels = vm.repository.qualityLabels,
+            qualityIndex = vm.repository.qualityIndex,
+            wide = wide,
+            bottomPadding = bottomPadding,
+            onQuality = vm::setQuality,
+            onEffect = vm::setEffect,
+            onBack = { vm.selectTab(Tab.Library) },
+        )
     }
 }
 
 @Composable
 private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
     val c = yumiColors
-    val density = LocalDensity.current
+    val glass = LocalGlassEnabled.current
     val haptic = LocalHapticFeedback.current
-    var barWidth by remember { mutableStateOf(0) }
-    var dragging by remember { mutableStateOf(false) }
-    var previewIndex by remember {
-        mutableStateOf(tabItems.indexOfFirst { it.tab == selected }.coerceAtLeast(0))
-    }
-    var dragX by remember { mutableStateOf(0f) }
-
-    LaunchedEffect(selected) {
-        if (!dragging) {
-            previewIndex = tabItems.indexOfFirst { it.tab == selected }.coerceAtLeast(0)
-        }
-    }
-
-    // 各 tab 等宽排满整条底栏；拖动时按手指 x 找最近的一栏。
-    val tabWidthPx = (barWidth / tabItems.size.toFloat()).coerceAtLeast(1f)
-    fun centerFor(index: Int): Float = tabWidthPx * (index + 0.5f)
-    fun indexAt(x: Float): Int = (x / tabWidthPx).toInt()
-        .coerceIn(0, tabItems.lastIndex)
-
-    val selectedTabIndex = tabItems.indexOfFirst { it.tab == selected }.coerceAtLeast(0)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val currentSelected by rememberUpdatedState(selected)
-    val pillAnim = remember { Animatable(0f) }
-    var pillReady by remember { mutableStateOf(false) }
-    var tapPillVisible by remember { mutableStateOf(false) }
-    var tapPillX by remember { mutableStateOf(0f) }
-    var tapPulse by remember { mutableStateOf(0) }
-    val scope = rememberCoroutineScope()
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    val selectedIndex = tabItems.indexOfFirst { it.tab == selected }.coerceAtLeast(0)
 
-    LaunchedEffect(tapPulse) {
-        if (tapPulse > 0) {
-            delay(320)
-            tapPillVisible = false
+    // The selection is always present. Only direct manipulation moves it between slots;
+    // taps and keyboard actions update immediately, without a second timed highlight.
+    var dragSlot by remember { mutableStateOf<Float?>(null) }
+    val dockHeight = maxOf(56.dp, 36.dp + with(LocalDensity.current) { 16.sp.toDp() })
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val inset = 4.dp
+        val dockWidth = (maxWidth * 0.84f).coerceIn(240.dp, 600.dp).coerceAtMost(maxWidth)
+        val slotWidth = (dockWidth - inset * 2).coerceAtLeast(0.dp) / tabItems.size
+        val capsule = if (glass) {
+            // Reuse the ambient layer: real lens where supported, RenderEffect blur on
+            // Android 12, and a readable static surface without a recording layer on 7–11.
+            Modifier
+                .shadow(5.dp, CircleShape, clip = false)
+                .liquidGlass(c.isDark, dockHeight / 2, strength = 0.85f)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            c.raised.copy(alpha = if (c.isDark) 0.48f else 0.30f),
+                            c.background.copy(alpha = if (c.isDark) 0.38f else 0.16f),
+                            if (c.isDark) c.background.copy(alpha = 0.42f)
+                            else c.accent.copy(alpha = 0.10f),
+                        ),
+                    ),
+                )
+                .border(
+                    1.dp,
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (c.isDark) 0.36f else 0.85f),
+                            Color.Transparent,
+                            c.text.copy(alpha = 0.16f),
+                        ),
+                    ),
+                    CircleShape,
+                )
+        } else {
+            Modifier.background(c.raised, CircleShape)
         }
-    }
-
-    LaunchedEffect(barWidth, selectedTabIndex, dragging, tapPillVisible) {
-        if (barWidth <= 0f) return@LaunchedEffect
-        if (!pillReady) {
-            pillAnim.snapTo(centerFor(selectedTabIndex))
-            pillReady = true
-            return@LaunchedEffect
-        }
-        if (!dragging && !tapPillVisible) {
-            pillAnim.animateTo(
-                targetValue = centerFor(selectedTabIndex),
-                animationSpec = spring(dampingRatio = 0.86f, stiffness = 620f),
-            )
-        }
-    }
-
-    val pillWidthPx = with(density) { 84.dp.toPx() }
-    val pillTopPx = with(density) { 4.dp.toPx() }
-
-    val handleTabSelect: (Tab, Float) -> Unit = { tab, clickX ->
-        onSelect(tab)
-        val half = pillWidthPx / 2f
-        val right = (barWidth - half).coerceAtLeast(half)
-        tapPillX = clickX.coerceIn(half, right)
-        tapPillVisible = true
-        tapPulse += 1
-    }
-
-    val pillCenter = when {
-        dragging -> dragX
-        tapPillVisible -> tapPillX
-        else -> pillAnim.value
-    }
-
-    val gestureModifier = Modifier
-        .onSizeChanged { barWidth = it.width }
-        .pointerInput(barWidth) {
-            detectDragGesturesAfterLongPress(
-                onDragStart = { offset ->
-                    val start = indexAt(offset.x)
-                    previewIndex = start
-                    dragX = offset.x.coerceIn(centerFor(0), centerFor(tabItems.lastIndex))
-                    tapPillVisible = false
-                    dragging = true
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    val startTab = tabItems.getOrNull(start)?.tab
-                    if (startTab != null && startTab != currentSelected) onSelect(startTab)
-                },
-                onDrag = { change, _ ->
-                    change.consume()
-                    dragX = change.position.x.coerceIn(centerFor(0), centerFor(tabItems.lastIndex))
-                    val next = indexAt(change.position.x)
-                    if (next != previewIndex) {
-                        previewIndex = next
-                        tabItems.getOrNull(next)?.tab?.let { target ->
-                            if (target != currentSelected) onSelect(target)
-                        }
-                    }
-                },
-                onDragEnd = {
-                    tapPillVisible = false
-                    scope.launch {
-                        pillAnim.snapTo(dragX)
-                        dragging = false
-                    }
-                },
-                onDragCancel = {
-                    tapPillVisible = false
-                    scope.launch {
-                        pillAnim.snapTo(dragX)
-                        dragging = false
-                        previewIndex = tabItems.indexOfFirst { it.tab == currentSelected }.coerceAtLeast(0)
-                        dragX = centerFor(previewIndex)
-                    }
-                },
-            )
-        }
-
-    if (LocalGlassEnabled.current) {
-        // 玻璃模式：底栏浮起来变成一颗胶囊，点按/长按都有液态玻璃选框
         Box(
             Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 9.dp),
+                .width(dockWidth)
+                .height(dockHeight)
+                .then(capsule)
+                .padding(inset),
         ) {
+            // Only the outer capsule samples the backdrop. Tint and a fine rim give
+            // the inner lens depth without blurring the icons or adding another pass.
+            val lens = if (glass) {
+                Modifier
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (c.isDark) 0.14f else 0.46f),
+                                c.accent.copy(alpha = 0.13f),
+                                c.accent.copy(alpha = 0.20f),
+                            ),
+                        ),
+                        CircleShape,
+                    )
+                    .border(
+                        1.dp,
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (c.isDark) 0.35f else 0.90f),
+                                c.accent.copy(alpha = 0.24f),
+                            ),
+                        ),
+                        CircleShape,
+                    )
+            } else {
+                Modifier.background(c.accent.copy(alpha = 0.16f), CircleShape)
+            }
             Box(
                 Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .liquidGlass(c.isDark, 22.dp, 1f, c.accent.copy(alpha = 0.55f)),
-            ) {
-                NavSelectionPill(
-                    visible = pillReady && (dragging || tapPillVisible),
-                    centerX = pillCenter,
-                    widthPx = pillWidthPx,
-                    topPx = pillTopPx,
-                    height = 48.dp,
-                )
-                BottomNavRow(
-                    selected = selected,
-                    onSelect = handleTabSelect,
-                    modifier = Modifier.fillMaxSize().then(gestureModifier),
-                )
-            }
-        }
-        return
-    }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(c.background.copy(alpha = 0.96f))
-            .navigationBarsPadding(),
-    ) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(c.hairline))
-        Box(Modifier.fillMaxWidth().height(60.dp)) {
-            NavSelectionPill(
-                visible = pillReady && (dragging || tapPillVisible),
-                centerX = pillCenter,
-                widthPx = pillWidthPx,
-                topPx = pillTopPx,
-                height = 52.dp,
+                    .offset {
+                        val slot = dragSlot ?: selectedIndex.toFloat()
+                        IntOffset((slotWidth.toPx() * slot).roundToInt(), 0)
+                    }
+                    .width(slotWidth)
+                    .fillMaxHeight()
+                    .then(lens),
             )
-            BottomNavRow(
-                selected = selected,
-                onSelect = handleTabSelect,
-                modifier = Modifier.fillMaxSize().then(gestureModifier),
-            )
-        }
-    }
-}
-
-@Composable
-private fun BottomNavRow(
-    selected: Tab,
-    onSelect: (Tab, Float) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        tabItems.forEach { item ->
-            TabEntry(
-                item = item,
-                active = selected == item.tab,
-                modifier = Modifier.weight(1f),
-                onClickAt = { x -> onSelect(item.tab, x) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun NavSelectionPill(
-    visible: Boolean,
-    centerX: Float,
-    widthPx: Float,
-    topPx: Float,
-    height: androidx.compose.ui.unit.Dp,
-) {
-    val c = yumiColors
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(100)) + scaleIn(tween(160), initialScale = 0.82f),
-        exit = fadeOut(tween(90)) + scaleOut(tween(120), targetScale = 0.9f),
-        modifier = Modifier.offset {
-            IntOffset((centerX - widthPx / 2f).roundToInt(), topPx.roundToInt())
-        },
-    ) {
-        Box(
-            Modifier
-                .size(84.dp, height)
-                .liquidGlass(c.isDark, 24.dp, 1.2f, Color.Transparent),
-        )
-    }
-}
-
-@Composable
-private fun TabEntry(
-    item: TabItem,
-    active: Boolean,
-    modifier: Modifier = Modifier,
-    onClickAt: (Float) -> Unit,
-) {
-    val c = yumiColors
-    val interaction = remember { MutableInteractionSource() }
-    var tabLeftPx by remember { mutableStateOf(0f) }
-    var tabWidthPx by remember { mutableStateOf(0f) }
-    var downX by remember { mutableStateOf(Float.NaN) }
-    val tint = androidx.compose.animation.animateColorAsState(
-        targetValue = if (active) c.accent else c.textFaint,
-        animationSpec = tween(220),
-        label = "tabTint",
-    ).value
-    val iconSize by animateDpAsState(
-        targetValue = if (active) 27.dp else 19.dp,
-        animationSpec = tween(220),
-        label = "tabIconSize",
-    )
-    val labelSize by animateFloatAsState(
-        targetValue = if (active) 13f else 11f,
-        animationSpec = tween(220),
-        label = "tabLabelSize",
-    )
-    val underlineWidth by animateDpAsState(
-        targetValue = if (active) 26.dp else 16.dp,
-        animationSpec = tween(220),
-        label = "tabUnderlineWidth",
-    )
-    val underlineHeight by animateDpAsState(
-        targetValue = if (active) 3.dp else 2.dp,
-        animationSpec = tween(220),
-        label = "tabUnderlineHeight",
-    )
-    Column(
-        modifier = modifier
-            .fillMaxHeight()
-            .onGloballyPositioned { coords ->
-                tabLeftPx = coords.positionInParent().x
-                tabWidthPx = coords.size.width.toFloat()
-            }
-            // 记录按下位置但不消费事件，让 clickable 继续负责点击。
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        event.changes.forEach { change ->
-                            if (change.pressed && !change.previousPressed) {
-                                downX = change.position.x
+            Row(
+                Modifier
+                    .fillMaxSize()
+                    .selectableGroup()
+                    .pointerInput(slotWidth, rtl) {
+                        var lastIndex = -1
+                        fun track(x: Float) {
+                            val fraction = x / size.width.coerceAtLeast(1)
+                            val position = (if (rtl) 1f - fraction else fraction) * tabItems.size
+                            dragSlot = (position - 0.5f).coerceIn(0f, tabItems.lastIndex.toFloat())
+                            val next = position.toInt().coerceIn(0, tabItems.lastIndex)
+                            if (next != lastIndex) {
+                                lastIndex = next
+                                currentOnSelect(tabItems[next].tab)
                             }
                         }
+                        try {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { offset ->
+                                    lastIndex = tabItems.indexOfFirst { it.tab == currentSelected }
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    track(offset.x)
+                                },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    track(change.position.x)
+                                },
+                                onDragEnd = { dragSlot = null },
+                                onDragCancel = { dragSlot = null },
+                            )
+                        } finally {
+                            // Resizing the window cancels this detector even mid-drag.
+                            dragSlot = null
+                        }
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tabItems.forEach { item ->
+                    val active = selected == item.tab
+                    val source = remember { MutableInteractionSource() }
+                    val pressed by source.collectIsPressedAsState()
+                    val focused by source.collectIsFocusedAsState()
+                    val tint = if (active) c.accent else c.text.copy(alpha = 0.78f)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .then(if (focused) Modifier.border(2.dp, c.accent, CircleShape) else Modifier)
+                            .then(if (pressed) Modifier.background(c.accent.copy(alpha = 0.09f), CircleShape) else Modifier)
+                            .selectable(
+                                selected = active,
+                                role = Role.Tab,
+                                interactionSource = source,
+                                indication = null,
+                                onClick = { onSelect(item.tab) },
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = item.label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                letterSpacing = 0.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
+                            color = tint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = {
-                    val localX = if (!downX.isNaN() && downX in 0f..tabWidthPx) {
-                        downX
-                    } else {
-                        tabWidthPx / 2f
-                    }
-                    onClickAt(tabLeftPx + localX)
-                },
-            ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            item.icon,
-            contentDescription = item.label,
-            tint = tint,
-            modifier = Modifier.size(iconSize),
-        )
-        Spacer(Modifier.height(3.dp))
-        Text(
-            item.label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = labelSize.sp,
-                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-            ),
-            color = tint,
-            maxLines = 1,
-        )
-        Spacer(Modifier.height(3.dp))
-        Box(
-            Modifier
-                .width(underlineWidth)
-                .height(underlineHeight)
-                .clip(RoundedCornerShape(50))
-                .background(if (active) c.accent else Color.Transparent),
-        )
+        }
     }
 }
 
 @Composable
-private fun SideRail(selected: Tab, onSelect: (Tab) -> Unit) {
+private fun SideRail(selected: Tab, onSelect: (Tab) -> Unit, compact: Boolean) {
     val c = yumiColors
     Column(
         Modifier
@@ -848,23 +670,26 @@ private fun SideRail(selected: Tab, onSelect: (Tab) -> Unit) {
                     Modifier.background(c.background.copy(alpha = 0.55f))
                 },
             )
-            .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(vertical = 18.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = if (compact) 4.dp else 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = if (compact) Arrangement.Center else Arrangement.Top,
     ) {
-        Text(
-            "Y",
-            style = MaterialTheme.typography.displaySmall,
-            color = c.accent,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            "MUSIC",
-            style = MaterialTheme.typography.labelSmall,
-            color = c.textFaint,
-        )
-        Spacer(Modifier.height(26.dp))
+        if (!compact) {
+            Text(
+                "Y",
+                style = MaterialTheme.typography.displaySmall,
+                color = c.accent,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "MUSIC",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.textFaint,
+            )
+            Spacer(Modifier.height(26.dp))
+        }
         tabItems.forEach { item ->
             val active = item.tab == selected
             Column(
@@ -879,7 +704,7 @@ private fun SideRail(selected: Tab, onSelect: (Tab) -> Unit) {
                         glow = 0.08f,
                         radius = 18.dp,
                     )
-                    .padding(vertical = 12.dp),
+                    .padding(vertical = if (compact) 8.dp else 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Icon(
@@ -896,12 +721,6 @@ private fun SideRail(selected: Tab, onSelect: (Tab) -> Unit) {
                 )
             }
         }
-        Spacer(Modifier.weight(1f))
-        Box(
-            Modifier
-                .size(1.dp)
-                .background(c.hairline),
-        )
     }
 }
 

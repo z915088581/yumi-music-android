@@ -5,7 +5,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,6 +25,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -104,14 +109,8 @@ fun SearchScreen(
     }
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        Column(
-            modifier = Modifier.padding(
-                start = if (wide) 40.dp else 20.dp,
-                end = if (wide) 40.dp else 20.dp,
-                top = if (wide) 30.dp else 14.dp,
-            ),
-        ) {
-            if (!imeVisible) {
+        SearchHeader(wide, state.searched) { compact ->
+            if (!imeVisible && !compact) {
                 Label("Search · 全源聚合")
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -177,7 +176,7 @@ fun SearchScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(if (imeVisible) 10.dp else 14.dp))
+            Spacer(Modifier.height(if (compact) 6.dp else if (imeVisible) 10.dp else 14.dp))
 
             if (!imeVisible && state.query.isBlank() && state.history.isNotEmpty()) {
                 Spacer(Modifier.height(20.dp))
@@ -237,7 +236,7 @@ fun SearchScreen(
             }
 
             if (state.searched) {
-                Spacer(Modifier.height(16.dp))
+                if (!compact) Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val tabs = listOf(
                         "歌曲" to state.results.size,
@@ -252,7 +251,7 @@ fun SearchScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(if (compact) 4.dp else 12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Label(
                         when {
@@ -409,6 +408,31 @@ fun SearchScreen(
                     else -> Spacer(Modifier.height(20.dp))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SearchHeader(
+    wide: Boolean,
+    searched: Boolean,
+    content: @Composable ColumnScope.(compact: Boolean) -> Unit,
+) {
+    // 此处已扣除系统栏、键盘和播放器。小窗口让标题让位，给结果至少留出四成高度。
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxHeight < 380.dp
+        val header = if (compact) {
+            Modifier.heightIn(max = if (searched) maxHeight * 0.6f else maxHeight)
+                .verticalScroll(rememberScrollState())
+        } else Modifier
+        Column(
+            modifier = header.padding(
+                start = if (wide) 40.dp else 20.dp,
+                end = if (wide) 40.dp else 20.dp,
+                top = if (compact) 8.dp else if (wide) 30.dp else 14.dp,
+            ),
+        ) {
+            content(compact)
         }
     }
 }
