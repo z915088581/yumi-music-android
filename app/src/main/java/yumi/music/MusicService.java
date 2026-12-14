@@ -797,6 +797,11 @@ public class MusicService extends Service {
             return;
         }
         if (loading) return;
+        Song current = getCurrentSong();
+        if (current != null && current.failed) {
+            playIndex(currentIndex, true);
+            return;
+        }
         try {
             if (player.isPlaying()) {
                 player.pause();
