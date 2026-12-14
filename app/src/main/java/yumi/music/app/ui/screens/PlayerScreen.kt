@@ -103,8 +103,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import yumi.music.app.design.rememberYumiBackdrop
+import yumi.music.app.design.yumiBackdrop
 import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.blur as backdropBlur
 import androidx.compose.ui.unit.sp
@@ -169,7 +169,7 @@ fun PlayerScreen(
     val song = state.song
     val pageTint = song?.let { seedTint(it.name + it.artist, c.isDark) } ?: c.accent
     val visible = remember { Animatable(0f) }
-    val playerBackdrop = rememberLayerBackdrop()
+    val playerBackdrop = rememberYumiBackdrop()
     val ambientBackdrop = LocalPlayerBackdrop.current ?: LocalGlassBackdrop.current
     val dragThreshold = with(LocalDensity.current) { 118.dp.toPx() }
     BackHandler(enabled = showFullLyrics) { showFullLyrics = false }
@@ -313,9 +313,10 @@ fun PlayerScreen(
             Modifier
                 .matchParentSize()
                 .background(c.background)
-                .layerBackdrop(playerBackdrop),
+                .yumiBackdrop(playerBackdrop),
         ) {
-            if (song.picUrl.isNotBlank()) {
+            // 旧系统的 blur 会被忽略，保留下面的渐变和色晕，避免未模糊封面遮挡歌词。
+            if (playerBackdrop != null && song.picUrl.isNotBlank()) {
                 AsyncImage(
                     model = song.picUrl,
                     contentDescription = null,

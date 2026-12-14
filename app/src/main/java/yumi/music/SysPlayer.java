@@ -59,6 +59,7 @@ public class SysPlayer {
     private volatile int positionMs = 0;
     private int durationHintMs = 0;
     private int effectMode = 0;
+    private boolean ducked;
     private Thread dlThread;
     private volatile int token = 0;
     private int seekAfterPrepared = -1;
@@ -187,7 +188,7 @@ public class SysPlayer {
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                     .build(), false);
-            player.setVolume(1f);
+            player.setVolume(ducked ? 0.2f : 1f);
             player.addListener(new Player.Listener() {
                 @Override public void onPlaybackStateChanged(int state) {
                     if (my != token) return;
@@ -220,7 +221,8 @@ public class SysPlayer {
                 }
             });
             player.setMediaItem(MediaItem.fromUri(fileUri != null ? fileUri : Uri.fromFile(file)));
-            player.setPlayWhenReady(!startPaused);
+            // MusicService.onReady() 拿到焦点后再启动，避免在 Android 7 上抢先出声。
+            player.setPlayWhenReady(false);
             player.prepare();
         } catch (Throwable t) {
             YLog.log("SysPlayer 打开失败: " + t);
@@ -292,14 +294,20 @@ public class SysPlayer {
         paused = false;
         try {
             if (player != null) {
-                player.setVolume(1f);
+                player.setVolume(ducked ? 0.2f : 1f);
                 player.setPlayWhenReady(true);
                 if (prepared && !completed) player.play();
             }
         } catch (Throwable ig) {}
     }
 
+    public void duckVolume() {
+        ducked = true;
+        try { if (player != null) player.setVolume(0.2f); } catch (RuntimeException ignored) {}
+    }
+
     public void restoreVolume() {
+        ducked = false;
         try { if (player != null) player.setVolume(1f); } catch (Throwable ig) {}
     }
 

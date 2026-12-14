@@ -48,8 +48,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import yumi.music.app.design.rememberYumiBackdrop
+import yumi.music.app.design.yumiBackdrop
 import coil.compose.AsyncImage
 import yumi.music.app.CollectionDetail
 import yumi.music.app.design.LocalGlassBackdrop
@@ -87,7 +87,7 @@ fun CollectionDetailScreen(
     onPrevious: () -> Unit = {},
 ) {
     val c = yumiColors
-    val detailBackdrop = rememberLayerBackdrop()
+    val detailBackdrop = rememberYumiBackdrop()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val currentSongIndex = remember(detail.songs, player.song?.id) {
@@ -98,7 +98,7 @@ fun CollectionDetailScreen(
             Modifier
                 .matchParentSize()
                 .background(c.background)
-                .layerBackdrop(detailBackdrop),
+                .yumiBackdrop(detailBackdrop),
         ) {
         if (detail.cover.isNotBlank()) {
             AsyncImage(

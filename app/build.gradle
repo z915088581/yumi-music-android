@@ -12,8 +12,8 @@ android {
 
     defaultConfig {
         applicationId "yumi.music"
-        // 现代前端基线：Android 10（API 29）及以上
-        minSdk 29
+        // Android 7.0 起；编译与目标 SDK 保持 35，新系统 API 按版本分支使用。
+        minSdk 24
         targetSdk 35
         // 历史版本包统一 999999，安装器才允许低版本覆盖；新旧由 versionName 判断
         versionCode 999999

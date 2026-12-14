@@ -2,6 +2,7 @@ package yumi.music.app.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -323,22 +324,37 @@ class UpdateManager(private val context: Context) {
      * 镜像节点是第三方传输层，下载完成后必须核对包名与签名，
      * 与当前已安装的 YUMI MUSIC 不一致就拒绝安装。
      */
+    @Suppress("DEPRECATION")
     private fun verifyApkSignature(file: File) {
         val pm = context.packageManager
-        val flags = PackageManager.GET_SIGNING_CERTIFICATES
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
         val archive = pm.getPackageArchiveInfo(file.absolutePath, flags)
             ?: error("更新包无法解析")
         if (archive.packageName != context.packageName) error("更新包包名不一致")
-        val incoming = archive.signingInfo?.apkContentsSigners
-        val installed = pm.getPackageInfo(context.packageName, flags)
-            .signingInfo?.apkContentsSigners
+        val minSdk = archive.applicationInfo?.minSdkVersion ?: error("更新包缺少应用信息")
+        if (minSdk > Build.VERSION.SDK_INT) error("更新包要求 Android API $minSdk 或更高版本")
+        val incoming = currentSigners(archive)
+        val installed = currentSigners(pm.getPackageInfo(context.packageName, flags))
         if (incoming.isNullOrEmpty() || installed.isNullOrEmpty()) error("更新包缺少签名")
         val incomingSet = signerHashes(incoming)
         val installedSet = signerHashes(installed)
         if (incomingSet.isEmpty() || incomingSet != installedSet) error("更新包签名不一致")
     }
 
-    private fun signerHashes(signers: Array<android.content.pm.Signature>): Set<String> {
+    // Android 7/8 没有 SigningInfo。新旧接口都必须取得签名并完整匹配。
+    @Suppress("DEPRECATION")
+    private fun currentSigners(info: PackageInfo): Array<out android.content.pm.Signature>? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners
+        } else {
+            info.signatures
+        }
+
+    private fun signerHashes(signers: Array<out android.content.pm.Signature>): Set<String> {
         return signers.map { signature ->
             MessageDigest.getInstance("SHA-256")
                 .digest(signature.toByteArray())
@@ -372,10 +388,15 @@ class UpdateManager(private val context: Context) {
     fun canInstall(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()
 
-    fun installPermissionIntent(): Intent =
-        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
-            .setData(Uri.parse("package:${context.packageName}"))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    fun installPermissionIntent(): Intent {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
+                .setData(Uri.parse("package:${context.packageName}"))
+        } else {
+            Intent(Settings.ACTION_SECURITY_SETTINGS)
+        }
+        return intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
 
     fun install(file: File): Result<Unit> = runCatching {
         require(file.exists() && file.length() > 0) { "更新包不存在" }

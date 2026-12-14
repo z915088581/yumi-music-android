@@ -16,8 +16,6 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- 仅用于把下载写到存储根目录 /YUMI MUSIC；用户不授权时自动回退 Downloads -->
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
     <!-- 分辨率/密度自适应：手机、平板、车机、TV 都按实际屏幕渲染 -->
     <supports-screens

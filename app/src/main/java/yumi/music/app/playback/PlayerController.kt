@@ -99,7 +99,8 @@ class PlayerController(context: Context) {
             return
         }
         val intent = Intent(app, MusicService::class.java)
-        runCatching { app.startService(intent) }
+        // Android 7.x 走 startService；8.0 及以上由前台服务立即发布通知。
+        runCatching { androidx.core.content.ContextCompat.startForegroundService(app, intent) }
         runCatching { app.bindService(intent, connection, Context.BIND_AUTO_CREATE) }
         main.removeCallbacks(ticker)
         main.post(ticker)

@@ -3,8 +3,6 @@ package yumi.music;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
-import android.content.Intent;
-import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.media.MediaMetadataRetriever;
 import android.media.MediaScannerConnection;
@@ -13,7 +11,6 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
-import android.provider.Settings;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -37,16 +34,8 @@ import java.util.concurrent.Executors;
 import yumi.music.model.Song;
 
 /**
- * 歌曲下载：整首存成真实音频文件，支持两种目录并可随时切换。
- *
- * APP：getExternalFilesDir(Music)/YUMI，免权限、真实路径，但 Android 11+ 文件管理器里
- *      藏在 Android/data 下，普通用户不好找。
- * PUBLIC：写进根目录 YUMI MUSIC，文件管理器、电脑 MTP 都能直接看到；
- *      落盘走 MediaStore，不需要存储权限，代价是拿到的是 content:// URI，
- *      所以播放内核额外支持 Uri 播放（SysPlayer.setSourceUri）。
- *
- * 索引 index.json 记录每首歌的实际位置（绝对路径或 content URI），
- * 切换目录时会把已有下载逐首迁移过去，旧位置删除。
+ * Android 7–9：应用专属音乐目录（绝对路径）；Android 10+：MediaStore（content URI）。
+ * 新下载不需要公共存储写入或所有文件访问权限；保留旧索引和文件，不在启动时搬移。
  */
 public final class SongDownloadManager {
 
@@ -83,6 +72,8 @@ public final class SongDownloadManager {
             Collections.synchronizedMap(new LinkedHashMap<String, Float>());
     private final Set<String> failed = Collections.synchronizedSet(new LinkedHashSet<String>());
     private final Map<String, Song> downloaded = new LinkedHashMap<String, Song>();
+    // 旧版本的根目录文件可能暂时无法访问；写回索引时不丢弃原记录。
+    private final Map<String, JSONObject> unavailable = new LinkedHashMap<String, JSONObject>();
     private volatile Listener listener;
     private volatile String lastError;
     private volatile String lastNotice;
@@ -93,7 +84,6 @@ public final class SongDownloadManager {
     private SongDownloadManager(Context c) {
         this.app = c;
         loadIndex();
-        ensurePublic();
     }
 
     public void setListener(Listener l) {
@@ -113,39 +103,14 @@ public final class SongDownloadManager {
 
     // ---------------------------------------------------------------- 目录
 
-    /** 固定写系统音乐库；旧版本留在应用私有目录的文件在启动时自动迁移。 */
     public int getMode() {
-        return MODE_PUBLIC;
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? MODE_PUBLIC : MODE_APP;
     }
 
     public String dirPath() {
-        return "根目录 · YUMI MUSIC";
-    }
-
-    /** 老版本（2.10.12 之前）下载在 Android/data 里，升级后搬到 YUMI MUSIC。 */
-    private void ensurePublic() {
-        final List<Song> stale = new ArrayList<Song>();
-        synchronized (this) {
-            for (Song s : downloaded.values()) {
-                if (!isContent(s.localPath)) stale.add(s);
-            }
-        }
-        if (stale.isEmpty()) return;
-        lastNotice = "正在把 " + stale.size() + " 首旧下载搬到系统音乐库…";
-        pool.execute(new Runnable() {
-            public void run() {
-                int done = 0;
-                for (Song s : stale) {
-                    try {
-                        if (migrateOne(s)) done++;
-                    } catch (Throwable t) {
-                        lastError = s.name + "：迁移失败 " + t.getMessage();
-                    }
-                }
-                lastNotice = "已迁移 " + done + " 首到根目录 YUMI MUSIC";
-                notifyNow();
-            }
-        });
+        return getMode() == MODE_PUBLIC
+                ? "系统音乐库 Music/YUMI"
+                : "应用专属音乐目录（卸载应用时会删除）";
     }
 
     // ---------------------------------------------------------------- 目录 / 索引
@@ -190,9 +155,13 @@ public final class SongDownloadManager {
                 s.durationMs = o.optLong("ms", 0);
                 s.localPath = o.optString("path", "");
                 s.addedAt = o.optLong("at", 0);
-                if (!exists(s.localPath)) continue;
+                if (!exists(s.localPath)) {
+                    if (s.localPath.startsWith("/")) unavailable.put(keyOf(s), o);
+                    continue;
+                }
                 downloaded.put(keyOf(s), s);
             }
+            if (!unavailable.isEmpty()) lastNotice = "部分旧下载暂时不可读，已保留原文件记录";
         } catch (Throwable ignored) {
         }
     }
@@ -221,6 +190,7 @@ public final class SongDownloadManager {
                 o.put("at", s.addedAt);
                 items.put(o);
             }
+            for (JSONObject old : unavailable.values()) items.put(old);
             root.put("items", items);
             writeAll(indexFile(), root.toString());
         } catch (Throwable ignored) {
@@ -291,15 +261,6 @@ public final class SongDownloadManager {
         }
     }
 
-    private InputStream openRead(String path) throws Exception {
-        if (isContent(path)) {
-            InputStream in = cr().openInputStream(Uri.parse(path));
-            if (in == null) throw new Exception("打不开已下载文件");
-            return in;
-        }
-        return new FileInputStream(path);
-    }
-
     private void deletePath(String path) {
         if (path == null || path.length() == 0) return;
         try {
@@ -367,7 +328,7 @@ public final class SongDownloadManager {
         return lastError;
     }
 
-    /** 最近一次提示（迁移开始/完成），由 UI 做去重。 */
+    /** 最近一次提示，由 UI 做去重。 */
     public String lastNotice() {
         return lastNotice;
     }
@@ -388,10 +349,6 @@ public final class SongDownloadManager {
         final String key = keyOf(song);
         if (isDownloaded(song)) {
             notifyNow();
-            return;
-        }
-        if (getMode() == MODE_PUBLIC && Build.VERSION.SDK_INT >= 30
-                && !Environment.isExternalStorageManager() && askRootOnce()) {
             return;
         }
         synchronized (active) {
@@ -448,6 +405,7 @@ public final class SongDownloadManager {
             song.localPath = location;
             song.addedAt = System.currentTimeMillis();
             synchronized (this) {
+                unavailable.remove(key);
                 downloaded.put(key, song);
                 cachedTotal = -1L;
                 saveIndex();
@@ -500,7 +458,29 @@ public final class SongDownloadManager {
         }
     }
 
-    private File uniqueRootFile(File dir, String name) {
+    /** Android 7–9 走应用外部目录，不要求全盘写入权限。 */
+    private String writeAppFile(Song song, String key, InputStream in,
+                                long total) throws Exception {
+        File dir = dir();
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new Exception("无法创建应用音乐目录");
+        File file = uniqueFile(dir, fileName(song));
+        try {
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                copy(in, out, key, total);
+            }
+            verifyDuration(song, file.getAbsolutePath());
+            MediaScannerConnection.scanFile(app,
+                    new String[]{file.getAbsolutePath()},
+                    new String[]{"audio/mpeg"}, null);
+            return file.getAbsolutePath();
+        } catch (Throwable t) {
+            try { file.delete(); } catch (Throwable ignored) { }
+            if (t instanceof Exception) throw (Exception) t;
+            throw new Exception(t.getMessage());
+        }
+    }
+
+    private File uniqueFile(File dir, String name) {
         File f = new File(dir, name);
         if (!f.exists()) return f;
         int dot = name.lastIndexOf('.');
@@ -515,6 +495,11 @@ public final class SongDownloadManager {
 
     private String writeToPublic(Song song, String key, InputStream in,
                                  long total) throws Exception {
+        // Android 7–9 还没有分区存储，MediaStore 不接受 RELATIVE_PATH，
+        // 直接写应用外部目录，文件管理器仍能看到 Android/data/yumi.music/files/Music/YUMI。
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return writeAppFile(song, key, in, total);
+        }
         // 用户授予“所有文件访问权限”后，直接写 /storage/emulated/0/YUMI MUSIC，
         // 这才是真正的根目录；未授权则走 MediaStore，由系统决定可见目录。
         if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
@@ -531,24 +516,9 @@ public final class SongDownloadManager {
             ContentValues v = new ContentValues();
             v.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName(song));
             v.put(MediaStore.MediaColumns.MIME_TYPE, "audio/mpeg");
-            // 先试 MediaStore.Files 的存储根目录（/storage/emulated/0/YUMI MUSIC）；
-            // 多数 ROM 会拒绝根目录写入，再退回 Downloads 集合。
-            v.put(MediaStore.MediaColumns.RELATIVE_PATH, SUB_DIR);
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/YUMI");
             v.put(MediaStore.MediaColumns.IS_PENDING, 1);
-            try {
-                uri = cr().insert(MediaStore.Files.getContentUri("external"), v);
-            } catch (Throwable ignored) {
-                uri = null;
-            }
-            if (uri == null) {
-                uri = cr().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
-            }
-            if (uri == null) {
-                // 部分 ROM 不允许根目录，退回系统 Download/YUMI MUSIC，至少不丢文件。
-                v.put(MediaStore.MediaColumns.RELATIVE_PATH,
-                        Environment.DIRECTORY_DOWNLOADS + "/" + SUB_DIR);
-                uri = cr().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
-            }
+            uri = cr().insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, v);
             if (uri == null) throw new Exception("媒体库拒绝写入");
 
             try (java.io.OutputStream out = cr().openOutputStream(uri, "w")) {
@@ -558,7 +528,7 @@ public final class SongDownloadManager {
             verifyDuration(song, uri.toString());
             ContentValues done = new ContentValues();
             done.put(MediaStore.MediaColumns.IS_PENDING, 0);
-            cr().update(uri, done, null, null);
+            if (cr().update(uri, done, null, null) != 1) throw new Exception("媒体库保存失败");
             return uri.toString();
         } catch (Throwable t) {
             if (uri != null) {
@@ -674,7 +644,7 @@ public final class SongDownloadManager {
         notifyNow();
     }
 
-    /** 关键状态（开始、成功、失败、删除、迁移）必须立刻通知，不能被节流吞掉。 */
+    /** 关键状态（开始、成功、失败、删除）必须立刻通知，不能被节流吞掉。 */
     private void notifyNow() {
         lastNotify = System.currentTimeMillis();
         Listener l = listener;

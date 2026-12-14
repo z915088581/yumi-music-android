@@ -80,7 +80,6 @@ public class MusicService extends Service {
     private String lastNotifKey = "";
     private String notifCoverUrl = "";
     private android.graphics.Bitmap notifCoverBitmap;
-    private static final int PI_IMMUTABLE = 0x04000000;
     // v163 嘟嘟桌面插件 / 方向盘按键：安卓4.4 生态的标准协议是 RemoteControlClient
     private android.media.RemoteControlClient remoteControl;
     private boolean hasAudioFocus = false;
@@ -302,32 +301,38 @@ public class MusicService extends Service {
 
     @SuppressWarnings("deprecation")
     private void registerMediaButtons() {
-        try {
-            audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
-            ComponentName cn = new ComponentName(getPackageName(),
-                    MediaButtonReceiver.class.getName());
-            if (android.os.Build.VERSION.SDK_INT < 21) {
-                audioManager.registerMediaButtonEventReceiver(cn);
+        audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
+        // 一些车机桌面仍读取旧接口。其注册失败不能连带取消音频焦点和媒体会话。
+        if (audioManager != null && remoteControl == null) {
+            try {
+                Intent mediaIntent = new Intent(Intent.ACTION_MEDIA_BUTTON)
+                        .setClass(this, MediaButtonReceiver.class);
+                // 系统需填充 EXTRA_KEY_EVENT。仅这个显式广播允许可变。
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                if (android.os.Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
+                PendingIntent pi = PendingIntent.getBroadcast(this, 0, mediaIntent, flags);
+                android.media.RemoteControlClient client = new android.media.RemoteControlClient(pi);
+                client.setPlaybackState(android.media.RemoteControlClient.PLAYSTATE_STOPPED);
+                audioManager.registerRemoteControlClient(client);
+                remoteControl = client;
+            } catch (RuntimeException e) {
+                YLog.log("RemoteControlClient: " + e);
             }
-
-            // RemoteControlClient：安卓4.4 车机桌面（含嘟嘟"通用音乐"协议）通过它读取
-            // 当前歌曲信息与播放状态；同时它是方向盘媒体键的标准路由目标
-            Intent mediaIntent = new Intent(Intent.ACTION_MEDIA_BUTTON);
-            mediaIntent.setComponent(cn);
-            PendingIntent pi = PendingIntent.getBroadcast(this, 0, mediaIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT);
-            remoteControl = new android.media.RemoteControlClient(pi);
-            remoteControl.setPlaybackState(android.media.RemoteControlClient.PLAYSTATE_STOPPED);
-            audioManager.registerRemoteControlClient(remoteControl);
-
+        }
+        if (focusListener == null) {
             focusListener = new AudioManager.OnAudioFocusChangeListener() {
                 public void onAudioFocusChange(int focusChange) {
-                    if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
+                    if (focusChange == AudioManager.AUDIOFOCUS_LOSS
+                            || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
                         hasAudioFocus = false;
-                        try { if (player != null && player.isPlaying()) { player.pause(); publishState(2); updateFloatUI(); } } catch (Throwable t) {}
-                    } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-                        hasAudioFocus = false;
-                        try { if (player != null && player.isPlaying()) { player.pause(); publishState(2); updateFloatUI(); } } catch (Throwable t) {}
+                        if (player != null && player.isPrepared() && !player.isPausedFlag()) {
+                            player.pause();
+                            publishState(2);
+                            updateFloatUI();
+                        }
+                    } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                        // Android 7 没有系统自动压低音量；导航播报期间由播放器处理。
+                        if (player != null) player.duckVolume();
                     } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
                         hasAudioFocus = true;
                         // 车机曾把媒体流压到 0 时，重获焦点后恢复输出音量
@@ -335,14 +340,11 @@ public class MusicService extends Service {
                     }
                 }
             };
-            audioManager.requestAudioFocus(focusListener,
-                    AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
-            hasAudioFocus = true;
-            if (android.os.Build.VERSION.SDK_INT >= 21) setupMediaSession();
-            mHandler.removeCallbacks(mediaRebind);
-            mHandler.postDelayed(mediaRebind, 15000);
-        } catch (Throwable e) {
         }
+        // 仅准备实际出声时申请焦点；打开应用或恢复暂停状态不应打断其他音源。
+        setupMediaSession();
+        mHandler.removeCallbacks(mediaRebind);
+        mHandler.postDelayed(mediaRebind, 15000);
     }
 
     /** v385：把当前歌曲和播放状态同步给 MediaSession，系统才会把媒体键路由过来。 */
@@ -632,8 +634,7 @@ public class MusicService extends Service {
         Song s = getCurrentSong();
         if (s != null) s.loading = false;
         // v163 车机桌面协议：播放前确保音频焦点在握，否则车机其他音源会把我们静音
-        requestFocusIfNeeded();
-        boolean startPaused = currentStartPaused;
+        boolean startPaused = currentStartPaused || !requestFocusIfNeeded();
         if (!startPaused) player.start();
         if (pendingSeekMs > 0) {
             int ps = pendingSeekMs;
@@ -656,17 +657,20 @@ public class MusicService extends Service {
 
     /** 播放前补请音频焦点（首次注册失败或曾被其他 App 抢走后重取） */
     @SuppressWarnings("deprecation")
-    private void requestFocusIfNeeded() {
-        if (hasAudioFocus) return;
+    private boolean requestFocusIfNeeded() {
+        if (hasAudioFocus) return true;
         try {
             if (audioManager == null)
                 audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
-            if (audioManager == null || focusListener == null) return;
+            if (audioManager == null || focusListener == null) return false;
             int r = audioManager.requestAudioFocus(focusListener,
                     AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
             hasAudioFocus = (r == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
-        } catch (Throwable t) {
+            if (hasAudioFocus && player != null) player.restoreVolume();
+        } catch (RuntimeException e) {
+            YLog.log("Audio focus: " + e);
         }
+        return hasAudioFocus;
     }
 
     private void onSongEnd() {
@@ -708,8 +712,15 @@ public class MusicService extends Service {
             return;
         }
         if (action == TrackEnd.REPEAT) {
-            player.seekTo(0);
-            player.start();
+            // 单曲循环：重新拿回焦点再起播，避免被其他音源静音后循环无声
+            forcedDirect = false;
+            try {
+                player.seekTo(0);
+                if (requestFocusIfNeeded()) player.start();
+                else { player.pause(); publishState(2); }
+            } catch (RuntimeException e) {
+                YLog.log("TrackEnd repeat: " + e);
+            }
             return;
         }
         next();
@@ -807,9 +818,13 @@ public class MusicService extends Service {
                 player.pause();
                 publishState(2);
             } else {
-                requestFocusIfNeeded();
-                player.start();
-                publishState(1);
+                if (requestFocusIfNeeded()) {
+                    player.start();
+                    publishState(1);
+                } else {
+                    player.pause();
+                    publishState(2);
+                }
             }
         } catch (Exception e) {}
         savePlaybackState();
@@ -1180,8 +1195,7 @@ public class MusicService extends Service {
         } catch (Throwable t) {
             YLog.log("startForeground: " + t);
             try {
-                Notification.Builder b = new Notification.Builder(this);
-                ensureNotificationChannel(b);
+                Notification.Builder b = notificationBuilder();
                 startForeground(1, b.setSmallIcon(R.drawable.ic_stat_blank)
                         .setContentTitle(" ")
                         .setContentText(" ")
@@ -1228,7 +1242,7 @@ public class MusicService extends Service {
         try {
             Intent i = new Intent(c, MusicService.class);
             i.setAction(CMD_REFRESH_NOTIF);
-            c.startService(i);
+            androidx.core.content.ContextCompat.startForegroundService(c, i);
         } catch (Throwable ignored) {
         }
     }
@@ -1249,27 +1263,25 @@ public class MusicService extends Service {
         }
     }
 
-    private void ensureNotificationChannel(Notification.Builder b) {
-        ensureNotificationChannel(b, "yumi_music", 2);
+    @SuppressWarnings("deprecation")
+    private Notification.Builder notificationBuilder() {
+        // 24/25 没有通知渠道，普通通知和前台服务兜底必须使用相同的分流。
+        if (android.os.Build.VERSION.SDK_INT < 26) return new Notification.Builder(this);
+        return OreoNotifications.builder(this);
     }
 
-    private void ensureNotificationChannel(Notification.Builder b, String channelId, int importance) {
-        if (android.os.Build.VERSION.SDK_INT < 26) return;
-        try {
-            Class<?> chCls = Class.forName("android.app.NotificationChannel");
-            java.lang.reflect.Constructor<?> ctor =
-                    chCls.getConstructor(String.class, CharSequence.class, int.class);
-            Object ch = ctor.newInstance(channelId, "YUMI MUSIC", Integer.valueOf(importance));
-            android.app.NotificationManager nm =
-                    (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-            if (nm != null) {
-                java.lang.reflect.Method m = android.app.NotificationManager.class.getMethod(
-                        "createNotificationChannel", chCls);
-                m.invoke(nm, ch);
+    @android.annotation.TargetApi(26)
+    private static final class OreoNotifications {
+        private static final String CHANNEL_ID = "yumi_music";
+
+        static Notification.Builder builder(Context context) {
+            android.app.NotificationManager manager =
+                    (android.app.NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager != null) {
+                manager.createNotificationChannel(new android.app.NotificationChannel(
+                        CHANNEL_ID, "YUMI MUSIC", android.app.NotificationManager.IMPORTANCE_LOW));
             }
-            Notification.Builder.class.getMethod("setChannelId", String.class)
-                    .invoke(b, channelId);
-        } catch (Throwable t) {
+            return new Notification.Builder(context, CHANNEL_ID);
         }
     }
 
@@ -1282,9 +1294,8 @@ public class MusicService extends Service {
         String title = s == null ? "YUMI MUSIC" : (s.name == null ? "YUMI MUSIC" : s.name);
         String artist = s == null ? "车载音乐运行中"
                 : (s.artist == null ? "" : s.artist);
-        Notification.Builder b = new Notification.Builder(this);
+        Notification.Builder b = notificationBuilder();
         if (rich) {
-            ensureNotificationChannel(b);
             // 通知 RemoteViews 有 Binder 事务大小限制，封面不能按 192dp 塞大图。
             int coverSize = (int) (64 * getResources().getDisplayMetrics().density);
             String coverUrl = s == null || s.picUrl == null ? "" : s.picUrl;
@@ -1353,7 +1364,6 @@ public class MusicService extends Service {
         } else {
             // 静默前台通知：透明图标、无文字、无声音，只用于保住 Service 不被系统回收。
             // 与媒体条共用同一通知渠道，避免同一个前台通知 id 切换渠道时旧通知残留。
-            ensureNotificationChannel(b);
             b.setSmallIcon(R.drawable.ic_stat_blank)
                     .setOngoing(true)
                     .setOnlyAlertOnce(true)
@@ -1486,8 +1496,10 @@ public class MusicService extends Service {
     private PendingIntent servicePendingIntent(int request, String action) {
         Intent i = new Intent(this, MusicService.class);
         i.setAction(action);
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (android.os.Build.VERSION.SDK_INT >= 31) flags |= PI_IMMUTABLE;
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            return PendingIntent.getForegroundService(this, request, i, flags);
+        }
         return PendingIntent.getService(this, request, i, flags);
     }
 
@@ -1502,8 +1514,7 @@ public class MusicService extends Service {
     private PendingIntent openAppPendingIntent() {
         Intent i = new Intent(this, yumi.music.app.YumiActivity.class);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (android.os.Build.VERSION.SDK_INT >= 31) flags |= PI_IMMUTABLE;
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
         return PendingIntent.getActivity(this, 100, i, flags);
     }
 

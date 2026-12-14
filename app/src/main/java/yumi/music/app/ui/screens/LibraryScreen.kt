@@ -346,7 +346,7 @@ fun MineScreen(
             3 -> {
                 item {
                     Text(
-                        text = "下载保存在系统音乐库 Music/YUMI，文件管理器可直接看到",
+                        text = "新下载保存在${downloads.dir}",
                         style = MaterialTheme.typography.bodySmall,
                         color = c.textFaint,
                     )
