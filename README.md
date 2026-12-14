@@ -1,6 +1,6 @@
-# YUMI MUSIC · Android 2.10.26
+# YUMI MUSIC · Android 2.10.27
 
-> 当前版本 **2.10.26** · [下载 APK](https://github.com/z915088581/yumi-music-android/releases/tag/v2.10.26)
+> 当前版本 **2.10.27** · [下载 APK](https://github.com/z915088581/yumi-music-android/releases/tag/v2.10.27)
 
 <p align="center">
   <img src="docs/preview/home.png" width="235" alt="首页" />
@@ -13,6 +13,13 @@
 </p>
 
 > 预览图按当前 Compose 主题与真实排版 1:1 绘制，用于展示界面结构；实际字体、玻璃折射与封面会因设备与歌曲不同。
+
+## 2.10.27 合并 PR #5 / #6（2026-12-14）
+
+- **PR #6 播放稳定性**：修复快速切换歌单串歌；短音频结束后正确重试，不再误判为试听；下载改用 `AudioTransfer` 统一校验，拒绝只返回部分内容的响应（不再把曲长或码率当成文件大小）
+- **PR #5 Android 7.0 适配**：`minSdk` 降到 24，Android 7–9 下载写入应用音乐目录，Android 10+ 仍走 MediaStore；窗口主题按 `values-v27` / `values-v28` 分级，旧系统不再引用新属性
+- **音频焦点修正**：仅在实际播放时申请焦点，打开应用或恢复暂停不再打断其他音源；车机 `RemoteControlClient` 注册失败不再连带取消媒体会话
+- **APK 体积变化**：`minSdk 24` 后 dex 改为压缩存储，安装包从 81.3 MB 降到 43.9 MB，功能不变
 
 ## 2.10.26 维护更新（2026-12-14）
 
