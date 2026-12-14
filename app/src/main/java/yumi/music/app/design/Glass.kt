@@ -1,5 +1,6 @@
 package yumi.music.app.design
 
+import android.os.Build
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -20,6 +21,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -191,6 +193,60 @@ private fun DrawScope.drawLiquidGlass(
         cornerRadius = corner,
         style = Stroke(1.dp.toPx()),
     )
+}
+
+/** The clear Dock keeps the interior free of tinted coatings; only the rim catches light. */
+@Composable
+internal fun clearDockSurface(dark: Boolean, radius: Dp, legacy: LegacyDock?): Modifier? {
+    val backdrop = LocalGlassBackdrop.current
+    if (LocalGlassStyle.current != GlassStyle.Clear) return null
+    val shape = RoundedCornerShape(radius)
+    val strength = 0.85f
+    val optics = legacy?.surface ?: if (backdrop != null) {
+        Modifier.drawPlainBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            effects = {
+                blur(2.5.dp.toPx())
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    lens(
+                        refractionHeight = 26.dp.toPx(),
+                        refractionAmount = 34.dp.toPx() * strength,
+                        depthEffect = true,
+                        chromaticAberration = true,
+                    )
+                }
+            },
+        )
+    } else Modifier
+
+    return Modifier
+        .shadow(3.dp, shape, clip = true)
+        // The ambient recording omits its opaque base; keep it UNDER the lens rather
+        // than whitening the captured content. It also backs the first, uncaptured frame.
+        .background(yumiColors.background)
+        .then(optics)
+        .drawWithCache {
+            val stroke = 1.dp.toPx()
+            val inset = stroke * 0.5f
+            val rim = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = if (dark) 0.37f else 0.64f),
+                0.30f to Color.White.copy(alpha = if (dark) 0.10f else 0.19f),
+                1f to (if (dark) Color.White else Color.Black).copy(alpha = 0.15f),
+            )
+            val outlineRadius = (radius.toPx() - inset).coerceAtLeast(0f)
+            onDrawBehind {
+                if (size.width > stroke && size.height > stroke) {
+                    drawRoundRect(
+                        brush = rim,
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - stroke, size.height - stroke),
+                        cornerRadius = CornerRadius(outlineRadius),
+                        style = Stroke(stroke),
+                    )
+                }
+            }
+        }
 }
 
 /**

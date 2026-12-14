@@ -122,6 +122,7 @@ fun MineScreen(
 ) {
     val c = yumiColors
     val listState = rememberLazyListState()
+    yumi.music.app.design.TrackLegacyDock(listState)
     val scope = rememberCoroutineScope()
     var section by rememberSaveable { mutableIntStateOf(0) }
     var showCreate by remember { mutableStateOf(false) }
