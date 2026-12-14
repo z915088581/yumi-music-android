@@ -23,6 +23,7 @@ import org.json.JSONObject
 import yumi.music.Api
 import yumi.music.CloudAccount
 import yumi.music.EffectPresets
+import yumi.music.LatestRequest
 import yumi.music.MiyoDirectory
 import yumi.music.PlaylistImporter
 import yumi.music.SongDownloadManager
@@ -163,6 +164,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     private val _importPlaylist = MutableStateFlow(ImportPlaylistUiState())
     val importPlaylist: StateFlow<ImportPlaylistUiState> = _importPlaylist.asStateFlow()
 
+    private val detailRequests = LatestRequest()
     private val _detail = MutableStateFlow<CollectionDetail?>(null)
     val detail: StateFlow<CollectionDetail?> = _detail.asStateFlow()
 
@@ -705,41 +707,46 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openDetail(detail: CollectionDetail) {
+        detailRequests.cancel()
         _detail.value = detail
     }
 
     /** 从搜索结果的歌手分组进入歌手页：复用详情页，只换头图、标题和曲目。 */
     fun openArtist(name: String, songs: List<Song>, cover: String) {
         if (name.isBlank() || songs.isEmpty()) return
-        _detail.value = CollectionDetail(
+        openDetail(CollectionDetail(
             title = name,
             label = "Artist",
             subtitle = "歌手 · ${songs.size} 首",
             cover = cover,
             songs = songs,
-        )
+        ))
     }
 
     fun openLocalPlaylist(name: String) {
-        _detail.value = CollectionDetail(
+        val songs = repository.playlistSongs(name)
+        openDetail(CollectionDetail(
             title = name,
             subtitle = "我的歌单",
-            cover = repository.playlistSongs(name).firstOrNull()?.picUrl.orEmpty(),
-            songs = repository.playlistSongs(name),
+            cover = songs.firstOrNull()?.picUrl.orEmpty(),
+            songs = songs,
             localPlaylist = name,
-        )
+        ))
     }
 
     fun openRemotePlaylist(item: CatalogItem) {
-        _detail.value = CollectionDetail(
+        val request = detailRequests.begin()
+        val pending = CollectionDetail(
             title = item.name ?: "歌单",
             subtitle = item.desc ?: "",
             cover = item.picUrl ?: "",
             loading = true,
         )
+        _detail.value = pending
         viewModelScope.launch {
             val songs = repository.loadPlaylistSongs(item.id)
-            _detail.value = _detail.value?.copy(
+            if (!request.isCurrent) return@launch
+            _detail.value = pending.copy(
                 songs = songs,
                 loading = false,
                 error = if (songs.isEmpty()) "这个歌单暂时无法加载" else null,
@@ -748,6 +755,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeDetail() {
+        detailRequests.cancel()
         _detail.value = null
     }
 
@@ -999,7 +1007,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     fun removePlaylist(name: String) {
         repository.removePlaylist(name)
         refreshLibrary()
-        _detail.value = null
+        closeDetail()
         _messages.tryEmit("已删除歌单「$name」")
     }
 

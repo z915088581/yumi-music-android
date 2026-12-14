@@ -130,6 +130,7 @@ public class MainActivity extends Activity {
     private Runnable recommendRefreshTask;
     private String webPage = "pageMain"; // HTML 当前显示的页面（pageMain 允许左右滑切 Tab）
     private int listMode = MODE_SONGS;
+    private final LatestRequest detailRequests = new LatestRequest();
     private boolean inDetail = false;
     private int detailType = 0;
     private long detailId = 0;
@@ -6153,6 +6154,7 @@ public class MainActivity extends Activity {
     }
 
     private void openMyPlaylist(String name) {
+        detailRequests.cancel();
         try { pullCloudSnapshot(false); } catch (Throwable ignored) { }
         mineInList = true;
         currentMinePlaylistName = name == null ? "" : name;
@@ -6357,6 +6359,7 @@ public class MainActivity extends Activity {
     }
 
     private void showMinePanel() {
+        detailRequests.cancel();
         mineInList = false;
         updateFavSortButton();
         // v268：「我的」必须落在内容区 frameContent 里，不能被摘出去顶到整页
@@ -8923,6 +8926,7 @@ public class MainActivity extends Activity {
     // ================= 内容区 =================
 
     private void switchTab(final int tab) {
+        detailRequests.cancel();
         // 每次切页都把当前 accent 重新灌给列表适配器；ListView 复用 convertView 时
         // 不能依赖上一次 notifyDataSetChanged 的旧 Bitmap（v300 修复歌曲行青绿爱心）。
         if (songAdapter != null) songAdapter.setAccent(accent);
@@ -9094,6 +9098,7 @@ public class MainActivity extends Activity {
     }
 
     private void showMine() {
+        detailRequests.cancel();
         setMineButtons();
         updateFavSortButton();
         if (mineMode == MINE_FAV) {
@@ -9158,6 +9163,7 @@ public class MainActivity extends Activity {
     private static final int[] SLEEP_RAW = {R.raw.sleep_rain, R.raw.sleep_ocean, R.raw.sleep_night, R.raw.sleep_stream, R.raw.sleep_fire, R.raw.sleep_forest, R.raw.sleep_piano};
 
     private void enterSleep() {
+        detailRequests.cancel();
         mineInList = true;
         mineMode = MINE_SLEEP;
         if (minePanel != null) minePanel.setVisibility(View.GONE);
@@ -11980,6 +11986,7 @@ public class MainActivity extends Activity {
         songs.clear();
         songAdapter.setData(songs);
         tvListTitle.setText(a.name + " · 加载中…");
+        final LatestRequest.Ticket detail = detailRequests.begin();
         new Thread(new Runnable() {
             public void run() {
                 try {
@@ -11988,6 +11995,7 @@ public class MainActivity extends Activity {
                     detailTrace = "OK 歌曲=" + r.size();
                     handler.post(new Runnable() {
                         public void run() {
+                            if (!detail.isCurrent()) return;
                             // v154：用户已切走/在我的页/我的二级列表时不覆盖详情 UI（纯原生 currentTab 可靠）
                             // v335：已按返回键退出该歌手详情时，迟到的请求结果不能再把歌手网格顶掉。
                             if (!inDetail || detailId != a.id
@@ -12021,6 +12029,7 @@ public class MainActivity extends Activity {
                     detailTrace = "失败:" + e;
                     handler.post(new Runnable() {
                         public void run() {
+                            if (!detail.isCurrent()) return;
                             if (!inDetail || detailId != a.id) return;
                             tvListTitle.setText(a.name + " · 加载失败");
                             inDetail = true;
@@ -12637,6 +12646,9 @@ public class MainActivity extends Activity {
         listView.setAdapter(songAdapter);
         tvListTitle.setText("加载中…");
 
+        final LatestRequest.Ticket detail = detailRequests.begin();
+        songs.clear();
+        if (songAdapter != null) songAdapter.setData(songs);
         new Thread(new Runnable() {
             public void run() {
                 List<Song> tmp;
@@ -12649,6 +12661,7 @@ public class MainActivity extends Activity {
                 final List<Song> r = tmp;
                 handler.post(new Runnable() {
                     public void run() {
+                        if (!detail.isCurrent()) return;
                         if (!inDetail) return;
                         if (mineInList
                                 || (minePanel != null && minePanel.getVisibility() == View.VISIBLE)) {
@@ -12676,12 +12689,16 @@ public class MainActivity extends Activity {
     /** 按 id 直接加载歌单详情并推送到 WebView（不依赖列表索引） */
     private void loadPlaylistDetailById(final long id, final String name) {
         tvListTitle.setText("歌单 · 加载中…");
+        final LatestRequest.Ticket detail = detailRequests.begin();
+        songs.clear();
+        if (songAdapter != null) songAdapter.setData(songs);
         new Thread(new Runnable() {
             public void run() {
                 try {
                     final List<Song> r = Api.getPlaylistDetail(id);
                     handler.post(new Runnable() {
                         public void run() {
+                            if (!detail.isCurrent()) return;
                             if (r == null || r.isEmpty()) {
                                 tvListTitle.setText("歌单为空或加载失败");
                                 pushError("歌单加载失败，请检查网络后重试");
@@ -12707,6 +12724,7 @@ public class MainActivity extends Activity {
                 } catch (final Exception e) {
                     handler.post(new Runnable() {
                         public void run() {
+                            if (!detail.isCurrent()) return;
                             tvListTitle.setText("歌单加载失败");
                             pushError("歌单加载失败，请检查网络后重试");
                         }
@@ -12723,6 +12741,7 @@ public class MainActivity extends Activity {
         YLog.log("详情:电台 djAt=" + position + " id=" + d.id + " " + d.name);
         detailTrace = "加载中 id=" + d.id + " " + d.name;
         tvListTitle.setText(d.name + " · 加载中…");
+        final LatestRequest.Ticket detail = detailRequests.begin();
         new Thread(new Runnable() {
             public void run() {
                 try {
@@ -12731,6 +12750,7 @@ public class MainActivity extends Activity {
                     detailTrace = "OK 歌曲=" + r.size();
                     handler.post(new Runnable() {
                         public void run() {
+                            if (!detail.isCurrent()) return;
                             // v154：切走/在我的页时不覆盖
                             if (mineInList
                                     || (minePanel != null && minePanel.getVisibility() == View.VISIBLE)
@@ -12758,6 +12778,7 @@ public class MainActivity extends Activity {
                     detailTrace = "失败:" + e;
                     handler.post(new Runnable() {
                         public void run() {
+                            if (!detail.isCurrent()) return;
                             tvListTitle.setText(d.name + " · 加载失败");
                             pushError("电台节目加载失败，请检查网络后重试");
                         }
@@ -12867,6 +12888,7 @@ public class MainActivity extends Activity {
 
     /** 回到首页根：收起浮层，切回推荐首屏 */
     private void goHomeRoot() {
+        detailRequests.cancel();
         try {
             if (mvOverlay != null && mvOverlay.getVisibility() == View.VISIBLE) closeMvOverlay();
             if (layoutSkinOverlay != null && layoutSkinOverlay.getVisibility() == View.VISIBLE) closeSkinOverlayPage();
@@ -12943,7 +12965,9 @@ public class MainActivity extends Activity {
         return super.dispatchTouchEvent(ev);
     }
 
-    private void goBack() {        inDetail = false;
+    private void goBack() {
+        detailRequests.cancel();
+        inDetail = false;
         btnBack.setVisibility(View.GONE);
         updateFavSortButton();
         if (btnDetailFav != null) btnDetailFav.setVisibility(View.GONE);
@@ -13725,8 +13749,7 @@ public class MainActivity extends Activity {
                 .setPositiveButton("全删", new android.content.DialogInterface.OnClickListener() {
                     public void onClick(android.content.DialogInterface d, int which) {
                         MusicService.clearAllCache(MainActivity.this);
-                        MusicService.urlCache.clear();
-                        MusicService.urlCacheTime.clear();
+                        MusicService.clearUrlCache();
                         if (toplistCache != null) toplistCache.clear();
                         CoverCache.clear();
                         updateCacheInfo();

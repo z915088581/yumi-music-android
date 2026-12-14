@@ -22,10 +22,8 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import com.bubblewater.audiofx.integration.Media3FxProcessor;
 
 import java.io.File;
-import java.io.FileOutputStream;
+import java.io.InterruptedIOException;
 import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 
 /**
  * 播放内核：media3 / ExoPlayer，只播本地缓存文件。
@@ -73,9 +71,6 @@ public class SysPlayer {
 
     public void setListener(Listener l) { listener = l; }
 
-    /** 兼容旧接口：新内核按整首缓存，不再按字节判断试听 */
-    public void setExpectedBytes(long b) { }
-
     public void setDurationHint(int ms) { if (ms > 0) durationHintMs = ms; }
 
     /** 切换 bwaudiofx 预设；播放中即时生效（内部 50 ms 交叉淡入）。 */
@@ -112,8 +107,17 @@ public class SysPlayer {
         resetSourceState();
     }
 
+    private synchronized void invalidateRequest() {
+        token++;
+        if (dlThread != null) dlThread.interrupt();
+        dlThread = null;
+    }
+
     private void resetSourceState() {
-        this.token++;
+        invalidateRequest();
+        durationHintMs = 0;
+        downloadedBytes = 0;
+        totalBytes = 0;
         this.prepared = false;
         this.completed = false;
         this.error = false;
@@ -127,6 +131,10 @@ public class SysPlayer {
     }
 
     public void prepareAsync() {
+        prepareAsync(false);
+    }
+
+    void prepareAsync(boolean refresh) {
         if (fileUri != null) {
             if (!uriExists(fileUri)) { fail(); return; }
             openFile();
@@ -138,14 +146,16 @@ public class SysPlayer {
             openFile();
             return;
         }
-        java.io.File ok = new java.io.File(file.getAbsolutePath() + ".ok");
-        if (ok.exists() && file.exists() && file.length() > 102400) {
+        if (!refresh && AudioTransfer.cached(file)) {
+            downloadDone = true;
             openFile();
             return;
         }
-        dlThread = new Thread(new Runnable() {
-            public void run() { downloadAll(); }
-        });
+        // 在调度前捕获来源。旧线程晚启动时不能读到新歌的 token、链接或缓存路径。
+        final int my = token;
+        final File target = file;
+        final String source = url;
+        dlThread = new Thread(() -> downloadAll(my, target, source));
         dlThread.start();
     }
 
@@ -243,63 +253,36 @@ public class SysPlayer {
 
     // ---------- 下载（整首） ----------
 
-    private void downloadAll() {
-        final int my = token;
-        boolean ok = false;
-        HttpURLConnection conn = null;
-        InputStream in = null;
-        FileOutputStream out = null;
-        try {
-            File tmp = new File(file.getAbsolutePath() + ".part");
-            try { if (tmp.exists()) tmp.delete(); } catch (Throwable ig) {}
-            // v267：yumi_cache 目录没人建过（清缓存/新装后必现），FileOutputStream 直接抛
-            // FileNotFoundException，所有歌都下载失败、表现就是「点了不播」。
-            File parent = tmp.getParentFile();
-            if (parent != null && !parent.exists()) parent.mkdirs();
-            conn = (HttpURLConnection) new URL(url).openConnection();
-            conn.setConnectTimeout(15000);
-            conn.setReadTimeout(30000);
-            conn.setInstanceFollowRedirects(true);
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 4.2; YumiMusic)");
-            int code = conn.getResponseCode();
-            if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
-            int len = conn.getContentLength();
-            if (len > 0) totalBytes = len;
-            in = conn.getInputStream();
-            out = new FileOutputStream(tmp);
-            byte[] buf = new byte[16384];
-            int n;
-            long got = 0;
-            while ((n = in.read(buf)) > 0) {
-                if (stopped || my != token) { out.flush(); throw new Exception("被取消"); }
-                out.write(buf, 0, n);
-                got += n;
-                downloadedBytes = got;
-            }
-            out.close(); out = null;
-            in.close(); in = null;
-            if (got <= 0) throw new Exception("空文件");
-            if (file.exists()) file.delete();
-            if (!tmp.renameTo(file)) throw new Exception("改名失败");
-            FileOutputStream of = new FileOutputStream(new File(file.getAbsolutePath() + ".ok"));
-            of.write(1);
-            of.close();
-            ok = true;
-            YLog.log("SysPlayer 整首缓存完成 " + got + " 字节");
-        } catch (Throwable t) {
-            YLog.log("SysPlayer 下载失败: " + t);
-        } finally {
-            try { if (out != null) out.close(); } catch (Throwable ig) {}
-            try { if (in != null) in.close(); } catch (Throwable ig) {}
-            try { if (conn != null) conn.disconnect(); } catch (Throwable ig) {}
-            downloadDone = true;
-        }
+    private void downloadAll(int my, File target, String source) {
         if (my != token || stopped) return;
-        if (!ok) { fail(); return; }
-        downloadedBytes = file.length();
-        totalBytes = (int) Math.min(file.length(), 0x7FFFFFFF);
-        main.post(new Runnable() {
-            public void run() { if (my == token && !stopped) openFile(); }
+        try {
+            AudioTransfer.fetch(source, target, 15000, 30000, (got, total) -> {
+                synchronized (SysPlayer.this) {
+                    if (my != token || stopped) throw new InterruptedIOException("被取消");
+                    downloadedBytes = got;
+                    totalBytes = (int) Math.max(0, Math.min(total, Integer.MAX_VALUE));
+                }
+            }, part -> {
+                synchronized (SysPlayer.this) {
+                    if (my != token || stopped) throw new InterruptedIOException("被取消");
+                    AudioTransfer.publish(part, target);
+                }
+            });
+        } catch (Exception e) {
+            if (my != token || stopped) return;
+            YLog.log("SysPlayer 下载失败: " + e);
+            main.post(() -> {
+                if (my != token || stopped) return;
+                downloadDone = true;
+                fail();
+            });
+            return;
+        }
+        main.post(() -> {
+            if (my != token || stopped) return;
+            downloadDone = true;
+            totalBytes = (int) Math.min(downloadedBytes, Integer.MAX_VALUE);
+            openFile();
         });
     }
 
@@ -405,11 +388,12 @@ public class SysPlayer {
 
     public void stop() {
         stopped = true;
+        invalidateRequest();
         try { if (player != null) player.stop(); } catch (Throwable ig) {}
     }
 
     public void reset() {
-        token++;
+        invalidateRequest();
         stopped = true;
         releasePlayer();
         prepared = false; completed = false; error = false; paused = false;
@@ -420,7 +404,7 @@ public class SysPlayer {
 
     public void release() {
         stopped = true;
-        token++;
+        invalidateRequest();
         releasePlayer();
     }
 

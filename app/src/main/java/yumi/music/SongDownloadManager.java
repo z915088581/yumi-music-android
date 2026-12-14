@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
+import android.media.MediaMetadataRetriever;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -441,11 +442,9 @@ public final class SongDownloadManager {
                     code = conn.getResponseCode();
                 }
             }
-            if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
-            long total = conn.getContentLengthLong();
-            long expected = MusicService.expectedMinBytes(song);
+            long total = AudioTransfer.length(conn);
             in = conn.getInputStream();
-            String location = writeToPublic(song, key, in, total, expected);
+            String location = writeToPublic(song, key, in, total);
             song.localPath = location;
             song.addedAt = System.currentTimeMillis();
             synchronized (this) {
@@ -481,29 +480,23 @@ public final class SongDownloadManager {
 
     /** 有 All Files Access 时的真实根目录写入，返回绝对路径供播放内核直接读。 */
     private String writeRootFile(Song song, String key, InputStream in,
-                                 long total, long expected) throws Exception {
+                                 long total) throws Exception {
         File dir = new File(Environment.getExternalStorageDirectory(), SUB_DIR);
         if (!dir.exists() && !dir.mkdirs()) throw new Exception("无法创建根目录 YUMI MUSIC");
         File file = uniqueRootFile(dir, fileName(song));
-        FileOutputStream out = null;
         try {
-            out = new FileOutputStream(file);
-            long written = copy(in, out, key, total, expected);
-            out.flush();
-            if (written < expected * 6 / 10) {
-                throw new Exception("文件不完整（" + written + " B）");
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                copy(in, out, key, total);
             }
+            verifyDuration(song, file.getAbsolutePath());
             MediaScannerConnection.scanFile(app,
                     new String[]{file.getAbsolutePath()},
                     new String[]{"audio/mpeg"}, null);
             return file.getAbsolutePath();
         } catch (Throwable t) {
-            try { if (out != null) out.close(); } catch (Throwable ignored) { }
             try { file.delete(); } catch (Throwable ignored) { }
             if (t instanceof Exception) throw (Exception) t;
             throw new Exception(t.getMessage());
-        } finally {
-            try { if (out != null) out.close(); } catch (Throwable ignored) { }
         }
     }
 
@@ -521,12 +514,12 @@ public final class SongDownloadManager {
     }
 
     private String writeToPublic(Song song, String key, InputStream in,
-                                 long total, long expected) throws Exception {
+                                 long total) throws Exception {
         // 用户授予“所有文件访问权限”后，直接写 /storage/emulated/0/YUMI MUSIC，
         // 这才是真正的根目录；未授权则走 MediaStore，由系统决定可见目录。
         if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
             try {
-                return writeRootFile(song, key, in, total, expected);
+                return writeRootFile(song, key, in, total);
             } catch (Throwable t) {
                 // 已经读走了一部分输入流，不能再换目录重写；直接报错让用户重试。
                 if (t instanceof Exception) throw (Exception) t;
@@ -558,18 +551,11 @@ public final class SongDownloadManager {
             }
             if (uri == null) throw new Exception("媒体库拒绝写入");
 
-            java.io.OutputStream out = cr().openOutputStream(uri, "w");
-            if (out == null) throw new Exception("打不开媒体库文件");
-            long written;
-            try {
-                written = copy(in, out, key, total, expected);
-                out.flush();
-            } finally {
-                try { out.close(); } catch (Throwable ignored) { }
+            try (java.io.OutputStream out = cr().openOutputStream(uri, "w")) {
+                if (out == null) throw new Exception("打不开媒体库文件");
+                copy(in, out, key, total);
             }
-            if (written < expected * 6 / 10) {
-                throw new Exception("文件不完整（" + written + " B）");
-            }
+            verifyDuration(song, uri.toString());
             ContentValues done = new ContentValues();
             done.put(MediaStore.MediaColumns.IS_PENDING, 0);
             cr().update(uri, done, null, null);
@@ -583,30 +569,36 @@ public final class SongDownloadManager {
         }
     }
 
-    /** 写流并上报进度，返回写入字节数。 */
-    private long copy(InputStream in, java.io.OutputStream out,
-                      String key, long total, long expected) throws Exception {
-        byte[] buf = new byte[16384];
-        long read = 0;
-        int n;
-        long lastTick = 0L;
-        while ((n = in.read(buf)) > 0) {
-            out.write(buf, 0, n);
-            read += n;
-            long now = System.currentTimeMillis();
-            if (now - lastTick > 240) {
+    /** 时长元数据可读时，拒绝明显的试听片段；无法读取时仍以传输结果为准。 */
+    private void verifyDuration(Song song, String path) throws Exception {
+        if (song.durationMs <= 60_000) return;
+        long actual;
+        MediaMetadataRetriever metadata = new MediaMetadataRetriever();
+        try {
+            if (isContent(path)) metadata.setDataSource(app, Uri.parse(path));
+            else metadata.setDataSource(path);
+            actual = Long.parseLong(metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+        } catch (RuntimeException ignored) {
+            return;
+        } finally {
+            try { metadata.release(); } catch (Exception ignored) { }
+        }
+        if (actual > 0 && TrackEnd.tooShort(song.durationMs, actual)) {
+            throw new Exception("文件不完整（仅 " + actual / 1000 + " 秒）");
+        }
+    }
+
+    private void copy(InputStream in, java.io.OutputStream out, String key, long total) throws Exception {
+        AudioTransfer.copy(in, out, total, new AudioTransfer.Progress() {
+            private long lastTick;
+            @Override public void update(long written, long length) {
+                long now = System.currentTimeMillis();
+                if (length <= 0 || now - lastTick <= 240) return;
                 lastTick = now;
-                float p;
-                if (total > 0) {
-                    p = Math.min(0.99f, (float) read / (float) total);
-                } else {
-                    p = Math.min(0.99f, (float) read / (float) Math.max(expected, 1L));
-                }
-                progress.put(key, p);
+                progress.put(key, Math.min(0.99f, (float) written / length));
                 notifyListener();
             }
-        }
-        return read;
+        });
     }
 
     private HttpURLConnection open(String url) throws Exception {
@@ -616,6 +608,7 @@ public final class SongDownloadManager {
         c.setInstanceFollowRedirects(true);
         c.setRequestProperty("User-Agent", UA);
         c.setRequestProperty("Accept", "*/*");
+        c.setRequestProperty("Accept-Encoding", "identity");
         return c;
     }
 
@@ -627,7 +620,7 @@ public final class SongDownloadManager {
         InputStream in = openRead(oldPath);
         String newPath;
         try {
-            newPath = writeToPublic(song, keyOf(song), in, size, size);
+            newPath = writeToPublic(song, keyOf(song), in, size);
         } finally {
             try { in.close(); } catch (Throwable ignored) { }
         }

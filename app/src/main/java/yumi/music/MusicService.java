@@ -48,6 +48,7 @@ public class MusicService extends Service {
     public static final int MODE_SHUFFLE = 2;  // 随机播放
 
     private SysPlayer player;
+    private final LatestRequest playRequests = new LatestRequest();
     private final List<Song> playlist = new ArrayList<Song>();
     private int currentIndex = -1;
     private boolean loading = false;
@@ -140,21 +141,30 @@ public class MusicService extends Service {
     /** v404：全 App 同一时间只允许一个完整文件下载，避免预缓存和自动缓存同时抓同一首。 */
     private static final Object DOWNLOAD_LOCK = new Object();
 
-    public static String urlCacheGet(long id) {
+    public static synchronized String urlCacheGet(long id) {
         Long t = urlCacheTime.get(id);
         if (t == null) return null;
         if (System.currentTimeMillis() - t.longValue() > URL_TTL) {
-            urlCache.remove(id);
-            urlCacheTime.remove(id);
+            urlCacheRemove(id);
             return null;
         }
         return urlCache.get(id);
     }
 
-    public static void urlCachePut(long id, String u) {
+    public static synchronized void urlCachePut(long id, String u) {
         if (u == null || u.length() == 0) return;
         urlCache.put(id, u);
         urlCacheTime.put(id, System.currentTimeMillis());
+    }
+
+    private static synchronized void urlCacheRemove(long id) {
+        urlCache.remove(id);
+        urlCacheTime.remove(id);
+    }
+
+    public static synchronized void clearUrlCache() {
+        urlCache.clear();
+        urlCacheTime.clear();
     }
 
     public class LocalBinder extends Binder {
@@ -205,31 +215,6 @@ public class MusicService extends Service {
             cacheKeepMin = ss.getCacheKeepMin();
         } catch (Throwable t) { }
         try { player.setEffect(effectMode); } catch (Throwable t) { }
-        player.setListener(new SysPlayer.Listener() {
-            public void onPrepared() {
-                mHandler.post(new Runnable() {
-                    public void run() {
-                        onReady();
-                    }
-                });
-            }
-
-            public void onCompletion() {
-                mHandler.post(new Runnable() {
-                    public void run() {
-                        onSongEnd();
-                    }
-                });
-            }
-
-            public void onError() {
-                mHandler.post(new Runnable() {
-                    public void run() {
-                        onPlayError();
-                    }
-                });
-            }
-        });
         startAsForeground();
         registerMediaButtons();
         startWatchdog();
@@ -505,11 +490,39 @@ public class MusicService extends Service {
         updateStatusNotification(false);
     }
 
+    private void cancelPlaybackRequest() {
+        playRequests.cancel();
+        Song previous = getCurrentSong();
+        if (previous != null) previous.loading = false;
+        loading = false;
+        try { player.reset(); } catch (Exception ignored) {}
+    }
+
+    private void preparePlayer(final LatestRequest.Ticket request, boolean bypassCache) {
+        // 内核本身会过滤过期事件，二次投递到服务主线程时也要用原请求复核。
+        player.setListener(new SysPlayer.Listener() {
+            public void onPrepared() {
+                mHandler.post(request.guard(MusicService.this::onReady));
+            }
+
+            public void onCompletion() {
+                mHandler.post(request.guard(MusicService.this::onSongEnd));
+            }
+
+            public void onError() {
+                mHandler.post(request.guard(MusicService.this::onPlayError));
+            }
+        });
+        player.prepareAsync(bypassCache);
+    }
+
     public void setList(List<Song> list) {
         if (list == null) return;
         // 先拷贝再清空：调用方可能把 getList() 返回的内部队列原样传回来，
         // 直接 clear 会把入参也清空，导致后续 playIndex 越界、界面变成「还没有播放」。
         ArrayList<Song> copy = new ArrayList<>(list);
+        cancelPlaybackRequest();
+        clearRestoreState();
         playlist.clear();
         playlist.addAll(copy);
         currentIndex = -1;
@@ -524,6 +537,9 @@ public class MusicService extends Service {
      *  自研内核：网络歌边下边播（缓冲 1-2 秒出声），缓存完整则直接播本地，无 30 秒限制 */
     public void playIndex(final int index, final boolean fresh) {
         if (index < 0 || index >= playlist.size()) return;
+        cancelPlaybackRequest();
+        final LatestRequest.Ticket request = playRequests.begin();
+        if (fresh) clearRestoreState();
         currentIndex = index;
         int startSeek = restoreSeekMs;
         boolean startPaused = restorePaused;
@@ -535,16 +551,15 @@ public class MusicService extends Service {
         // 切歌即同步到车机桌面（嘟嘟插件），不必等解码就绪
         publishNow(song);
         publishState(0);
-        forcedDirect = false;
         if (fresh) {
+            forcedDirect = false;
             retryLevel = Api.getQualityPref();
             autoRetryCount = 0;
         }
         loading = true;
         song.failed = false;
         song.loading = true;
-        if (fresh) retryLevel = Api.getQualityPref();
-        try { player.reset(); } catch (Exception e) {}
+        final int level = retryLevel;
         if (!restoringPlayback) savePlaybackState();
 
         new Thread(new Runnable() {
@@ -555,7 +570,7 @@ public class MusicService extends Service {
                     if (url == null || url.length() == 0) {
                         // 按 Song.source 走对应官方接口；失败时 SourceHub 会跨源匹配
                         try {
-                            url = Api.getPlayUrl(song, retryLevel);
+                            url = Api.getPlayUrl(song, level);
                         } catch (Exception e) {
                             url = "";
                         }
@@ -564,8 +579,8 @@ public class MusicService extends Service {
                 final String furl = url;
                 mHandler.post(new Runnable() {
                     public void run() {
+                        if (!request.isCurrent()) return;
                         song.loading = false;
-                        if (currentIndex != index) return;
                         if (furl == null || furl.length() == 0) {
                             // v393：第一次全链为空时不再直接把歌标失败。自动补一次直连，
                             // 800ms 后重试；用户不用再手动切走再切回来。
@@ -573,14 +588,10 @@ public class MusicService extends Service {
                                 autoRetryCount++;
                                 song.loading = true;
                                 loading = true;
-                                mHandler.postDelayed(new Runnable() {
-                                    public void run() {
-                                        if (currentIndex == index) {
-                                            forcedDirect = true;
-                                            playIndexDirect(index, retryLevel);
-                                        }
-                                    }
-                                }, 800);
+                                mHandler.postDelayed(request.guard(() -> {
+                                    forcedDirect = true;
+                                    playIndexDirect(index, level);
+                                }), 800);
                                 return;
                             }
                             loading = false;
@@ -592,21 +603,8 @@ public class MusicService extends Service {
                         try {
                             player.reset();
                             if (furl.startsWith("http")) {
-                                // 缓存完整 → 播本地；否则边下边播
-                                java.io.File cf = cacheFile(song);
-                                java.io.File ok = cacheOkFile(song);
-                                // v234：缓存命中只看 .ok 标记 + 文件非空。
-                                // 原来用 cf.length() >= expectedMinBytes(song) 判断，而那个值是
-                                // 按 20KB/s（160kbps）估的，128kbps 的歌长度永远"不够" → 缓存早就完整的
-                                // 歌每次播放都重新下载，拖动进度条自然像在"加载缓存"。
-                                if (ok.exists() && cf.exists() && cf.length() > 102400) {
-                                    player.setSource(null, cf);
-                                    player.setDurationHint((int) song.durationMs);
-                                } else {
-                                    player.setSource(furl, cf);
-                                    player.setExpectedBytes(expectedMinBytes(song));
-                                    player.setDurationHint((int) song.durationMs);
-                                }
+                                player.setSource(furl, cacheFile(song));
+                                player.setDurationHint((int) song.durationMs);
                             } else if (furl.startsWith("content://")) {
                                 // 下载到系统音乐库的歌：MediaStore 只给 content URI
                                 player.setSourceUri(android.net.Uri.parse(furl));
@@ -615,7 +613,7 @@ public class MusicService extends Service {
                             }
                             player.setStartPaused(currentStartPaused);
                             loading = true;
-                            player.prepareAsync();
+                            preparePlayer(request, false);
                         } catch (Exception e) {
                             loading = false;
                             song.failed = true;
@@ -629,7 +627,7 @@ public class MusicService extends Service {
 
     /** 播放就绪：开始播放 + 边听边存 + 预缓存 */
     private void onReady() {
-        forcedDirect = false;
+        // 准备就绪不代表整首播放成功；只有切换歌曲才重置重试次数。
         loading = false;
         Song s = getCurrentSong();
         if (s != null) s.loading = false;
@@ -649,7 +647,7 @@ public class MusicService extends Service {
         if (s != null) {
             publishNow(s);
             publishState(startPaused ? 2 : 1);
-            if (saveOnPlay) saveToLocal(s);
+            if (saveOnPlay && !TrackEnd.tooShort(s.durationMs, player.getDuration())) saveToLocal(s);
             if (precache) precacheNext();
         }
         updateFloatUI();
@@ -671,29 +669,48 @@ public class MusicService extends Service {
         }
     }
 
-    /** 歌曲结束：短试听(<60s)强制直连解锁重播一次；单曲循环重播；否则下一首 */
     private void onSongEnd() {
         loading = false;
         Song s = getCurrentSong();
-        // 只有"整首本来就短/播到 45 秒前就 EOF"才算试听链，避免用户拖到前段后正常播完被误判成试听从头重播
-        boolean shortPlay = s != null && player != null
-                && player.getCurrentPosition() < 45000
-                && s.durationMs > 60000
-                && (s.localPath == null || s.localPath.length() == 0);
-        if (shortPlay && !forcedDirect && s != null) {
-            forcedDirect = true;
-            urlCache.remove(s.id);
-            playIndexDirect(currentIndex, retryLevel);
+        if (s == null || player == null) return;
+        boolean local = s.localPath != null && !s.localPath.isEmpty();
+        TrackEnd action = TrackEnd.decide(s.durationMs, player.getCurrentPosition(), local,
+                forcedDirect, mode == MODE_SINGLE);
+        if (action == TrackEnd.RETRY || action == TrackEnd.FAILED) {
+            urlCacheRemove(s.id);
+            AudioTransfer.invalidate(cacheFile(s));
+            if (action == TrackEnd.RETRY) {
+                forcedDirect = true;
+                playIndexDirect(currentIndex, retryLevel);
+                return;
+            }
+            // 第二次仍提前结束：不能再通过单曲循环或只有一首的列表绕回本曲。
+            s.failed = true;
+            if (mode != MODE_SINGLE) {
+                List<Integer> candidates = new ArrayList<>();
+                for (int offset = 1; offset < playlist.size(); offset++) {
+                    int next = (currentIndex + offset) % playlist.size();
+                    if (!playlist.get(next).failed) {
+                        candidates.add(next);
+                        if (mode != MODE_SHUFFLE) break;
+                    }
+                }
+                if (!candidates.isEmpty()) {
+                    int choice = mode == MODE_SHUFFLE ? (int) (Math.random() * candidates.size()) : 0;
+                    playIndex(candidates.get(choice), true);
+                    return;
+                }
+            }
+            cancelPlaybackRequest();
+            publishState(0);
+            updateFloatUI();
+            savePlaybackState();
             return;
         }
-        forcedDirect = false;
-        if (mode == MODE_SINGLE && currentIndex >= 0) {
-            try {
-                player.seekTo(0);
-                player.start();
-                return;
-            } catch (Exception e) {
-            }
+        if (action == TrackEnd.REPEAT) {
+            player.seekTo(0);
+            player.start();
+            return;
         }
         next();
     }
@@ -706,7 +723,8 @@ public class MusicService extends Service {
         if (s != null && !forcedDirect && currentIndex >= 0
                 && (s.localPath == null || s.localPath.length() == 0)) {
             forcedDirect = true;
-            urlCache.remove(s.id);
+            urlCacheRemove(s.id);
+            AudioTransfer.invalidate(cacheFile(s));
             playIndexDirect(currentIndex, retryLevel);
             return;
         }
@@ -723,11 +741,12 @@ public class MusicService extends Service {
     /** 强制重新取流（官方接口偶发超时后重试） */
     private void playIndexDirect(final int index, final int lv) {
         if (index < 0 || index >= playlist.size()) return;
+        cancelPlaybackRequest();
+        final LatestRequest.Ticket request = playRequests.begin();
         final Song song = playlist.get(index);
         loading = true;
         song.failed = false;
         song.loading = true;
-        try { player.reset(); } catch (Exception e) {}
         new Thread(new Runnable() {
             public void run() {
                 String url = "";
@@ -739,8 +758,8 @@ public class MusicService extends Service {
                 final String furl = url;
                 mHandler.post(new Runnable() {
                     public void run() {
+                        if (!request.isCurrent()) return;
                         song.loading = false;
-                        if (currentIndex != index) return;
                         if (furl == null || furl.length() == 0) {
                             // v392：直连+多源都空时才降档再试，而不是直接把歌曲标失败。
                             if (lv < 3) {
@@ -756,19 +775,11 @@ public class MusicService extends Service {
                         urlCachePut(song.id, furl);
                         try {
                             player.reset();
-                            java.io.File cf = cacheFile(song);
-                            java.io.File ok = cacheOkFile(song);
-                            // v234：同上，只认 .ok 标记 + 非空文件，不再用估算字节数卡缓存命中
-                            if (ok.exists() && cf.exists() && cf.length() > 102400) {
-                                player.setSource(null, cf);
-                            } else {
-                                player.setSource(furl, cf);
-                                player.setExpectedBytes(expectedMinBytes(song));
-                            }
+                            player.setSource(furl, cacheFile(song));
                             player.setDurationHint((int) song.durationMs);
                             player.setStartPaused(currentStartPaused);
                             loading = true;
-                            player.prepareAsync();
+                            preparePlayer(request, true); // 重取链接后不能再命中旧的短片段
                         } catch (Exception e) {
                             loading = false;
                             song.failed = true;
@@ -786,6 +797,11 @@ public class MusicService extends Service {
             return;
         }
         if (loading) return;
+        Song current = getCurrentSong();
+        if (current != null && current.failed) {
+            playIndex(currentIndex, true);
+            return;
+        }
         try {
             if (player.isPlaying()) {
                 player.pause();
@@ -838,10 +854,11 @@ public class MusicService extends Service {
 
     /** 清空播放列表 */
     public void clearList() {
+        cancelPlaybackRequest();
+        clearRestoreState();
         playlist.clear();
         currentIndex = -1;
         if (playbackState != null) playbackState.clear();
-        try { player.reset(); } catch (Exception e) {}
     }
 
     public void prev() {
@@ -941,22 +958,9 @@ public class MusicService extends Service {
         }
     }
 
-    /** 按歌曲时长算"完整文件"最小字节数：160kbps 下限 +100KB 余量。
-     *  网易云 30 秒试听（约 461KB）必不达标 → 判定不完整 → 重新取完整链 */
-    public static long expectedMinBytes(Song s) {
-        long ms = s != null ? s.durationMs : 0;
-        if (ms <= 0) return 600000;
-        return (ms / 1000) * 20000 + 100000;
-    }
-
     /** 完整文件缓存路径（应用缓存目录，清除缓存时一并清理） */
     private java.io.File cacheFile(Song s) {
         return new java.io.File(getCacheDir(), "yumi_cache/" + s.id + ".mp3");
-    }
-
-    /** 下载完成标记 */
-    private java.io.File cacheOkFile(Song s) {
-        return new java.io.File(getCacheDir(), "yumi_cache/" + s.id + ".mp3.ok");
     }
 
     /** 边听边存：把当前歌的完整缓存复制到内部音乐库（yumi_save + 索引） */
@@ -990,26 +994,21 @@ public class MusicService extends Service {
 
     /** 预缓存：后台下载下一首完整文件，切歌时秒开 */
     private void precacheNext() {
-        new Thread(new Runnable() {
-            public void run() {
-                try {
-                    if (playlist.size() == 0) return;
-                    int i = currentIndex + 1;
-                    if (i >= playlist.size()) i = 0;
-                    final Song ns = playlist.get(i);
-                    if (ns.localPath != null && ns.localPath.length() > 0) return;
-                    if (urlCacheGet(ns.id) != null) return;
-                    String u = Api.getPlayUrl(ns, Api.getQualityPref());
-                    if (u == null || u.length() == 0) return;
+        if (playlist.size() < 2) return;
+        final Song ns = playlist.get((currentIndex + 1) % playlist.size());
+        new Thread(() -> {
+            try {
+                if (ns.localPath != null && !ns.localPath.isEmpty()) return;
+                java.io.File cf = cacheFile(ns);
+                if (AudioTransfer.cached(cf)) return;
+                String u = urlCacheGet(ns.id);
+                if (u == null || u.isEmpty()) {
+                    u = Api.getPlayUrl(ns, Api.getQualityPref());
+                    if (u == null || u.isEmpty()) return;
                     urlCachePut(ns.id, u);
-                    final java.io.File cf = cacheFile(ns);
-                    final java.io.File ok = cacheOkFile(ns);
-                    if (ok.exists() && cf.exists()
-                            && cf.length() >= expectedMinBytes(ns)) return;
-                    downloadFile(u, cf, ok, expectedMinBytes(ns));
-                } catch (Exception e) {
                 }
-            }
+                downloadFileSync(u, cf);
+            } catch (Exception ignored) { }
         }).start();
     }
 
@@ -1071,16 +1070,14 @@ public class MusicService extends Service {
                     try {
                         if (s.localPath != null && s.localPath.length() > 0) continue;
                         java.io.File cf = cacheFile(s);
-                        java.io.File ok = cacheOkFile(s);
-                        if (ok.exists() && cf.exists()
-                                && cf.length() >= expectedMinBytes(s)) continue;
+                        if (AudioTransfer.cached(cf)) continue;
                         String u = urlCacheGet(s.id);
                         if (u == null || u.length() == 0) {
                             u = Api.getPlayUrl(s, Api.getQualityPref());
                             if (u == null || u.length() == 0) continue;
                             urlCachePut(s.id, u);
                         }
-                        downloadFileSync(u, cf, ok, expectedMinBytes(s));
+                        downloadFileSync(u, cf);
                     } catch (Throwable t) {
                     }
                 }
@@ -1088,50 +1085,17 @@ public class MusicService extends Service {
         }).start();
     }
 
-    /** 下载完整文件到缓存（带 .ok 标记）；expected 为完整文件最小字节数 */
-    private void downloadFile(final String url, final java.io.File f,
-                              final java.io.File ok, final long expected) {
-        new Thread(new Runnable() {
-            public void run() {
-                downloadFileSync(url, f, ok, expected);
-            }
-        }).start();
-    }
-
-    /** 同步下载；自动缓存按顺序逐首调用，并和预缓存共用一把下载锁。 */
-    private void downloadFileSync(String url, java.io.File f,
-                                  java.io.File ok, long expected) {
+    /** 自动缓存和预缓存共用一把下载锁；不占用播放请求的网络线程。 */
+    private void downloadFileSync(String url, java.io.File file) {
         synchronized (DOWNLOAD_LOCK) {
-            if (ok.exists() && f.exists() && f.length() >= expected) return;
+            if (AudioTransfer.cached(file)) return;
             try {
-                java.io.File dir = f.getParentFile();
-                if (dir != null) dir.mkdirs();
-                f.delete();
-                ok.delete();
-                java.net.HttpURLConnection conn = (java.net.HttpURLConnection)
-                        new java.net.URL(url).openConnection();
-                conn.setConnectTimeout(30000);
-                conn.setReadTimeout(120000);
-                conn.setInstanceFollowRedirects(true);
-                conn.setRequestProperty("User-Agent",
-                        "Mozilla/5.0 (Linux; Android 4.2; YumiMusic)");
-                java.io.InputStream in = conn.getInputStream();
-                java.io.FileOutputStream out = new java.io.FileOutputStream(f);
-                byte[] buf = new byte[16384];
-                int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                out.close();
-                in.close();
-                if (f.length() >= expected) {
-                    java.io.FileOutputStream os = new java.io.FileOutputStream(ok);
-                    os.write(1);
-                    os.close();
-                } else {
-                    f.delete();
-                }
-            } catch (Exception e) {
-                f.delete();
-            }
+                AudioTransfer.fetch(url, file, 30000, 120000, null, part -> {
+                    synchronized (AudioTransfer.class) {
+                        if (!AudioTransfer.cached(file)) AudioTransfer.publish(part, file);
+                    }
+                });
+            } catch (Exception ignored) { }
         }
     }
 
@@ -1678,6 +1642,8 @@ public class MusicService extends Service {
     @Override
     public void onDestroy() {
         savePlaybackStateSync();
+        watchdogStarted = false;
+        cancelPlaybackRequest();
         try {
             if (audioManager != null) {
                 ComponentName cn = new ComponentName(getPackageName(),
