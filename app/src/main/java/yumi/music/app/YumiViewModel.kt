@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import yumi.music.Api
@@ -39,7 +41,7 @@ import yumi.music.model.CatalogItem
 import yumi.music.model.Lyric
 import yumi.music.model.MiyoUser
 import yumi.music.model.Song
-import yumi.music.store.FavoritesStore
+import yumi.music.store.LibraryScope
 import yumi.music.store.PlaylistStore
 import java.security.MessageDigest
 
@@ -154,12 +156,21 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     val library: StateFlow<LibraryUiState> = _library.asStateFlow()
 
     private val downloadManager = SongDownloadManager.get(app)
+    private val downloadActions = Mutex()
+    private val downloadListener = SongDownloadManager.Listener {
+        viewModelScope.launch(Dispatchers.Main) { refreshDownloads() }
+    }
+    private var downloadRefresh: Job? = null
+    private var lastDownloadError: String? = null
+    private var lastDownloadNotice: String? = null
     private val _downloads = MutableStateFlow(DownloadUiState())
     val downloads: StateFlow<DownloadUiState> = _downloads.asStateFlow()
 
     private val _account = MutableStateFlow(AccountUiState())
     val account: StateFlow<AccountUiState> = _account.asStateFlow()
     private var cloudSessionPwd = ""
+    private val accountRequests = LatestRequest()
+    private var libraryGeneration = 0L
 
     private val _importPlaylist = MutableStateFlow(ImportPlaylistUiState())
     val importPlaylist: StateFlow<ImportPlaylistUiState> = _importPlaylist.asStateFlow()
@@ -196,9 +207,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         CloudAccount.attach(app)
-        downloadManager.setListener {
-            viewModelScope.launch(Dispatchers.Main) { refreshDownloads() }
-        }
+        downloadManager.setListener(downloadListener)
         refreshDownloads()
         _account.value = readAccountState()
         player.start()
@@ -229,7 +238,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         _tab.value = next
         if (next == Tab.Library) {
             refreshLibrary()
-            _account.value = readAccountState().copy(message = _account.value.message)
+            if (!_account.value.busy) _account.value = readAccountState().copy(message = _account.value.message)
         }
     }
 
@@ -256,6 +265,9 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             _importPlaylist.value = ImportPlaylistUiState(message = "先粘贴歌单链接或歌曲清单")
             return
         }
+        // Capture the store, not a mutable repository that may be rebound during network I/O.
+        val importGeneration = libraryGeneration
+        val target = PlaylistStore(getApplication<Application>())
         _importPlaylist.value = ImportPlaylistUiState(
             busy = true,
             message = "正在解析并匹配曲目，歌单越大耗时越长…",
@@ -269,6 +281,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
+            if (importGeneration != libraryGeneration) return@launch
             if (!result.ok || result.songs.isEmpty()) {
                 _importPlaylist.value = ImportPlaylistUiState(
                     message = result.message.ifBlank { "没有解析到可播放歌曲" },
@@ -277,7 +290,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             }
             val created = withContext(Dispatchers.IO) {
                 val base = result.name.trim().ifBlank { "导入歌单" }
-                val names = runCatching { repository.playlists().map { it.name }.toSet() }
+                val names = runCatching { target.names().toSet() }
                     .getOrDefault(emptySet())
                 var name = base
                 var n = 2
@@ -286,10 +299,11 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                     n++
                 }
                 if (name in names) name = "$base · ${System.currentTimeMillis() % 10000}"
-                val ok = repository.createPlaylist(name)
-                val added = if (ok) repository.addSongsToPlaylist(name, result.songs) else 0
+                val ok = target.add(name)
+                val added = if (ok) target.addSongs(name, result.songs) else 0
                 Triple(if (ok) name else "", added, result.songs.size)
             }
+            if (importGeneration != libraryGeneration) return@launch
             val (name, added, matched) = created
             refreshLibrary()
             if (name.isBlank()) {
@@ -319,35 +333,20 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         bio: String,
         phone: String,
     ) {
-        val ctx = getApplication<Application>()
-        ctx.getSharedPreferences("yumi_acct_$id", Context.MODE_PRIVATE).edit()
-            .putString("nick", nick)
-            .putString("avatar", avatar)
-            .putString("bio", bio)
-            .putString("phone", phone)
-            .apply()
-        ctx.getSharedPreferences("yumi_account", Context.MODE_PRIVATE).edit()
-            .putString("nick", nick)
-            .putString("nick_$id", nick)
-            .putString("avatar_$id", avatar)
-            .putString("bio", bio)
-            .putString("phone", phone)
-            .apply()
+        LibraryScope.saveProfile(getApplication<Application>(), id, nick, avatar, bio, phone)
     }
 
     private fun readAccountState(): AccountUiState {
         val ctx = getApplication<Application>()
         val sp = ctx.getSharedPreferences("yumi_account", Context.MODE_PRIVATE)
-        val id = sp.text("user").ifBlank { sp.text("cloud_user") }
-        if (!sp.getBoolean("logged_in", false) || !id.matches(Regex("\\d{8}"))) {
-            return AccountUiState()
-        }
+        val id = LibraryScope.active(ctx)
+        if (id.isEmpty()) return AccountUiState()
         val acct = ctx.getSharedPreferences("yumi_acct_$id", Context.MODE_PRIVATE)
         val nick = sp.text("nick_$id")
             .ifBlank { sp.text("nick") }
             .ifBlank { acct.text("nick") }
             .ifBlank { id }
-        val phone = sp.text("phone").ifBlank { acct.text("phone") }
+        val phone = acct.text("phone")
         val avatar = sp.text("avatar_$id").ifBlank { acct.text("avatar") }
         val bio = acct.text("bio")
         return AccountUiState(
@@ -372,6 +371,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             _account.value = _account.value.copy(message = "请输入密码")
             return
         }
+        val request = accountRequests.begin()
         _account.value = _account.value.copy(busy = true, message = null)
         val pwd = password
         viewModelScope.launch {
@@ -384,6 +384,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
+            if (!request.isCurrent) return@launch
             if (!result.isOk) {
                 _account.value = _account.value.copy(
                     busy = false,
@@ -391,8 +392,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 return@launch
             }
-            withContext(Dispatchers.IO) { commitCloudSession(ctx, result, pwd) }
-            refreshLibrary()
+            if (!commitCloudSession(ctx, result, pwd, request)) return@launch
             _account.value = readAccountState().copy(message = result.message)
             _messages.tryEmit("登录成功 · ${result.nick.ifBlank { result.id }}")
         }
@@ -410,11 +410,13 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             _account.value = _account.value.copy(message = "密码至少 6 位")
             return
         }
+        val request = accountRequests.begin()
         _account.value = _account.value.copy(busy = true, message = null)
         val pwd = password
         viewModelScope.launch {
             val ctx = getApplication<Application>()
-            val local = withContext(Dispatchers.IO) { CloudAccount.localSnapshot(ctx, "") }
+            // Registration starts with an empty library. Guest content stays on this device.
+            val local = JSONObject()
             val result = withContext(Dispatchers.IO) {
                 runCatching { CloudAccount.register(ctx, n, pwd, local) }.getOrElse {
                     CloudAccount.Result().also { r ->
@@ -423,6 +425,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
+            if (!request.isCurrent) return@launch
             if (!result.isOk) {
                 _account.value = _account.value.copy(
                     busy = false,
@@ -430,8 +433,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 return@launch
             }
-            withContext(Dispatchers.IO) { commitCloudSession(ctx, result, pwd) }
-            refreshLibrary()
+            if (!commitCloudSession(ctx, result, pwd, request)) return@launch
             _account.value = readAccountState().copy(message = result.message)
             _messages.tryEmit("云账号已创建 · ID ${result.id}")
         }
@@ -479,6 +481,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             _account.value = _account.value.copy(message = "手机号应为 11 位")
             return
         }
+        val request = accountRequests.begin()
         _account.value = _account.value.copy(busy = true, message = null)
         val newPwdOrEmpty = newPwd.trim()
         val avatarValue = avatar.trim()
@@ -486,9 +489,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             val ctx = getApplication<Application>()
             // 只改头像/昵称/简介/手机号时不再要求确认密码：没有会话密码就直接落本机。
             if (pwdForDecrypt.isBlank()) {
-                withContext(Dispatchers.IO) {
-                    saveLocalProfile(id, n, avatarValue, bio.trim(), p)
-                }
+                saveLocalProfile(id, n, avatarValue, bio.trim(), p)
                 refreshLibrary()
                 _account.value = readAccountState().copy(message = "个人资料已保存")
                 _messages.tryEmit("个人资料已更新")
@@ -512,11 +513,10 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
+            if (!request.isCurrent) return@launch
             if (!result.isOk) {
                 // 云端桶满/网络失败时，至少把头像和资料落在本机，不能点了没反应。
-                withContext(Dispatchers.IO) {
-                    saveLocalProfile(id, n, avatarValue, bio.trim(), p)
-                }
+                saveLocalProfile(id, n, avatarValue, bio.trim(), _account.value.phone)
                 _account.value = readAccountState().copy(
                     busy = false,
                     message = "资料已保存到本机；云端同步失败：" +
@@ -524,31 +524,12 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 return@launch
             }
+            // A profile reply contains the server's stale library; never replay it over local edits.
             val pwd = if (newPwdOrEmpty.isNotEmpty()) newPwdOrEmpty else pwdForDecrypt
-            withContext(Dispatchers.IO) {
-                applyCloudSnapshot(
-                    ctx,
-                    id,
-                    n,
-                    result.account ?: JSONObject(),
-                    pwd,
-                )
-                cloudSessionPwd = pwd
-                // 本地头像/简介/手机号也写进账号缓存，下一次冷启动不需要等云同步。
-                val editor = ctx.getSharedPreferences("yumi_acct_$id", Context.MODE_PRIVATE).edit()
-                    .putString("avatar", avatarValue)
-                    .putString("bio", bio.trim())
-                if (p.isNotEmpty()) editor.putString("phone", p)
-                editor.apply()
-                val session = ctx.getSharedPreferences("yumi_account", Context.MODE_PRIVATE).edit()
-                    .putString("nick", n)
-                    .putString("nick_$id", n)
-                    .putString("bio", bio.trim())
-                if (avatarValue.isNotEmpty()) session.putString("avatar_$id", avatarValue)
-                if (p.isNotEmpty()) session.putString("phone", p)
-                session.apply()
-            }
-            refreshLibrary()
+            cloudSessionPwd = pwd
+            saveLocalProfile(id, n, avatarValue, bio.trim(), result.account?.optString("phone") ?: p)
+            ctx.getSharedPreferences("yumi_account", Context.MODE_PRIVATE).edit()
+                .putString("pwd", sha256(pwd)).apply()
             _account.value = readAccountState().copy(message = "个人资料已更新")
             _messages.tryEmit(
                 if (newPwdOrEmpty.isNotEmpty()) "资料与密码已更新" else "个人资料已更新",
@@ -557,118 +538,63 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 登录过的设备找回账号：用本机快照重加密，旧密码立刻失效，收藏/歌单不丢。 */
+    @Suppress("UNUSED_PARAMETER")
     fun recoverCloud(idRaw: String, newPwd: String, confirmPwd: String) {
-        if (_account.value.busy) return
-        val id = idRaw.trim()
-        if (!id.matches(Regex("\\d{8}"))) {
-            _account.value = _account.value.copy(message = "请输入 8 位云账号 ID")
-            return
-        }
-        if (newPwd.length < 6) {
-            _account.value = _account.value.copy(message = "新密码至少 6 位")
-            return
-        }
-        if (newPwd != confirmPwd) {
-            _account.value = _account.value.copy(message = "两次输入的新密码不一致")
-            return
-        }
-        _account.value = _account.value.copy(busy = true, message = null)
-        viewModelScope.launch {
-            val ctx = getApplication<Application>()
-            val snapshot = withContext(Dispatchers.IO) { CloudAccount.accountSnapshot(ctx, id) }
-            if (snapshot.length() == 0) {
-                _account.value = _account.value.copy(
-                    busy = false,
-                    message = "这台设备没有该账号的本地快照，无法找回",
-                )
-                return@launch
-            }
-            val result = withContext(Dispatchers.IO) {
-                runCatching { CloudAccount.recover(ctx, id, newPwd, snapshot) }.getOrElse {
-                    CloudAccount.Result().also { r ->
-                        r.status = CloudAccount.NETWORK
-                        r.message = it.message ?: "云服务连接失败"
-                    }
-                }
-            }
-            if (!result.isOk) {
-                _account.value = _account.value.copy(
-                    busy = false,
-                    message = result.message.ifBlank { "找回失败，请确认本机登录过该账号" },
-                )
-                return@launch
-            }
-            withContext(Dispatchers.IO) {
-                applyCloudSnapshot(
-                    ctx,
-                    id,
-                    result.nick.ifBlank { id },
-                    result.account ?: JSONObject(),
-                    newPwd,
-                )
-                cloudSessionPwd = newPwd
-            }
-            refreshLibrary()
-            _account.value = readAccountState().copy(message = "密码已重置，账号已找回")
-            _messages.tryEmit("账号已找回 · ${result.nick.ifBlank { id }}")
-        }
-    }
-
-    private fun commitCloudSession(ctx: Application, result: CloudAccount.Result, pwd: String) {
-        val local = CloudAccount.localSnapshot(ctx, result.id)
-        val merged = CloudAccount.mergeSnapshots(local, result.account ?: JSONObject())
-        applyCloudSnapshot(ctx, result.id, result.nick.ifBlank { result.id }, merged, pwd)
-        cloudSessionPwd = pwd
-        // 登录只负责把云端快照落地；本机独有的增量放到后台回写，不让登录按钮多等一次整桶上传。
-        val needPush = !CloudAccount.sameFavContent(local, merged)
-            || !CloudAccount.sameRecentContent(local, merged)
-            || CloudAccount.playlistSignature(local) != CloudAccount.playlistSignature(merged)
-        if (needPush) {
-            viewModelScope.launch(Dispatchers.IO) {
-                runCatching { CloudAccount.push(result.id, pwd, merged) }
-            }
-        }
-    }
-
-    private fun applyCloudSnapshot(
-        ctx: Application,
-        id: String,
-        nick: String,
-        snapshot: JSONObject,
-        pwd: String,
-    ) {
-        val fav = snapshot.optString("fav", "")
-        val recent = snapshot.optString("recent", "")
-        ctx.getSharedPreferences("yumi_favs", Context.MODE_PRIVATE).edit()
-            .putString("list", fav).apply()
-        FavoritesStore(ctx).setDeletedJson(snapshot.optString("favDeleted", "[]"))
-        ctx.getSharedPreferences("yumi_recent", Context.MODE_PRIVATE).edit()
-            .putString("list", recent).apply()
-        // 先落歌单删除墓碑，再应用云端歌单，避免已删除的歌单被并集带回来。
-        PlaylistStore(ctx).setDeletedString(snapshot.optString("plDeleted", ""))
-        CloudAccount.applyPlaylistPayload(
-            ctx,
-            snapshot.optString("playlists", ""),
-            snapshot.optString("plData", ""),
-            snapshot.optString("plCovers", ""),
+        _account.value = _account.value.copy(
+            busy = false, message = "为保护云端歌单，暂不支持从本地快照重置密码",
         )
-        ctx.getSharedPreferences("yumi_account", Context.MODE_PRIVATE).edit()
+    }
+
+    private suspend fun commitCloudSession(
+        ctx: Application,
+        result: CloudAccount.Result,
+        pwd: String,
+        request: LatestRequest.Ticket,
+    ): Boolean {
+        val id = result.id
+        val remote = result.account
+        if (!id.matches(Regex("[0-9]{8}")) || remote == null || remote.optString("id") != id) {
+            _account.value = _account.value.copy(busy = false, message = "账号快照不匹配，已停止合并")
+            return false
+        }
+        // Only merge this account’s local library; don't automatically write it back to the server.
+        val merged = withContext(Dispatchers.IO) {
+            CloudAccount.mergeSnapshots(ScopedLibraryData.read(ctx, id), remote)
+        }
+        if (!request.isCurrent) return false
+        ScopedLibraryData.apply(ctx, id, merged)
+        val nick = result.nick.ifBlank { id }
+        ctx.getSharedPreferences("yumi_acct_$id", Context.MODE_PRIVATE).edit()
+            .putString("nick", nick)
+            .putString("avatar", merged.optString("avatar"))
+            .putString("phone", merged.optString("phone"))
+            .putString("bio", merged.optString("bio"))
+            .apply()
+        LibraryScope.editSession(ctx)
             .putString("user", id)
             .putString("cloud_user", id)
             .putBoolean("logged_in", true)
             .putString("nick", nick)
             .putString("nick_$id", nick)
+            .putString("avatar_$id", merged.optString("avatar"))
+            .remove("phone").remove("bio")
             .putString("pwd", sha256(pwd))
             .apply()
-        ctx.getSharedPreferences("yumi_acct_$id", Context.MODE_PRIVATE).edit()
-            .putString("nick", nick)
-            .putString("fav", fav)
-            .putString("recent", recent)
-            .putString("playlists", snapshot.optString("playlists", ""))
-            .putString("avatar", snapshot.optString("avatar", ""))
-            .putString("phone", snapshot.optString("phone", ""))
-            .putString("bio", snapshot.optString("bio", ""))
-            .apply()
+        cloudSessionPwd = pwd
+        switchLibrary()
+        return true
+    }
+
+    private fun switchLibrary() {
+        libraryGeneration++
+        repository.rebindLibrary()
+        searchJob?.cancel()
+        searchSeq++
+        _search.value = SearchUiState(sourceIndex = repository.sourceIndex, history = repository.searchHistory())
+        _importPlaylist.value = ImportPlaylistUiState()
+        closeDetail()
+        refreshLibrary()
+        _home.value = _home.value.copy(recent = repository.recentSongs())
     }
 
     private fun sha256(value: String): String {
@@ -679,19 +605,13 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun logoutCloud() {
+        accountRequests.cancel()
         cloudSessionPwd = ""
         val ctx = getApplication<Application>()
-        ctx.getSharedPreferences("yumi_account", Context.MODE_PRIVATE).edit()
-            .remove("user")
-            .remove("cloud_user")
-            .remove("logged_in")
-            .remove("nick")
-            .remove("pwd")
-            .remove("pwd_enc")
-            .remove("pwd_enc2")
-            .apply()
+        LibraryScope.logout(ctx)
+        switchLibrary()
         _account.value = AccountUiState()
-        _messages.tryEmit("已退出登录，本机收藏仍然保留")
+        _messages.tryEmit("已退出登录，已切回本机访客音乐库")
     }
 
     fun openPlayer() {
@@ -896,69 +816,67 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- 下载 ----------------
 
+    // 读取、复核、删除均涉及文件或 MediaStore，不能在主线程逐首查询。
     private fun refreshDownloads() {
-        val songs = downloadManager.list()
-        val progress = downloadManager.progressSnapshot()
-        val failed = downloadManager.failedSnapshot()
-        _downloads.value = DownloadUiState(
-            songs = songs,
-            progress = progress,
-            failed = failed,
-            dir = downloadManager.dirPath(),
-            totalBytes = downloadManager.totalBytes(),
-        )
-        val err = downloadManager.lastError()
-        if (err != null && err != lastDownloadError) {
+        downloadRefresh?.cancel()
+        downloadRefresh = viewModelScope.launch {
+            _downloads.value = withContext(Dispatchers.IO) {
+                DownloadUiState(
+                    songs = downloadManager.list(),
+                    progress = downloadManager.progressSnapshot(),
+                    failed = downloadManager.failedSnapshot(),
+                    dir = downloadManager.dirPath(),
+                    totalBytes = downloadManager.totalBytes(),
+                )
+            }
+            val err = downloadManager.lastError()
+            if (err != null && err != lastDownloadError) _messages.tryEmit("下载失败 · $err")
             lastDownloadError = err
-            _messages.tryEmit("下载失败 · $err")
-        }
-        val notice = downloadManager.lastNotice()
-        if (notice != null && notice != lastDownloadNotice) {
+            val notice = downloadManager.lastNotice()
+            if (notice != null && notice != lastDownloadNotice) _messages.tryEmit(notice)
             lastDownloadNotice = notice
-            _messages.tryEmit(notice)
         }
     }
 
-    private var lastDownloadError: String? = null
-    private var lastDownloadNotice: String? = null
-
-    /** 单曲下载：失败会自动提示，成功后进入「我的 → 已下载」。 */
-    fun downloadSong(song: Song) {
-        if (downloadManager.isDownloaded(song)) {
-            _messages.tryEmit("已经下载过了 · ${song.name}")
-            return
-        }
-        downloadManager.download(song)
-        refreshDownloads()
-        _messages.tryEmit("开始下载 · ${song.name}")
+    // 保持点击顺序：批量入队后点清空，不应在清空完成后才入队剩余歌曲。
+    private suspend fun <T> changeDownloads(action: () -> T): T = downloadActions.withLock {
+        withContext(Dispatchers.IO) { action() }
     }
 
-    /** 批量下载：已在下载/已完成的自动跳过。 */
+    fun downloadSong(song: Song) = downloadSongs(listOf(song))
+
     fun downloadSongs(list: List<Song>) {
         if (list.isEmpty()) return
-        var added = 0
-        list.forEach { song ->
-            if (downloadManager.isDownloaded(song)) return@forEach
-            if (downloadManager.progressOf(song) >= 0f) return@forEach
-            downloadManager.download(song)
-            added++
+        val songs = list.toList()
+        viewModelScope.launch {
+            val results = changeDownloads {
+                songs.map { downloadManager.download(it) }
+            }
+            val added = results.count { it == SongDownloadManager.Result.QUEUED }
+            when {
+                added > 0 -> _messages.tryEmit("已加入下载 · $added 首")
+                SongDownloadManager.Result.ERROR in results -> lastDownloadError = null
+                SongDownloadManager.Result.ACTIVE in results -> _messages.tryEmit("正在下载中")
+                else -> _messages.tryEmit("已下载过了")
+            }
+            refreshDownloads()
         }
-        refreshDownloads()
-        _messages.tryEmit(
-            if (added == 0) "这些歌都已经下载过了" else "已加入下载 · $added 首"
-        )
     }
 
     fun deleteDownload(song: Song) {
-        downloadManager.delete(song)
-        refreshDownloads()
-        _messages.tryEmit("已删除下载 · ${song.name}")
+        viewModelScope.launch {
+            val error = changeDownloads { downloadManager.delete(song) }
+            refreshDownloads()
+            _messages.tryEmit(error ?: "已删除下载 · ${song.name}")
+        }
     }
 
     fun clearDownloads() {
-        downloadManager.deleteAll()
-        refreshDownloads()
-        _messages.tryEmit("已清空下载")
+        viewModelScope.launch {
+            val error = changeDownloads { downloadManager.deleteAll() }
+            refreshDownloads()
+            _messages.tryEmit(error ?: "已清空下载")
+        }
     }
 
     // ---------------- 收藏 / 歌单 ----------------
@@ -1092,6 +1010,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        downloadManager.clearListener(downloadListener)
         player.stopBinding()
         super.onCleared()
     }

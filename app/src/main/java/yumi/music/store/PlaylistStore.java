@@ -10,7 +10,10 @@ import java.util.List;
 public class PlaylistStore {
     private SharedPreferences sp;
     public PlaylistStore(Context c) {
-        sp = c.getSharedPreferences("yumi_playlists", Context.MODE_PRIVATE);
+        this(c, LibraryScope.active(c));
+    }
+    public PlaylistStore(Context c, String owner) {
+        sp = LibraryScope.open(c, "yumi_playlists", owner);
     }
     public List<String> names() {
         String raw = sp.getString("names", "");

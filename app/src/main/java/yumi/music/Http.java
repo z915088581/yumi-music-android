@@ -1,126 +1,28 @@
 package yumi.music;
-import yumi.music.model.*;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
-import java.net.Socket;
 import java.net.URL;
-import java.security.cert.X509Certificate;
 
-import javax.net.ssl.HostnameVerifier;
-import javax.net.ssl.HttpsURLConnection;
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLSession;
-import javax.net.ssl.SSLSocket;
-import javax.net.ssl.SSLSocketFactory;
-import javax.net.ssl.X509TrustManager;
-
-/**
- * 纯 HttpURLConnection 封装（无第三方库），兼容 Android 4.2。
- * 关键：Android 4.2 默认只启用 TLSv1.0/1.1，连 Cloudflare（要求 TLS1.2）会握手失败，
- * 这里显式启用 TLSv1.2（OpenSSL 1.0.1 支持，仅默认未开）。
- */
+/** 使用平台 HTTPS，避免业务调用覆盖系统的证书或主机名校验。 */
 public class Http {
+    /** Legacy callers retain platform trust and must not follow a transport downgrade. */
+    static void applyTls(HttpURLConnection connection) throws java.io.IOException {
+        Transport.checked(connection.getURL(), false);
+        connection.setInstanceFollowRedirects(false);
+    }
+
 
     private static final String UA = "Mozilla/5.0 (Linux; Android 4.2; YumiMusic) AppleWebKit/537.36 Chrome/130 Mobile";
 
-    private static SSLSocketFactory tls12Factory;
-    private static boolean tls12Failed = false;
-
-    private static final X509TrustManager TRUST_ALL = new X509TrustManager() {
-        public void checkClientTrusted(X509Certificate[] c, String a) {}
-        public void checkServerTrusted(X509Certificate[] c, String a) {}
-        public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
-    };
-
-    private static synchronized SSLSocketFactory tls12() {
-        if (tls12Factory != null) return tls12Factory;
-        if (tls12Failed) return null;
-        try {
-            // 安卓 4.2 (API 17) 不一定支持 SSLContext.getInstance("TLSv1.2")，
-            // 优先 TLSv1.2 context，失败再退回默认 TLS；两种都在 socket 层显式开协议。
-            SSLContext sc;
-            try {
-                sc = SSLContext.getInstance("TLSv1.2");
-            } catch (Exception e) {
-                sc = SSLContext.getInstance("TLS");
-            }
-            sc.init(null, new X509TrustManager[]{TRUST_ALL},
-                    new java.security.SecureRandom());
-            final SSLSocketFactory base = sc.getSocketFactory();
-            tls12Factory = new SSLSocketFactory() {
-                private SSLSocket cfg(SSLSocket s) {
-                    // 老 ROM 默认只启用部分套件；先把系统支持的全部打开，避免服务端只给
-                    // ECDHE-ECDSA-GCM 时握手失败（云账号 SSLHandshakeException 的根因之一）。
-                    try {
-                        s.setEnabledCipherSuites(s.getSupportedCipherSuites());
-                    } catch (Exception e) { }
-                    try {
-                        s.setEnabledProtocols(new String[]{"TLSv1.2", "TLSv1.1", "TLSv1"});
-                    } catch (Exception e) { }
-                    return s;
-                }
-                public Socket createSocket(Socket s, String h, int p, boolean a)
-                        throws java.io.IOException {
-                    return cfg((SSLSocket) base.createSocket(s, h, p, a));
-                }
-                public Socket createSocket(String h, int p) throws java.io.IOException {
-                    return cfg((SSLSocket) base.createSocket(h, p));
-                }
-                public Socket createSocket(String h, int p, java.net.InetAddress lh, int lp)
-                        throws java.io.IOException {
-                    return cfg((SSLSocket) base.createSocket(h, p, lh, lp));
-                }
-                public Socket createSocket(java.net.InetAddress h, int p)
-                        throws java.io.IOException {
-                    return cfg((SSLSocket) base.createSocket(h, p));
-                }
-                public Socket createSocket(java.net.InetAddress h, int p,
-                        java.net.InetAddress lh, int lp) throws java.io.IOException {
-                    return cfg((SSLSocket) base.createSocket(h, p, lh, lp));
-                }
-                public String[] getDefaultCipherSuites() { return base.getDefaultCipherSuites(); }
-                public String[] getSupportedCipherSuites() { return base.getSupportedCipherSuites(); }
-            };
-        } catch (Exception e) {
-            tls12Failed = true;
-            tls12Factory = null;
-        }
-        return tls12Factory;
-    }
-
-    static void applyTls(HttpURLConnection conn) {
-        if (!(conn instanceof HttpsURLConnection)) return;
-        HttpsURLConnection h = (HttpsURLConnection) conn;
-        // 优先 TLSv1.2 + 信任所有证书（部分官方 CDN 仍用自签证书，
-        // 安卓 4.2 默认只开 TLS1.0 且系统 CA 旧，必须显式开启并放宽证书）
-        SSLSocketFactory f = tls12();
-        if (f != null) {
-            h.setSSLSocketFactory(f);
-            h.setHostnameVerifier(new HostnameVerifier() {
-                public boolean verify(String host, SSLSession session) {
-                    return true;
-                }
-            });
-            return;
-        }
-        // 极老设备无 TLSv1.2 → 回退默认 TLS + 信任所有
-        try {
-            SSLContext sc = SSLContext.getInstance("TLS");
-            sc.init(null, new X509TrustManager[]{TRUST_ALL},
-                    new java.security.SecureRandom());
-            h.setSSLSocketFactory(sc.getSocketFactory());
-            h.setHostnameVerifier(new HostnameVerifier() {
-                public boolean verify(String host, SSLSession session) {
-                    return true;
-                }
-            });
-        } catch (Exception e) {
-        }
+    /** 仅供用户自填的音乐网关使用，云端与官方 API 不经过此入口。 */
+    static String getGateway(String urlStr) throws Exception {
+        return requestOnce(urlStr, "GET", null, false, null, 15000, 25000, true);
     }
 
     public static String getString(String urlStr) throws Exception {
@@ -196,9 +98,8 @@ public class Http {
                 return requestOnce(urlStr, method, body, official, referer);
             } catch (Exception e) {
                 last = e;
-                YLog.log("请求失败(" + (attempt + 1) + "/2) " + e.getClass().getSimpleName()
-                        + " " + (urlStr != null && urlStr.length() > 80
-                        ? urlStr.substring(0, 80) : urlStr));
+                // 地址可能包含查询词和临时参数，不写入日志。
+                YLog.log("请求失败(" + (attempt + 1) + "/2) " + e.getClass().getSimpleName());
                 if (attempt == 0) {
                     try { Thread.sleep(600); } catch (InterruptedException ig) { }
                 }
@@ -219,48 +120,51 @@ public class Http {
 
     private static String requestOnce(String urlStr, String method, String body, boolean official,
                                       String referer, int connectMs, int readMs) throws Exception {
-        HttpURLConnection conn = null;
-        try {
-            URL url = new URL(urlStr);
-            conn = (HttpURLConnection) url.openConnection();
-            conn.setConnectTimeout(connectMs);
-            conn.setReadTimeout(readMs);
-            conn.setRequestMethod(method);
-            conn.setUseCaches(false);
-            conn.setRequestProperty("User-Agent", UA);
-            if (referer != null && referer.length() > 0)
-                conn.setRequestProperty("Referer", referer);
-            conn.setRequestProperty("Cache-Control", "no-cache, no-store, must-revalidate");
-            conn.setRequestProperty("Pragma", "no-cache");
-            if (official) {
-                // 网易云官方接口：完整浏览器头降低风控（列表类接口对无头请求更敏感）
-                conn.setRequestProperty("Referer", "https://music.163.com/");
-                conn.setRequestProperty("Accept", "application/json, text/plain, */*");
-                conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.8,en;q=0.6");
-                conn.setRequestProperty("X-Requested-With", "XMLHttpRequest");
-                conn.setRequestProperty("Cookie", "NMTID=00O0000000000000000000000000000000; os=pc; appver=2.9.7");
+        return requestOnce(urlStr, method, body, official, referer, connectMs, readMs, false);
+    }
+
+    private static String requestOnce(String urlStr, String method, String body, boolean official,
+                                      String referer, int connectMs, int readMs, boolean gateway)
+            throws Exception {
+        Transport.Configure prepare = (c, original) -> {
+            c.setConnectTimeout(connectMs);
+            c.setReadTimeout(readMs);
+            c.setRequestMethod(method);
+            c.setUseCaches(false);
+            c.setRequestProperty("User-Agent", UA);
+            c.setRequestProperty("Cache-Control", "no-cache, no-store, must-revalidate");
+            c.setRequestProperty("Pragma", "no-cache");
+            if (original && referer != null && !referer.isEmpty()) c.setRequestProperty("Referer", referer);
+            if (original && official) {
+                c.setRequestProperty("Referer", "https://music.163.com/");
+                c.setRequestProperty("Accept", "application/json, text/plain, */*");
+                c.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.8,en;q=0.6");
+                c.setRequestProperty("X-Requested-With", "XMLHttpRequest");
             }
-            conn.setInstanceFollowRedirects(true);
-            applyTls(conn);
+        };
+        boolean read = "GET".equals(method);
+        HttpURLConnection conn = read ? Transport.get(urlStr, gateway, prepare)
+                : Transport.openHttps(new URL(urlStr));
+        try {
+            if (!read) prepare.apply(conn, true);
             if (("POST".equals(method) || "PUT".equals(method)) && body != null) {
                 conn.setDoOutput(true);
                 String ct = (body.trim().startsWith("{") || "PUT".equals(method))
                         ? "application/json; charset=utf-8"
                         : "application/x-www-form-urlencoded";
                 conn.setRequestProperty("Content-Type", ct);
-                java.io.OutputStream os = conn.getOutputStream();
-                os.write(body.getBytes("UTF-8"));
-                os.flush();
-                os.close();
+                try (java.io.OutputStream os = conn.getOutputStream()) {
+                    os.write(body.getBytes("UTF-8"));
+                }
             }
-            InputStream is = conn.getInputStream();
+            int status = conn.getResponseCode();
+            if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = is.read(buf)) != -1) {
-                bos.write(buf, 0, n);
+            try (InputStream is = conn.getInputStream()) {
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
             }
-            is.close();
             return new String(bos.toByteArray(), "UTF-8");
         } finally {
             if (conn != null) conn.disconnect();
@@ -271,15 +175,12 @@ public class Http {
     public static long pingMs(String urlStr, int timeoutMs) {
         HttpURLConnection conn = null;
         try {
-            URL url = new URL(urlStr);
-            conn = (HttpURLConnection) url.openConnection();
-            conn.setConnectTimeout(timeoutMs);
-            conn.setReadTimeout(timeoutMs);
-            conn.setRequestMethod("GET");
-            conn.setRequestProperty("User-Agent", UA);
-            conn.setInstanceFollowRedirects(true);
-            applyTls(conn);
             long t0 = System.currentTimeMillis();
+            conn = Transport.get(urlStr, false, (c, original) -> {
+                c.setConnectTimeout(timeoutMs);
+                c.setReadTimeout(timeoutMs);
+                c.setRequestProperty("User-Agent", UA);
+            });
             InputStream is = conn.getInputStream();
             int b = is.read();
             is.close();
@@ -294,14 +195,11 @@ public class Http {
     public static Bitmap getBitmap(String urlStr) {
         HttpURLConnection conn = null;
         try {
-            URL url = new URL(urlStr);
-            conn = (HttpURLConnection) url.openConnection();
-            conn.setConnectTimeout(20000);
-            conn.setReadTimeout(30000);
-            conn.setRequestProperty("User-Agent", UA);
-            conn.setInstanceFollowRedirects(true);
-            applyTls(conn);
-
+            conn = Transport.get(Transport.mediaUrl(urlStr, true), true, (c, original) -> {
+                c.setConnectTimeout(20000);
+                c.setReadTimeout(30000);
+                c.setRequestProperty("User-Agent", UA);
+            });
             InputStream is = conn.getInputStream();
             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[4096];

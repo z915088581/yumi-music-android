@@ -25,10 +25,10 @@ import yumi.music.store.SkinStore
 class MusicRepository(context: Context) {
 
     private val app = context.applicationContext
-    private val favorites = FavoritesStore(app)
-    private val playlists = PlaylistStore(app)
-    private val recent = RecentlyStore(app)
-    private val searchHistory = SearchHistory(app)
+    private var favorites = FavoritesStore(app)
+    private var playlists = PlaylistStore(app)
+    private var recent = RecentlyStore(app)
+    private var searchHistory = SearchHistory(app)
     private val skin = SkinStore(app)
     private val lock = Any()
 
@@ -39,6 +39,15 @@ class MusicRepository(context: Context) {
         Api.setSrcPref(SourceHub.SRC_AUTO)
         Api.setQualityPref(skin.quality)
         // 让系统通知栏的收藏按钮也走同一份收藏数据
+        MusicService.favStore = favorites
+    }
+
+    // All stores, including the service's notification action, must change owner together.
+    fun rebindLibrary() = synchronized(lock) {
+        favorites = FavoritesStore(app)
+        playlists = PlaylistStore(app)
+        recent = RecentlyStore(app)
+        searchHistory = SearchHistory(app)
         MusicService.favStore = favorites
     }
 

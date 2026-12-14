@@ -165,7 +165,7 @@ public final class PlaylistImporter {
         boolean first = true;
         // v389：酷我单页最多 200 首，分页取完整张歌单，不再截断。
         for (int pn = 0; pn < 200; pn++) {
-            String api = "http://nplserver.kuwo.cn/pl.svc?op=getlistinfo&pid=" + id
+            String api = "https://nplserver.kuwo.cn/pl.svc?op=getlistinfo&pid=" + id
                     + "&pn=" + pn + "&rn=" + pageSize
                     + "&encode=utf8&keyset=pl2012&identity=kuwo&pcmp4=1&vipver=MUSIC_9.0.0.0";
             String body = Http.getString(api);
@@ -365,21 +365,20 @@ public final class PlaylistImporter {
 
     /** 163cn.tv 短链：跟随 3 次重定向拿到真实地址。 */
     private static String resolveRedirect(String url) {
-        String cur = url;
+        String cur = Transport.mediaUrl(url, false);
         for (int i = 0; i < 4; i++) {
             HttpURLConnection conn = null;
             try {
-                conn = (HttpURLConnection) new URL(cur).openConnection();
+                conn = Transport.openHttps(new URL(cur));
                 conn.setConnectTimeout(8000);
                 conn.setReadTimeout(8000);
                 conn.setInstanceFollowRedirects(false);
                 conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android)");
-                Http.applyTls(conn);
                 int code = conn.getResponseCode();
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                     String loc = conn.getHeaderField("Location");
                     if (loc != null && loc.length() > 0) {
-                        cur = loc.startsWith("http") ? loc : new URL(new URL(cur), loc).toString();
+                        cur = Transport.redirect(new URL(cur), loc).toString();
                         continue;
                     }
                 }

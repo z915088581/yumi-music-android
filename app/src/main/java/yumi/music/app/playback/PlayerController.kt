@@ -44,10 +44,12 @@ class PlayerController(context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private var service: MusicService? = null
     private var bound = false
+    private var binding = false
     private var restored = false
 
     private var pendingQueue: List<Song>? = null
     private var pendingIndex: Int = 0
+    private val pendingCommands = mutableListOf<(MusicService) -> Unit>()
     private var pendingEffect: Int? = null
 
     private val _state = MutableStateFlow(PlaybackUiState())
@@ -65,6 +67,7 @@ class PlayerController(context: Context) {
             val local = binder as? MusicService.LocalBinder ?: return
             val svc = local.service
             service = svc
+            binding = false
             bound = true
             runCatching { svc.setAppUiVisible(true) }
             runCatching { svc.hideFloatWindow() }
@@ -82,6 +85,9 @@ class PlayerController(context: Context) {
                 pendingQueue = null
                 playNow(queue, pendingIndex)
             }
+            // 绑定完成前的按键须按顺序应用在所选曲目上，不能让迟到的恢复播放覆盖暂停/停止。
+            pendingCommands.forEach { command -> runCatching { command(svc) } }
+            pendingCommands.clear()
             snapshot()
         }
 
@@ -93,7 +99,7 @@ class PlayerController(context: Context) {
     }
 
     fun start() {
-        if (bound) {
+        if (bound || binding) {
             main.removeCallbacks(ticker)
             main.post(ticker)
             return
@@ -101,15 +107,18 @@ class PlayerController(context: Context) {
         val intent = Intent(app, MusicService::class.java)
         // Android 7.x 走 startService；8.0 及以上由前台服务立即发布通知。
         runCatching { androidx.core.content.ContextCompat.startForegroundService(app, intent) }
-        runCatching { app.bindService(intent, connection, Context.BIND_AUTO_CREATE) }
+        binding = runCatching { app.bindService(intent, connection, Context.BIND_AUTO_CREATE) }.getOrDefault(false)
         main.removeCallbacks(ticker)
         main.post(ticker)
     }
 
     fun stopBinding() {
         main.removeCallbacks(ticker)
-        if (bound) {
+        pendingCommands.clear()
+        pendingQueue = null
+        if (bound || binding) {
             runCatching { app.unbindService(connection) }
+            binding = false
             bound = false
             service = null
         }
@@ -123,6 +132,7 @@ class PlayerController(context: Context) {
         if (safeQueue.isEmpty() || index !in safeQueue.indices) return
         val svc = service
         if (svc == null) {
+            pendingCommands.clear() // 新选歌覆盖前一首尚未执行的指令
             pendingQueue = safeQueue
             pendingIndex = index
             start()
@@ -140,26 +150,24 @@ class PlayerController(context: Context) {
         snapshot()
     }
 
-    fun toggle() {
-        val svc = service ?: return
-        runCatching { svc.togglePlay() }
+    private fun control(command: (MusicService) -> Unit) {
+        val svc = service
+        if (svc == null) {
+            pendingCommands.add(command)
+            start()
+            return
+        }
+        runCatching { command(svc) }
         snapshot()
     }
 
-    fun next() {
-        runCatching { service?.next() }
-        snapshot()
-    }
-
-    fun previous() {
-        runCatching { service?.prev() }
-        snapshot()
-    }
-
-    fun seekTo(ms: Int) {
-        runCatching { service?.seekTo(ms.coerceAtLeast(0)) }
-        snapshot()
-    }
+    fun toggle() = control { it.togglePlay() }
+    fun resumePlayback() = control { it.resumePlayback() }
+    fun pausePlayback() = control { it.pausePlayback() }
+    fun stopPlayback() = control { it.stopPlayback() }
+    fun next() = control { it.next() }
+    fun previous() = control { it.prev() }
+    fun seekTo(ms: Int) = control { it.seekTo(ms.coerceAtLeast(0)) }
 
     fun cycleMode() {
         runCatching { service?.nextMode() }
@@ -212,7 +220,7 @@ class PlayerController(context: Context) {
             song = song,
             queue = queue,
             index = runCatching { svc.index }.getOrDefault(-1),
-            playing = runCatching { svc.isPlaying }.getOrDefault(false),
+            playing = runCatching { svc.isPlayRequested }.getOrDefault(false),
             loading = runCatching { svc.isLoading }.getOrDefault(false),
             positionMs = runCatching { svc.position }.getOrDefault(0),
             durationMs = duration,

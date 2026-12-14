@@ -2,10 +2,14 @@ package yumi.music.app.input
 
 import android.content.Context
 import android.view.KeyEvent
+import yumi.music.MusicService
 
 /** 方向盘按键可绑定的动作。 */
 enum class SwcAction(val label: String, val hint: String) {
     PLAY_PAUSE("播放 / 暂停", "按一下切换播放状态"),
+    PLAY("播放", "继续播放，不切换到暂停"),
+    PAUSE("暂停", "暂停播放或正在缓冲的歌曲"),
+    STOP("停止", "停止加载和播放，保留进度"),
     NEXT("下一首", "切到队列下一首"),
     PREVIOUS("上一首", "切到队列上一首"),
     VOLUME_UP("音量 +", "调高媒体音量"),
@@ -57,13 +61,13 @@ object SwcProtocols {
 
 private val mediaKeyMap = mapOf(
     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE to SwcAction.PLAY_PAUSE,
-    KeyEvent.KEYCODE_MEDIA_PLAY to SwcAction.PLAY_PAUSE,
-    KeyEvent.KEYCODE_MEDIA_PAUSE to SwcAction.PLAY_PAUSE,
+    KeyEvent.KEYCODE_MEDIA_PLAY to SwcAction.PLAY,
+    KeyEvent.KEYCODE_MEDIA_PAUSE to SwcAction.PAUSE,
     KeyEvent.KEYCODE_MEDIA_NEXT to SwcAction.NEXT,
     KeyEvent.KEYCODE_MEDIA_PREVIOUS to SwcAction.PREVIOUS,
     KeyEvent.KEYCODE_MEDIA_FAST_FORWARD to SwcAction.SEEK_FORWARD,
     KeyEvent.KEYCODE_MEDIA_REWIND to SwcAction.SEEK_BACKWARD,
-    KeyEvent.KEYCODE_MEDIA_STOP to SwcAction.PLAY_PAUSE,
+    KeyEvent.KEYCODE_MEDIA_STOP to SwcAction.STOP,
 )
 
 private val aftermarketKeyMap = mapOf(
@@ -166,18 +170,21 @@ object SwcRuntime {
     }
 
     fun onKeyEvent(event: KeyEvent): Boolean {
-        if (event.action != KeyEvent.ACTION_DOWN) return false
         val cap = capture
         if (cap != null) {
             // 返回键留给界面，别把“退出”录成方控键
             if (event.keyCode == KeyEvent.KEYCODE_BACK) return false
-            if (event.repeatCount == 0) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 cap(event.keyCode, keyLabel(event.keyCode))
             }
             return true
         }
         val action = storeRef?.resolve(event.keyCode) ?: return false
         val run = dispatch ?: return false
+        // 音量允许长按连调；其他动作一次按下只执行一次，同时吞掉对应的抬起事件。
+        if (event.action != KeyEvent.ACTION_DOWN) return true
+        if (action != SwcAction.VOLUME_UP && action != SwcAction.VOLUME_DOWN &&
+            !MusicService.claimMediaKey(event)) return true
         run(action)
         return true
     }

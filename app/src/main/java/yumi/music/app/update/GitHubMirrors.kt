@@ -46,6 +46,7 @@ internal fun openGitHubConnection(
     var current = URL(url)
     var redirects = 0
     while (true) {
+        require(current.protocol == "https" && current.userInfo == null) { "升级仅允许 HTTPS" }
         val conn = (current.openConnection() as HttpURLConnection).apply {
             connectTimeout = connectTimeoutMs
             readTimeout = readTimeoutMs

@@ -27,8 +27,9 @@ public class FavoritesStore {
     private final SharedPreferences delSp;
 
     public FavoritesStore(Context ctx) {
-        sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        delSp = ctx.getSharedPreferences(DEL_PREFS, Context.MODE_PRIVATE);
+        String owner = LibraryScope.active(ctx);
+        sp = LibraryScope.open(ctx, PREFS, owner);
+        delSp = LibraryScope.open(ctx, DEL_PREFS, owner);
     }
 
     public boolean isFav(long id) {
