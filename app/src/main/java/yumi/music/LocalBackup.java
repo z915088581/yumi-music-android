@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Environment;
 
+import yumi.music.store.LibraryScope;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -45,7 +47,8 @@ public final class LocalBackup {
 
     /** 把当前账号/收藏/歌单镜像到外部文件（每次变更后调用，代价极小） */
     public static void save(Context c) {
-        if (c == null) return;
+        // The v1 shared backup has no owners. Never export a scoped session or recovery data.
+        if (c == null || LibraryScope.isScoped(c)) return;
         File f = backupFile(c);
         if (f == null) return;
         StringBuilder sb = new StringBuilder(4096);
@@ -91,6 +94,7 @@ public final class LocalBackup {
         try {
             SharedPreferences sp = c.getSharedPreferences(name, Context.MODE_PRIVATE);
             for (Map.Entry<String, ?> e : sp.getAll().entrySet()) {
+                if (e.getKey().startsWith("recovery_")) continue;
                 Object v = e.getValue();
                 if (v == null) continue;
                 String s = String.valueOf(v);
@@ -110,7 +114,8 @@ public final class LocalBackup {
      * 返回是否发生了恢复。
      */
     public static boolean restoreIfNeeded(Context c) {
-        if (c == null) return false;
+        // Never let an old unscoped backup change a pinned owner or an existing session.
+        if (c == null || LibraryScope.isScoped(c) || !LibraryScope.active(c).isEmpty()) return false;
         String cur = c.getSharedPreferences("yumi_account", Context.MODE_PRIVATE)
                 .getString("accounts", "");
         if (cur != null && cur.length() > 0) {
@@ -118,8 +123,14 @@ public final class LocalBackup {
             save(c);
             return false;
         }
+        if (!c.getSharedPreferences("yumi_favs", Context.MODE_PRIVATE).getAll().isEmpty()
+                || !c.getSharedPreferences("yumi_playlists", Context.MODE_PRIVATE).getAll().isEmpty()) {
+            return false;
+        }
         File f = backupFile(c);
         if (f == null || !f.exists() || f.length() == 0) return false;
+        // Pin restored files to guest even if the next action is a login.
+        LibraryScope.open(c, "yumi_favs");
         int restored = 0;
         FileInputStream is = null;
         try {
@@ -137,6 +148,9 @@ public final class LocalBackup {
                 if (p.length != 3) continue;
                 String prefsName = p[0];
                 String key = p[1];
+                // Only restore legacy guest media. Do not infer session ownership from a file
+                // that lacks authenticated account metadata, or import per-account preferences.
+                if (!"yumi_favs".equals(prefsName) && !"yumi_playlists".equals(prefsName)) continue;
                 String val;
                 try {
                     val = new String(android.util.Base64.decode(p[2], android.util.Base64.NO_WRAP), "UTF-8");
@@ -164,7 +178,7 @@ public final class LocalBackup {
         } finally {
             if (is != null) try { is.close(); } catch (Throwable t) { }
         }
-        if (restored > 0) YLog.log("LocalBackup 恢复 " + restored + " 项（清数据后本地账号/收藏已找回）");
+        if (restored > 0) YLog.log("LocalBackup 恢复 " + restored + " 项（旧版访客音乐库已找回）");
         return restored > 0;
     }
 

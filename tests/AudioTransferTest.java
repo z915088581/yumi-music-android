@@ -12,7 +12,7 @@ import java.util.Arrays;
 
 /**
  * 在仓库根目录运行，仅使用 JDK 和本机回环地址，可选传入实际音频文件：
- * javac -d build/test app/src/main/java/yumi/music/{AudioTransfer,TrackEnd}.java tests/AudioTransferTest.java
+ * javac -d build/test app/src/main/java/yumi/music/{Transport,AudioTransfer,TrackEnd}.java tests/AudioTransferTest.java
  * java -cp build/test yumi.music.AudioTransferTest
  */
 public final class AudioTransferTest {
@@ -98,6 +98,7 @@ public final class AudioTransferTest {
         server.start();
         try {
             String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            Transport.setGateway(base);
             for (String path : new String[]{"/known", "/chunked", "/full-range"}) {
                 AudioTransfer.fetch(base + path, file, 3000, 3000, null, publish);
                 check(AudioTransfer.cached(file), "missing completion marker");
@@ -128,6 +129,7 @@ public final class AudioTransferTest {
             reject(() -> AudioTransfer.copy(new ByteArrayInputStream("{}".getBytes()), new ByteArrayOutputStream(), 2, null));
             System.out.println("TrackEnd + AudioTransfer: OK (" + bytes.length + " bytes)");
         } finally {
+            Transport.setGateway("");
             server.stop(0);
             for (File f : dir.listFiles()) f.delete();
             dir.delete();

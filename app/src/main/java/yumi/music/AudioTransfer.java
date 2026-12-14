@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
-import java.net.URL;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -143,14 +142,14 @@ final class AudioTransfer {
                       Progress progress, Publish publish) throws IOException {
         File dir = target.getParentFile();
         if (dir != null && !dir.isDirectory()) dir.mkdirs();
-        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        HttpURLConnection conn = Transport.get(url, true, (c, original) -> {
+            c.setConnectTimeout(connectTimeout);
+            c.setReadTimeout(readTimeout);
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 4.2; YumiMusic)");
+            c.setRequestProperty("Accept-Encoding", "identity");
+        });
         File part = null;
         try {
-            conn.setConnectTimeout(connectTimeout);
-            conn.setReadTimeout(readTimeout);
-            conn.setInstanceFollowRedirects(true);
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 4.2; YumiMusic)");
-            conn.setRequestProperty("Accept-Encoding", "identity");
             long total = length(conn);
             part = File.createTempFile("yumi-", ".part", dir);
             try (InputStream in = conn.getInputStream(); FileOutputStream out = new FileOutputStream(part)) {

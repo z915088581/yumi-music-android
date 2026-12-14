@@ -25,15 +25,25 @@ import java.util.List;
 /** 音乐播放服务：自研 MP3 播放内核（下载+MediaCodec+AudioTrack）
  *  绕开安卓 4.2 MediaPlayer 播 http 流 30 秒假结束问题；即点即播，边下边播 */
 public class MusicService extends Service {
-    /** v385：同一个方向盘键可能同时走 Activity 和 MediaSession，去重避免一按双切。 */
-    private static long lastMediaKeyAt = 0L;
-    public static boolean claimMediaKey() {
-        long now = System.currentTimeMillis();
-        if (now - lastMediaKeyAt < 280L) return false;
-        lastMediaKeyAt = now;
+    // 同一次按键可能同时从 Activity、广播和 MediaSession 到达。不能吞掉紧随 PLAY 的 PAUSE。
+    private static long lastKeyDown = -1;
+    private static int lastKeyCode = -1;
+    private static int lastKeyDevice = -1;
+
+    public static synchronized boolean claimMediaKey(KeyEvent event) {
+        if (event.getAction() != KeyEvent.ACTION_DOWN || event.getRepeatCount() != 0) return false;
+        if (event.getDownTime() > 0 && event.getDeviceId() == lastKeyDevice
+                && (event.getDownTime() < lastKeyDown || (event.getDownTime() == lastKeyDown
+                && event.getKeyCode() == lastKeyCode))) return false;
+        lastKeyDown = event.getDownTime();
+        lastKeyCode = event.getKeyCode();
+        lastKeyDevice = event.getDeviceId();
         return true;
     }
 
+    public static final String CMD_PLAY = "yumi.cmd.PLAY";
+    public static final String CMD_PAUSE = "yumi.cmd.PAUSE";
+    public static final String CMD_STOP = "yumi.cmd.STOP";
     public static final String CMD_TOGGLE = "yumi.cmd.TOGGLE";
     public static final String CMD_NEXT = "yumi.cmd.NEXT";
     public static final String CMD_PREV = "yumi.cmd.PREV";
@@ -56,15 +66,11 @@ public class MusicService extends Service {
     private boolean watchdogStarted = false;
     private int dogLastPos = -1;
     private long dogLastAt = 0;
-    /** 缓冲/加载期间用户拖了进度：先存起来，onReady 后再 seek，别让这一下白拖 */
-    private int pendingSeekMs = -1;
+    private final PlaybackControl control = new PlaybackControl();
+    private boolean localSource;
     private int mode = MODE_LIST;
     private PlaybackStateStore playbackState;
     private boolean restoringPlayback = false;
-    private int restoreSeekMs = -1;
-    private boolean restorePaused = false;
-    private int restoreDisplayPos = -1;
-    private boolean currentStartPaused = false;
     private long lastPlaybackSaveAt = 0L;
 
     private AudioManager audioManager;
@@ -228,7 +234,7 @@ public class MusicService extends Service {
         mHandler.postDelayed(new Runnable() {
             public void run() {
                 try {
-                    if (player != null && !loading
+                    if (player != null && !loading && control.wantsPlay() && hasAudioFocus
                             && !player.isPausedFlag() && !player.isStoppedFlag()) {
                         int p = player.getCurrentPosition();
                         long now = android.os.SystemClock.elapsedRealtime();
@@ -251,17 +257,35 @@ public class MusicService extends Service {
         }, 4000);
     }
 
+    public static String commandForKey(int code) {
+        switch (code) {
+            case KeyEvent.KEYCODE_MEDIA_PLAY: return CMD_PLAY;
+            case KeyEvent.KEYCODE_MEDIA_PAUSE: return CMD_PAUSE;
+            case KeyEvent.KEYCODE_MEDIA_STOP: return CMD_STOP;
+            case KeyEvent.KEYCODE_HEADSETHOOK:
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: return CMD_TOGGLE;
+            case KeyEvent.KEYCODE_MEDIA_NEXT: return CMD_NEXT;
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS: return CMD_PREV;
+            default: return null;
+        }
+    }
+
+    public boolean handlePlaybackCommand(String command) {
+        if (CMD_PLAY.equals(command)) resumePlayback();
+        else if (CMD_PAUSE.equals(command)) pausePlayback();
+        else if (CMD_STOP.equals(command)) stopPlayback();
+        else if (CMD_TOGGLE.equals(command)) togglePlay();
+        else if (CMD_NEXT.equals(command)) next();
+        else if (CMD_PREV.equals(command)) prev();
+        else return false;
+        return true;
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null) {
             String a = intent.getAction();
-            if (CMD_TOGGLE.equals(a)) {
-                togglePlay();
-            } else if (CMD_NEXT.equals(a)) {
-                next();
-            } else if (CMD_PREV.equals(a)) {
-                prev();
-            } else if (CMD_FAVORITE.equals(a)) {
+            if (CMD_FAVORITE.equals(a)) {
                 toggleFavoriteFromNotification();
             } else if (CMD_OPEN_QUEUE.equals(a)) {
                 try {
@@ -269,6 +293,8 @@ public class MusicService extends Service {
                 } catch (Throwable ignored) { }
             } else if (CMD_REFRESH_NOTIF.equals(a)) {
                 updateStatusNotification(true);
+            } else {
+                handlePlaybackCommand(a);
             }
             // 通知栏按钮点完立即重绘，不等下一次 2 秒 tick；
             // 系统媒体条也同步一次 PlaybackState，播放/暂停图标不会滞后。
@@ -320,11 +346,7 @@ public class MusicService extends Service {
                     if (focusChange == AudioManager.AUDIOFOCUS_LOSS
                             || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
                         hasAudioFocus = false;
-                        if (player != null && player.isPrepared() && !player.isPausedFlag()) {
-                            player.pause();
-                            publishState(2);
-                            updateFloatUI();
-                        }
+                        pausePlayback();
                     } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
                         // Android 7 没有系统自动压低音量；导航播报期间由播放器处理。
                         if (player != null) player.duckVolume();
@@ -374,14 +396,16 @@ public class MusicService extends Service {
             mediaSession.getClass().getMethod("setMetadata", MediaMetadata.class)
                     .invoke(mediaSession, mb.build());
 
-            int st = isPlaying() ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED;
+            int st = control.isStopped() ? PlaybackState.STATE_STOPPED
+                    : !control.wantsPlay() ? PlaybackState.STATE_PAUSED
+                    : loading ? PlaybackState.STATE_BUFFERING : PlaybackState.STATE_PLAYING;
             PlaybackState.Builder pb = new PlaybackState.Builder();
             pb.setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
                     | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_STOP
                     | PlaybackState.ACTION_SKIP_TO_NEXT
                     | PlaybackState.ACTION_SKIP_TO_PREVIOUS
                     | PlaybackState.ACTION_SEEK_TO);
-            pb.setState(st, getPosition(), isPlaying() ? 1.0f : 0.0f);
+            pb.setState(st, getPosition(), st == PlaybackState.STATE_PLAYING ? 1.0f : 0.0f);
             mediaSession.getClass().getMethod("setPlaybackState", PlaybackState.class)
                     .invoke(mediaSession, pb.build());
         } catch (Throwable ignored) { }
@@ -401,34 +425,24 @@ public class MusicService extends Service {
         try {
             MediaSession ms = new MediaSession(this, "YUMI MUSIC");
             MediaSession.Callback cb = new MediaSession.Callback() {
-                @Override public void onPlay() {
-                    if (!claimMediaKey()) return;
-                    mHandler.post(new Runnable() { public void run() {
-                        if (!isPlaying()) togglePlay();
-                    }});
+                // 显式绑定主线程，避免二次 post 到迟到的 READY 后面。
+                @Override public void onPlay() { resumePlayback(); }
+                @Override public void onPause() { pausePlayback(); }
+                @Override public void onStop() { stopPlayback(); }
+                @Override public void onSkipToNext() { next(); }
+                @Override public void onSkipToPrevious() { prev(); }
+                @Override public void onSeekTo(long ms) {
+                    seekTo((int) Math.max(0L, Math.min(ms, Integer.MAX_VALUE)));
                 }
-                @Override public void onPause() {
-                    if (!claimMediaKey()) return;
-                    mHandler.post(new Runnable() { public void run() {
-                        if (isPlaying()) togglePlay();
-                    }});
-                }
-                @Override public void onStop() {
-                    if (!claimMediaKey()) return;
-                    mHandler.post(new Runnable() { public void run() {
-                        if (isPlaying()) togglePlay();
-                    }});
-                }
-                @Override public void onSkipToNext() {
-                    if (!claimMediaKey()) return;
-                    mHandler.post(new Runnable() { public void run() { next(); }});
-                }
-                @Override public void onSkipToPrevious() {
-                    if (!claimMediaKey()) return;
-                    mHandler.post(new Runnable() { public void run() { prev(); }});
+                @Override public boolean onMediaButtonEvent(Intent intent) {
+                    KeyEvent key = intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
+                    String command = key == null ? null : commandForKey(key.getKeyCode());
+                    if (command == null) return super.onMediaButtonEvent(intent);
+                    if (claimMediaKey(key)) handlePlaybackCommand(command);
+                    return true;
                 }
             };
-            ms.setCallback(cb);
+            ms.setCallback(cb, mHandler);
             ms.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS
                     | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
             boolean active = new yumi.music.store.SkinStore(this).isCtrlOn();
@@ -519,7 +533,8 @@ public class MusicService extends Service {
         // 直接 clear 会把入参也清空，导致后续 playIndex 越界、界面变成「还没有播放」。
         ArrayList<Song> copy = new ArrayList<>(list);
         cancelPlaybackRequest();
-        clearRestoreState();
+        control.stop(-1);
+        restoringPlayback = false;
         // Compose 队列点歌会传回同一批 Song 的浅拷贝，仅真正换队列时清空失败标记。
         if (!playlist.equals(copy)) {
             for (Song song : copy) if (song != null) song.failed = false;
@@ -534,34 +549,39 @@ public class MusicService extends Service {
         return playlist;
     }
 
-    /** 指定下标开始播放；fresh=false 仅用于恢复上一次的暂停状态和进度。 */
+    /** fresh=false 保留恢复或停止时的进度及播放意图。 */
     public void playIndex(final int index, final boolean fresh) {
         if (index < 0 || index >= playlist.size()) return;
         cancelPlaybackRequest();
-        if (fresh) clearRestoreState();
+        if (fresh) {
+            restoringPlayback = false;
+            control.select(true, -1);
+        }
         currentIndex = index;
-        currentStartPaused = restorePaused;
-        pendingSeekMs = restoreSeekMs > 0 ? restoreSeekMs : -1;
-        restoreSeekMs = -1;
-        restorePaused = false;
         final Song song = playlist.get(index);
         PlaybackPlan plan = PlaybackPlan.start(Api.getQualityPref(), song.failed);
         if (song.failed) PlaybackPlan.setFailed(playlist, song, false);
         // 切歌即同步到车机桌面，不必等解码就绪。
+        loadSong(song, plan);
         publishNow(song);
         publishState(0);
-        loadSong(song, plan);
         if (!restoringPlayback) savePlaybackState();
     }
 
-    /** 同一首的重试不重置 pendingSeekMs 和 currentStartPaused。 */
+    /** 同一首的重试不重置播放意图和待恢复进度。 */
     private void loadSong(final Song song, final PlaybackPlan plan) {
         final LatestRequest.Ticket request = playRequests.begin();
         playbackPlan = plan;
         loading = true;
         song.loading = true;
         new Thread(() -> {
-            String url = song.localPath;
+            String url;
+            try {
+                url = SongDownloadManager.get(MusicService.this).resolveLocalPath(song);
+            } catch (RuntimeException e) {
+                url = "";
+            }
+            final boolean local = url != null && !url.isEmpty();
             if (url == null || url.isEmpty()) {
                 url = plan.bypassCache ? null : urlCacheGet(song.id);
                 if (url == null || url.isEmpty()) {
@@ -574,6 +594,7 @@ public class MusicService extends Service {
             }
             final String resolved = url;
             mHandler.post(request.guard(() -> {
+                localSource = local;
                 if (resolved == null || resolved.isEmpty()) {
                     // 首次取链为空时稍后补取一次，切歌则丢弃旧任务。
                     if (!plan.retried) mHandler.postDelayed(request.guard(this::onPlayError), 800);
@@ -592,7 +613,7 @@ public class MusicService extends Service {
                     } else {
                         player.setSource(null, new java.io.File(resolved));
                     }
-                    player.setStartPaused(currentStartPaused);
+                    player.setStartPaused(!control.wantsPlay());
                     preparePlayer(request, plan.bypassCache);
                 } catch (Exception ignored) {
                     onPlayError();
@@ -607,22 +628,17 @@ public class MusicService extends Service {
         loading = false;
         Song s = getCurrentSong();
         if (s != null) s.loading = false;
-        // v163 车机桌面协议：播放前确保音频焦点在握，否则车机其他音源会把我们静音
-        boolean startPaused = currentStartPaused || !requestFocusIfNeeded();
-        if (!startPaused) player.start();
-        if (pendingSeekMs > 0) {
-            int ps = pendingSeekMs;
-            pendingSeekMs = -1;
-            try { player.seekTo(ps); } catch (Exception e) {}
-        }
-        if (startPaused) {
-            try { player.pause(); } catch (Exception e) {}
-        }
-        clearRestoreState();
+        // 先定位再起播，避免恢复进度时短暂播出开头。迟到的就绪回调必须服从最近一次操作。
+        int seek = control.takePosition();
+        if (seek > 0) player.seekTo(seek);
+        boolean start = control.allowStart(this::requestFocusIfNeeded);
+        if (start) player.start();
+        else player.pause();
+        restoringPlayback = false;
         if (s != null) {
             publishNow(s);
-            publishState(startPaused ? 2 : 1);
-            if (saveOnPlay && !TrackEnd.tooShort(s.durationMs, player.getDuration())) saveToLocal(s);
+            publishState(start ? 1 : 2);
+            if (!localSource && saveOnPlay && !TrackEnd.tooShort(s.durationMs, player.getDuration())) saveToLocal(s);
             if (precache) precacheNext();
         }
         updateFloatUI();
@@ -650,9 +666,8 @@ public class MusicService extends Service {
     private void onSongEnd() {
         loading = false;
         Song s = getCurrentSong();
-        if (s == null || player == null) return;
-        boolean local = s.localPath != null && !s.localPath.isEmpty();
-        TrackEnd action = TrackEnd.decide(s.durationMs, player.getCurrentPosition(), local,
+        if (s == null || player == null || !control.wantsPlay()) return;
+        TrackEnd action = TrackEnd.decide(s.durationMs, player.getCurrentPosition(), localSource,
                 playbackPlan.retried, mode == MODE_SINGLE);
         if (action == TrackEnd.RETRY) {
             onPlayError();
@@ -662,8 +677,9 @@ public class MusicService extends Service {
             // 单曲循环：重新拿回焦点再起播，避免被其他音源静音后循环无声
             try {
                 player.seekTo(0);
-                if (requestFocusIfNeeded()) player.start();
-                else { player.pause(); publishState(2); }
+                if (control.allowStart(this::requestFocusIfNeeded)) player.start();
+                else player.pause();
+                publishTransportState();
             } catch (RuntimeException e) {
                 YLog.log("TrackEnd repeat: " + e);
             }
@@ -677,7 +693,7 @@ public class MusicService extends Service {
         int next = mode == MODE_SINGLE ? -1
                 : PlaybackPlan.next(playlist, currentIndex, mode == MODE_SHUFFLE);
         if (next >= 0) playIndex(next, true);
-        else stopFailedPlayback();
+        else stopPlayback();
     }
 
     private void invalidateStream(Song song) {
@@ -688,58 +704,88 @@ public class MusicService extends Service {
     private void onPlayError() {
         Song song = getCurrentSong();
         if (song == null) return;
-        if (song.localPath == null || song.localPath.isEmpty()) {
+        if (!localSource) {
             invalidateStream(song);
             PlaybackPlan retry = playbackPlan.retry();
             if (retry != null) {
                 // 真正的播放中断保留位置和暂停状态；准备期保留原 seek，提前结束则重新播放。
                 if (!loading && !player.isCompleted()) {
-                    pendingSeekMs = player.getCurrentPosition();
-                    currentStartPaused = player.isPausedFlag();
+                    control.seek(player.getCurrentPosition());
                 }
                 cancelPlaybackRequest();
                 loadSong(song, retry);
+                publishState(0);
                 return;
             }
         }
         PlaybackPlan.setFailed(playlist, song, true);
-        stopFailedPlayback();
+        stopPlayback();
     }
 
-    private void stopFailedPlayback() {
-        cancelPlaybackRequest();
-        // 恢复失败时不要用刚刚 reset 后的零进度覆盖原来的记录。
-        if (!restoringPlayback) savePlaybackState();
-        clearRestoreState();
-        publishState(0);
-        updateFloatUI();
+    /** 供播放器按钮判断“本次准备完成会不会播”；实际输出仍由 isPlaying() 报告。 */
+    public boolean isPlayRequested() {
+        return control.wantsPlay();
     }
 
     public void togglePlay() {
+        if (control.wantsPlay()) pausePlayback();
+        else resumePlayback();
+    }
+
+    public void resumePlayback() {
         if (currentIndex < 0) {
-            if (playlist.size() > 0) playIndex(0, true);
+            if (!playlist.isEmpty()) {
+                playIndex(0, true);
+                return;
+            }
+            if (!restorePlaybackIfNeeded()) return;
+        }
+        if (control.wantsPlay()) return;
+        boolean restart = control.isStopped();
+        control.play();
+        if (restart) {
+            playIndex(currentIndex, false);
             return;
         }
-        if (loading) return;
-        Song current = getCurrentSong();
-        if (current != null && current.failed) {
+        if (loading) {
+            player.setStartPaused(false);
+        } else if (player.isCompleted()) {
             playIndex(currentIndex, true);
             return;
+        } else if (control.allowStart(this::requestFocusIfNeeded)) {
+            player.start();
+        } else {
+            player.pause();
         }
+        publishTransportState();
+    }
+
+    public void pausePlayback() {
+        if (!control.wantsPlay()) return;
+        control.pause();
+        if (loading) player.setStartPaused(true);
+        if (player.isPrepared()) player.pause();
+        publishTransportState();
+    }
+
+    public void stopPlayback() {
+        if (control.isStopped()) return;
+        control.stop(getPosition());
+        cancelPlaybackRequest();
         try {
-            if (player.isPlaying()) {
-                player.pause();
-                publishState(2);
-            } else {
-                if (requestFocusIfNeeded()) {
-                    player.start();
-                    publishState(1);
-                } else {
-                    player.pause();
-                    publishState(2);
-                }
+            if (hasAudioFocus && audioManager != null && focusListener != null) {
+                audioManager.abandonAudioFocus(focusListener);
             }
-        } catch (Exception e) {}
+        } catch (RuntimeException e) {
+            YLog.log("Audio focus: " + e);
+        }
+        hasAudioFocus = false;
+        publishTransportState();
+    }
+
+    private void publishTransportState() {
+        restoringPlayback = false;
+        publishState(control.isStopped() ? 0 : (control.wantsPlay() && !loading ? 1 : 2));
         savePlaybackState();
         updateFloatUI();
     }
@@ -783,10 +829,12 @@ public class MusicService extends Service {
     /** 清空播放列表 */
     public void clearList() {
         cancelPlaybackRequest();
-        clearRestoreState();
+        control.stop(-1);
+        restoringPlayback = false;
         playlist.clear();
         currentIndex = -1;
         if (playbackState != null) playbackState.clear();
+        publishState(0);
     }
 
     public void prev() {
@@ -805,8 +853,9 @@ public class MusicService extends Service {
 
     public void seekTo(int ms) {
         if (player == null) return;
-        if (loading) { pendingSeekMs = ms; savePlaybackState(); return; }
-        try { player.seekTo(ms); } catch (Exception e) {}
+        if (loading || control.isStopped()) control.seek(ms);
+        else player.seekTo(ms);
+        updateMediaSessionPlayback();
         savePlaybackState();
     }
 
@@ -838,7 +887,7 @@ public class MusicService extends Service {
     }
 
     public int getPosition() {
-        if (restoringPlayback && restoreDisplayPos >= 0) return restoreDisplayPos;
+        if (control.pendingPosition() >= 0) return control.pendingPosition();
         try {
             return player != null ? player.getCurrentPosition() : 0;
         } catch (Exception e) {
@@ -863,7 +912,7 @@ public class MusicService extends Service {
         } catch (Throwable t) {
             p = "diag 失败 " + t;
         }
-        return "loading=" + loading + " pendingSeek=" + pendingSeekMs
+        return "loading=" + loading + " pendingSeek=" + control.pendingPosition()
                 + " pos=" + getPosition() + " realDur=" + getRealDuration()
                 + "\n" + p;
     }
@@ -1209,8 +1258,8 @@ public class MusicService extends Service {
             String lyric = currentLyricLine();
             Notification.Action prev = mediaAction(IconFactory.PREV, "上一曲", 101, CMD_PREV);
             Notification.Action toggle = mediaAction(
-                    isPlaying() ? IconFactory.PAUSE : IconFactory.PLAY,
-                    isPlaying() ? "暂停" : "播放", 102, CMD_TOGGLE);
+                    isPlayRequested() ? IconFactory.PAUSE : IconFactory.PLAY,
+                    isPlayRequested() ? "暂停" : "播放", 102, CMD_TOGGLE);
             Notification.Action next = mediaAction(IconFactory.NEXT, "下一曲", 103, CMD_NEXT);
             Notification.Action queue = mediaAction(IconFactory.PLAYLIST, "播放队列", 105, CMD_OPEN_QUEUE);
             Notification.Action fav = mediaAction(IconFactory.HEART_OUTLINE, "收藏", 104, CMD_FAVORITE);
@@ -1332,9 +1381,9 @@ public class MusicService extends Service {
                         : IconFactory.iconGhost(IconFactory.NEXT, iconColor, prevSize));
         rv.setImageViewBitmap(R.id.nsPlay,
                 style == 3
-                        ? IconFactory.icon(isPlaying() ? IconFactory.PAUSE : IconFactory.PLAY,
+                        ? IconFactory.icon(isPlayRequested() ? IconFactory.PAUSE : IconFactory.PLAY,
                         0xE6FFFFFF, playSize)
-                        : IconFactory.iconRound(isPlaying() ? IconFactory.PAUSE : IconFactory.PLAY,
+                        : IconFactory.iconRound(isPlayRequested() ? IconFactory.PAUSE : IconFactory.PLAY,
                         ac, playSize));
         rv.setOnClickPendingIntent(R.id.nsPrev, servicePendingIntent(101, CMD_PREV));
         rv.setOnClickPendingIntent(R.id.nsPlay, servicePendingIntent(102, CMD_TOGGLE));
@@ -1484,7 +1533,7 @@ public class MusicService extends Service {
             Song s = getCurrentSong();
             int pos = getPosition();
             String key = (s == null ? "-" : String.valueOf(s.id)) + "|"
-                    + isPlaying() + "|" + (pos / 1000) + "|" + currentLyricLine()
+                    + isPlayRequested() + "|" + (pos / 1000) + "|" + currentLyricLine()
                     + "|" + statusBarPluginOn() + "|" + notifStyle() + "|" + appUiVisible
                     + "|" + (s != null && favStore != null && favStore.isFav(s.id));
             if (!force && key.equals(lastNotifKey)) return;
@@ -1495,13 +1544,6 @@ public class MusicService extends Service {
             if (nm != null) nm.notify(1, n);
         } catch (Throwable t) {
         }
-    }
-
-    /** 恢复失败时解除“恢复中”，避免进度一直停在旧值、后续也不再落盘。 */
-    private void clearRestoreState() {
-        restoringPlayback = false;
-        restoreDisplayPos = -1;
-        currentStartPaused = false;
     }
 
     /** 把当前歌曲、队列、进度、播放状态写入本地，退出/进程回收后可恢复。 */
@@ -1518,9 +1560,9 @@ public class MusicService extends Service {
         if (playbackState == null || playlist.isEmpty() || currentIndex < 0) return;
         if (restoringPlayback) return;
         try {
-            int pos = (loading && pendingSeekMs >= 0) ? pendingSeekMs : getPosition();
+            int pos = getPosition();
             playbackState.save(playlist, currentIndex, Math.max(0, pos),
-                    isPlaying(), mode, sync);
+                    control.wantsPlay(), mode, sync);
             lastPlaybackSaveAt = System.currentTimeMillis();
         } catch (Throwable t) {
         }
@@ -1536,10 +1578,7 @@ public class MusicService extends Service {
         playlist.addAll(st.songs);
         mode = st.mode;
         restoringPlayback = true;
-        restoreSeekMs = Math.max(0, st.position);
-        restorePaused = !st.playing;
-        restoreDisplayPos = Math.max(0, st.position);
-        currentStartPaused = restorePaused;
+        control.select(st.playing, Math.max(0, st.position));
         YLog.log("恢复上次播放: index=" + st.index + " pos=" + st.position
                 + " playing=" + st.playing + " queue=" + st.songs.size());
         playIndex(st.index, false);
@@ -1628,7 +1667,7 @@ public class MusicService extends Service {
                         (android.widget.ImageView) floatView.findViewById(R.id.floatPlay);
                 if (play != null) {
                     play.setImageBitmap(IconFactory.icon(
-                            isPlaying() ? IconFactory.PAUSE : IconFactory.PLAY,
+                            isPlayRequested() ? IconFactory.PAUSE : IconFactory.PLAY,
                             0xFFFFFFFF, fh(play)));
                 }
                 // v134 顶部细进度条：按播放进度更新宽度
@@ -2669,7 +2708,7 @@ public class MusicService extends Service {
             }
             if (play != null) {
                 play.setImageBitmap(IconFactory.icon(
-                        isPlaying() ? IconFactory.PAUSE : IconFactory.PLAY, 0xFFFFFFFF, fh(play)));
+                        isPlayRequested() ? IconFactory.PAUSE : IconFactory.PLAY, 0xFFFFFFFF, fh(play)));
             }
             if (mode != null) {
                 mode.setBackgroundColor(0x00000000);
@@ -2852,7 +2891,7 @@ public class MusicService extends Service {
                     (android.widget.ImageView) floatView.findViewById(R.id.floatPlay);
             if (play != null) {
                 play.setImageBitmap(IconFactory.icon(
-                        isPlaying() ? IconFactory.PAUSE : IconFactory.PLAY,
+                        isPlayRequested() ? IconFactory.PAUSE : IconFactory.PLAY,
                         0xFFFFFFFF, fh(play)));
             }
             android.widget.ImageView mode =

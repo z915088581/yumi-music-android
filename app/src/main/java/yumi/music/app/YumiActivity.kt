@@ -126,6 +126,9 @@ class YumiActivity : ComponentActivity() {
         val state = vm.player.state.value
         when (action) {
             SwcAction.PLAY_PAUSE -> vm.togglePlay()
+            SwcAction.PLAY -> vm.player.resumePlayback()
+            SwcAction.PAUSE -> vm.player.pausePlayback()
+            SwcAction.STOP -> vm.player.stopPlayback()
             SwcAction.NEXT -> vm.next()
             SwcAction.PREVIOUS -> vm.previous()
             SwcAction.VOLUME_UP -> adjustVolume(AudioManager.ADJUST_RAISE)

@@ -20,7 +20,7 @@ public class RecentlyStore {
     private final SharedPreferences sp;
 
     public RecentlyStore(Context ctx) {
-        sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        sp = LibraryScope.open(ctx, PREFS);
     }
 
     /** 记录一次播放（移到最前，去重） */

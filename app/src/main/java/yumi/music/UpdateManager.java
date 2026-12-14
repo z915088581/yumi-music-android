@@ -369,17 +369,13 @@ public class UpdateManager {
         }
     }
 
-    /**
-     * 打开一个 GET 连接（不自动跳转，自己跟）。
-     * 关键：Android 4.2 里 HttpURLConnection 自动跟随跨域跳转时不会沿用我们设置的
-     * TLS1.2 SocketFactory，直链 302 到现代 CDN 会握手失败；手动跟跳转可以每跳都重新 applyTls。
-     */
+    /** 每跳都必须使用 HTTPS，证书和主机名交由 Android 校验。 */
     private static HttpURLConnection open(String urlStr, int connectMs, int readMs)
             throws Exception {
         String cur = urlStr;
         for (int hop = 0; hop < 4; hop++) {
             URL url = new URL(cur);
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            HttpURLConnection conn = Transport.openHttps(url);
             conn.setConnectTimeout(connectMs);
             conn.setReadTimeout(readMs);
             conn.setRequestMethod("GET");
@@ -388,7 +384,6 @@ public class UpdateManager {
                     "Mozilla/5.0 (Linux; Android) YUMI-MUSIC/" + BuildConfig.VERSION_CODE);
             conn.setRequestProperty("Accept", "application/json,text/plain,*/*");
             conn.setRequestProperty("Cache-Control", "no-cache");
-            Http.applyTls(conn);
             int code = conn.getResponseCode();
             if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                 String loc = conn.getHeaderField("Location");

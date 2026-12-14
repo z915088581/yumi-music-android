@@ -59,7 +59,6 @@ public class SourceHub {
     private static final Pattern TAG = Pattern.compile("<[^>]+>");
 
     private static volatile int pref = SRC_AUTO;
-    private static volatile String customBase = "";
 
     public static void setPref(int p) {
         if (p < 0 || p > SRC_CUSTOM) p = SRC_AUTO;
@@ -71,18 +70,15 @@ public class SourceHub {
     }
 
     public static void setCustomBase(String base) {
-        String b = base == null ? "" : base.trim();
-        while (b.endsWith("/")) b = b.substring(0, b.length() - 1);
-        if (b.length() > 0 && !b.startsWith("http")) b = "http://" + b;
-        customBase = b;
+        Transport.setGateway(base);
     }
 
     public static String getCustomBase() {
-        return customBase;
+        return Transport.gateway();
     }
 
     public static boolean hasCustom() {
-        return customBase.length() > 0;
+        return !getCustomBase().isEmpty();
     }
 
     public static String sourceId(int p) {
@@ -452,9 +448,9 @@ public class SourceHub {
     }
 
     private static String playKugou(String hash) throws Exception {
-        String url = "http://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash="
+        String url = "https://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash="
                 + enc(hash.toUpperCase());
-        JSONObject root = new JSONObject(Http.getFastWithReferer(url, "http://m.kugou.com/", 8000));
+        JSONObject root = new JSONObject(Http.getFastWithReferer(url, "https://m.kugou.com/", 8000));
         String u = root.optString("url", "");
         if (u.length() == 0) throw new Exception("酷狗该曲目不可用（可能为付费曲目）");
         return prefUrl(u);
@@ -506,7 +502,7 @@ public class SourceHub {
         if (purl.length() == 0) return "";
         if (first.optInt("fee", 0) == 1 && first.optInt("pay", 0) == 0) return "";
         JSONArray sip = d.optJSONArray("sip");
-        String base = "http://aqqmusic.tc.qq.com/";
+        String base = "https://aqqmusic.tc.qq.com/";
         if (sip != null) {
             for (int i = 0; i < sip.length(); i++) {
                 String b = sip.optString(i, "");
@@ -788,8 +784,8 @@ public class SourceHub {
     // ===================== 自填接口 =====================
 
     private static List<Song> customSearch(String kw, String source) throws Exception {
-        String url = customBase + "/api/search?keyword=" + enc(kw) + "&source=" + source + "&limit=30";
-        JSONObject root = new JSONObject(Http.getString(url));
+        String url = getCustomBase() + "/api/search?keyword=" + enc(kw) + "&source=" + source + "&limit=30";
+        JSONObject root = new JSONObject(Http.getGateway(url));
         JSONObject data = root.optJSONObject("data");
         JSONArray songs = data == null ? null : data.optJSONArray("songs");
         List<Song> list = new ArrayList<Song>();
@@ -808,7 +804,7 @@ public class SourceHub {
             s.artist = clean(o.optString("artist", ""));
             s.album = clean(o.optString("album", ""));
             s.durationMs = o.optLong("duration", 0) * 1000;
-            s.picUrl = o.optString("cover", "");
+            s.picUrl = Transport.mediaUrl(o.optString("cover", ""), true);
             if (s.name.length() > 0) list.add(s);
         }
         return list;
@@ -816,13 +812,13 @@ public class SourceHub {
 
     private static String customPlay(Song song, String quality) {
         try {
-            String url = customBase + "/api/play?source=" + enc(song.source)
+            String url = getCustomBase() + "/api/play?source=" + enc(song.source)
                     + "&id=" + enc(song.playId()) + "&name=" + enc(song.name)
                     + "&artist=" + enc(song.artist) + "&quality=" + quality;
-            JSONObject root = new JSONObject(Http.getString(url));
+            JSONObject root = new JSONObject(Http.getGateway(url));
             JSONObject data = root.optJSONObject("data");
             String u = data == null ? "" : data.optString("url", "");
-            return u.startsWith("http") ? prefUrl(u) : "";
+            return Transport.mediaUrl(u, true);
         } catch (Throwable t) {
             return "";
         }
@@ -830,9 +826,9 @@ public class SourceHub {
 
     private static String[] customLyric(Song song) {
         try {
-            String url = customBase + "/api/lyric?source=" + enc(song.source)
+            String url = getCustomBase() + "/api/lyric?source=" + enc(song.source)
                     + "&id=" + enc(song.playId());
-            JSONObject root = new JSONObject(Http.getString(url));
+            JSONObject root = new JSONObject(Http.getGateway(url));
             JSONObject data = root.optJSONObject("data");
             return new String[]{data == null ? "" : data.optString("lrc", ""),
                     data == null ? "" : data.optString("tlyric", "")};
@@ -941,13 +937,8 @@ public class SourceHub {
         return v < 10 ? "0" + v : String.valueOf(v);
     }
 
-    /** SDK<21 的老车机走 http，避免 TLS 握手失败 */
     private static String prefUrl(String u) {
-        if (u == null) return "";
-        if (android.os.Build.VERSION.SDK_INT < 21 && u.startsWith("https://")) {
-            return "http://" + u.substring(8);
-        }
-        return u;
+        return Transport.mediaUrl(u, false);
     }
 
     /** 供搜索页展示「本机共 N 个官方音源」 */

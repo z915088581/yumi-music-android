@@ -25332,32 +25332,17 @@ public class MainActivity extends Activity {
                 }
             }
             if (!handled && service != null) {
-                boolean isMediaKey = code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
-                        || code == KeyEvent.KEYCODE_HEADSETHOOK
-                        || code == KeyEvent.KEYCODE_MEDIA_PLAY
-                        || code == KeyEvent.KEYCODE_MEDIA_PAUSE
-                        || code == KeyEvent.KEYCODE_MEDIA_STOP
-                        || code == KeyEvent.KEYCODE_MEDIA_NEXT
-                        || code == KeyEvent.KEYCODE_MEDIA_PREVIOUS;
-                if (isMediaKey && down && !MusicService.claimMediaKey()) {
+                String mediaCommand = MusicService.commandForKey(code);
+                if (mediaCommand != null) {
+                    if (MusicService.claimMediaKey(event)) service.handlePlaybackCommand(mediaCommand);
                     return true;
                 }
                 switch (code) {
-                    case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
-                    case KeyEvent.KEYCODE_HEADSETHOOK:
-                    case KeyEvent.KEYCODE_MEDIA_PLAY:
-                    case KeyEvent.KEYCODE_MEDIA_PAUSE:
-                    case KeyEvent.KEYCODE_MEDIA_STOP:
-                        if (down) service.togglePlay();
-                        handled = true;
-                        break;
-                    case KeyEvent.KEYCODE_MEDIA_NEXT:
                     case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
                     case KeyEvent.KEYCODE_DPAD_RIGHT:
                         if (down) service.next();
                         handled = true;
                         break;
-                    case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
                     case KeyEvent.KEYCODE_MEDIA_REWIND:
                     case KeyEvent.KEYCODE_DPAD_LEFT:
                         if (down) service.prev();
@@ -25390,21 +25375,10 @@ public class MainActivity extends Activity {
             }
             return true;
         }
-        if (service != null) {
-            switch (keyCode) {
-                case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
-                case KeyEvent.KEYCODE_HEADSETHOOK:
-                case KeyEvent.KEYCODE_MEDIA_PLAY:
-                case KeyEvent.KEYCODE_MEDIA_PAUSE:
-                    service.togglePlay();
-                    return true;
-                case KeyEvent.KEYCODE_MEDIA_NEXT:
-                    service.next();
-                    return true;
-                case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
-                    service.prev();
-                    return true;
-            }
+        String mediaCommand = MusicService.commandForKey(keyCode);
+        if (service != null && mediaCommand != null) {
+            if (MusicService.claimMediaKey(event)) service.handlePlaybackCommand(mediaCommand);
+            return true;
         }
         return super.onKeyDown(keyCode, event);
     }

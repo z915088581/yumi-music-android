@@ -20,7 +20,7 @@ public class SearchHistory {
     private final SharedPreferences sp;
 
     public SearchHistory(Context c) {
-        sp = c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        sp = LibraryScope.open(c, PREFS);
     }
 
     public List<String> list() {
