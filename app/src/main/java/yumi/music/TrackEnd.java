@@ -5,7 +5,10 @@ enum TrackEnd {
     RETRY, FAILED, REPEAT, NEXT;
 
     static boolean tooShort(long expectedMs, long actualMs) {
-        return expectedMs > 60_000 && actualMs >= 0 && actualMs < 45_000;
+        if (expectedMs <= 0 || actualMs < 0) return false;
+        // 容忍音源取整、编码延迟和版本差异；短曲按比例判断，不再按固定试听秒数切分。
+        long toleranceMs = Math.max(1_000L, Math.min(10_000L, expectedMs / 10));
+        return expectedMs - actualMs > toleranceMs;
     }
 
     static TrackEnd decide(long expectedMs, long positionMs, boolean local,

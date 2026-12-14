@@ -7,6 +7,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -57,11 +58,18 @@ final class AudioTransfer {
     static void copy(InputStream in, OutputStream out, long total, Progress progress) throws IOException {
         byte[] buffer = new byte[16384];
         long written = 0;
+        boolean checkingPrefix = true;
         int n;
         while ((n = in.read(buffer)) != -1) {
             if (n == 0) continue;
-            if (written == 0 && (buffer[0] == '<' || buffer[0] == '{' || buffer[0] == '[')) {
-                throw new IOException("服务器未返回音频");
+            // 错误页可能伪装成 octet-stream，且 BOM、空白和正文可能分多次读到。
+            for (int i = 0; checkingPrefix && i < n; i++) {
+                int b = buffer[i] & 0xff;
+                long pos = written + i;
+                if ((pos == 0 && b == 0xef) || (pos == 1 && b == 0xbb) || (pos == 2 && b == 0xbf)
+                        || b == ' ' || b == '\t' || b == '\r' || b == '\n') continue;
+                if (b == '<' || b == '{' || b == '[') throw new IOException("服务器未返回音频");
+                checkingPrefix = false;
             }
             out.write(buffer, 0, n);
             written += n;
@@ -81,11 +89,49 @@ final class AudioTransfer {
         return new File(file.getPath() + ".ok");
     }
 
+    // 只记录进行中的预取。播放失败或前台下载发布后，先前同一文件的预取不得恢复旧缓存。
+    private static final HashMap<File, Prefetch> prefetches = new HashMap<>();
+
+    static synchronized Prefetch beginPrefetch(File file) {
+        if (prefetches.containsKey(file)) return null;
+        Prefetch ticket = new Prefetch(file);
+        prefetches.put(file, ticket);
+        return ticket;
+    }
+
+    static final class Prefetch implements AutoCloseable {
+        private final File target;
+
+        private Prefetch(File target) { this.target = target; }
+
+        boolean active() {
+            synchronized (AudioTransfer.class) {
+                return prefetches.get(target) == this;
+            }
+        }
+
+        boolean publish(File part) throws IOException {
+            synchronized (AudioTransfer.class) {
+                if (!active() || cached(target)) return false;
+                AudioTransfer.publish(part, target);
+                return true;
+            }
+        }
+
+        @Override public void close() {
+            synchronized (AudioTransfer.class) {
+                if (active()) prefetches.remove(target);
+            }
+        }
+    }
+
     static synchronized void invalidate(File file) {
+        prefetches.remove(file);
         marker(file).delete();
     }
 
     static synchronized void publish(File part, File file) throws IOException {
+        prefetches.remove(file);
         File ok = marker(file);
         if (ok.exists() && !ok.delete()) throw new IOException("无法更新缓存标记");
         if (!part.renameTo(file)) throw new IOException("无法保存缓存");

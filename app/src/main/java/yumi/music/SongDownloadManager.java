@@ -4,7 +4,6 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
-import android.media.MediaMetadataRetriever;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -418,47 +417,6 @@ public final class SongDownloadManager {
         }
     }
 
-    /** 首次下载提示一次所有文件权限；用户拒绝后不再反复弹设置页。 */
-    private boolean askRootOnce() {
-        try {
-            SharedPreferences sp = app.getSharedPreferences("yumi_download", Context.MODE_PRIVATE);
-            if (sp.getBoolean("root_asked", false)) return false;
-            sp.edit().putBoolean("root_asked", true).apply();
-            Intent i = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    Uri.parse("package:" + app.getPackageName()));
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            app.startActivity(i);
-            lastError = "请开启「所有文件访问权限」，返回后再点下载；未授权会自动存到 Download/YUMI MUSIC";
-            notifyNow();
-            return true;
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    /** 有 All Files Access 时的真实根目录写入，返回绝对路径供播放内核直接读。 */
-    private String writeRootFile(Song song, String key, InputStream in,
-                                 long total) throws Exception {
-        File dir = new File(Environment.getExternalStorageDirectory(), SUB_DIR);
-        if (!dir.exists() && !dir.mkdirs()) throw new Exception("无法创建根目录 YUMI MUSIC");
-        File file = uniqueRootFile(dir, fileName(song));
-        try {
-            try (FileOutputStream out = new FileOutputStream(file)) {
-                copy(in, out, key, total);
-            }
-            verifyDuration(song, file.getAbsolutePath());
-            MediaScannerConnection.scanFile(app,
-                    new String[]{file.getAbsolutePath()},
-                    new String[]{"audio/mpeg"}, null);
-            return file.getAbsolutePath();
-        } catch (Throwable t) {
-            try { file.delete(); } catch (Throwable ignored) { }
-            if (t instanceof Exception) throw (Exception) t;
-            throw new Exception(t.getMessage());
-        }
-    }
-
-    /** Android 7–9 走应用外部目录，不要求全盘写入权限。 */
     private String writeAppFile(Song song, String key, InputStream in,
                                 long total) throws Exception {
         File dir = dir();
@@ -468,7 +426,7 @@ public final class SongDownloadManager {
             try (FileOutputStream out = new FileOutputStream(file)) {
                 copy(in, out, key, total);
             }
-            verifyDuration(song, file.getAbsolutePath());
+            AudioVerifier.verify(app, file.getAbsolutePath(), song.durationMs);
             MediaScannerConnection.scanFile(app,
                     new String[]{file.getAbsolutePath()},
                     new String[]{"audio/mpeg"}, null);
@@ -500,17 +458,6 @@ public final class SongDownloadManager {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return writeAppFile(song, key, in, total);
         }
-        // 用户授予“所有文件访问权限”后，直接写 /storage/emulated/0/YUMI MUSIC，
-        // 这才是真正的根目录；未授权则走 MediaStore，由系统决定可见目录。
-        if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
-            try {
-                return writeRootFile(song, key, in, total);
-            } catch (Throwable t) {
-                // 已经读走了一部分输入流，不能再换目录重写；直接报错让用户重试。
-                if (t instanceof Exception) throw (Exception) t;
-                throw new Exception(t.getMessage());
-            }
-        }
         Uri uri = null;
         try {
             ContentValues v = new ContentValues();
@@ -525,7 +472,7 @@ public final class SongDownloadManager {
                 if (out == null) throw new Exception("打不开媒体库文件");
                 copy(in, out, key, total);
             }
-            verifyDuration(song, uri.toString());
+            AudioVerifier.verify(app, uri.toString(), song.durationMs);
             ContentValues done = new ContentValues();
             done.put(MediaStore.MediaColumns.IS_PENDING, 0);
             if (cr().update(uri, done, null, null) != 1) throw new Exception("媒体库保存失败");
@@ -536,25 +483,6 @@ public final class SongDownloadManager {
             }
             if (t instanceof Exception) throw (Exception) t;
             throw new Exception(t.getMessage());
-        }
-    }
-
-    /** 时长元数据可读时，拒绝明显的试听片段；无法读取时仍以传输结果为准。 */
-    private void verifyDuration(Song song, String path) throws Exception {
-        if (song.durationMs <= 60_000) return;
-        long actual;
-        MediaMetadataRetriever metadata = new MediaMetadataRetriever();
-        try {
-            if (isContent(path)) metadata.setDataSource(app, Uri.parse(path));
-            else metadata.setDataSource(path);
-            actual = Long.parseLong(metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
-        } catch (RuntimeException ignored) {
-            return;
-        } finally {
-            try { metadata.release(); } catch (Exception ignored) { }
-        }
-        if (actual > 0 && TrackEnd.tooShort(song.durationMs, actual)) {
-            throw new Exception("文件不完整（仅 " + actual / 1000 + " 秒）");
         }
     }
 
@@ -580,33 +508,6 @@ public final class SongDownloadManager {
         c.setRequestProperty("Accept", "*/*");
         c.setRequestProperty("Accept-Encoding", "identity");
         return c;
-    }
-
-    /** 把一首旧下载搬到系统音乐库；成功后更新索引并删旧文件。 */
-    private boolean migrateOne(Song song) throws Exception {
-        String oldPath = song.localPath;
-        if (oldPath == null || oldPath.length() == 0 || !exists(oldPath)) return false;
-        long size = sizeOf(oldPath);
-        InputStream in = openRead(oldPath);
-        String newPath;
-        try {
-            newPath = writeToPublic(song, keyOf(song), in, size);
-        } finally {
-            try { in.close(); } catch (Throwable ignored) { }
-        }
-        if (newPath == null) return false;
-        song.localPath = newPath;
-        synchronized (this) {
-            downloaded.put(keyOf(song), song);
-            cachedTotal = -1L;
-            saveIndex();
-        }
-        // 新位置确认可读后再删旧文件
-        if (exists(newPath)) {
-            deletePath(oldPath);
-            return true;
-        }
-        return false;
     }
 
     public void delete(final Song song) {
