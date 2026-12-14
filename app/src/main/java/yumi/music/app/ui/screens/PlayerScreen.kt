@@ -515,9 +515,12 @@ fun PlayerScreen(
                     positionMs = state.positionMs,
                     durationMs = if (state.durationMs > 0) state.durationMs.toInt()
                     else s.durationMs.toInt(),
+                    isFavorite = isFavorite,
                     onSeek = onSeek,
                     onToggle = onToggle,
                     onNext = onNext,
+                    onPrevious = onPrevious,
+                    onToggleFavorite = onToggleFavorite,
                     onClose = { showFullLyrics = false },
                 )
             }
@@ -562,9 +565,12 @@ private fun FullLyricsOverlay(
     state: PlaybackUiState,
     positionMs: Int,
     durationMs: Int,
+    isFavorite: Boolean,
     onSeek: (Int) -> Unit,
     onToggle: () -> Unit,
     onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onToggleFavorite: () -> Unit,
     onClose: () -> Unit,
 ) {
     val c = yumiColors
@@ -664,6 +670,9 @@ private fun FullLyricsOverlay(
                 onOpen = onClose,
                 onToggle = onToggle,
                 onNext = onNext,
+                onPrevious = onPrevious,
+                isFavorite = isFavorite,
+                onFavorite = onToggleFavorite,
             )
             Spacer(
                 Modifier.height(
@@ -1266,31 +1275,24 @@ private fun QueueSheet(
             if (currentIndex >= 0) {
                 Box(
                     Modifier
-                        .yumiPanel(50.dp, solid = c.surface.copy(alpha = 0.82f))
+                        .size(40.dp)
+                        .yumiPanel(20.dp, solid = c.surface.copy(alpha = 0.82f))
                         .liquidClickable(
                             onClick = {
                                 scope.launch { listState.animateScrollToItem(currentIndex) }
                             },
-                            pressedScale = 0.92f,
+                            pressedScale = 0.90f,
                             glow = 0.06f,
-                            radius = 50.dp,
-                        )
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                            radius = 20.dp,
+                        ),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Rounded.MyLocation,
-                            contentDescription = null,
-                            tint = c.accent,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            "定位当前",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = c.text,
-                        )
-                    }
+                    Icon(
+                        Icons.Rounded.MyLocation,
+                        contentDescription = "定位当前歌曲",
+                        tint = c.accent,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
         }

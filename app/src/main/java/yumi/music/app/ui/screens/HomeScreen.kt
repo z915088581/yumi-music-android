@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +62,7 @@ import yumi.music.app.ui.components.SectionHeader
 import yumi.music.app.ui.components.SongRow
 import yumi.music.model.CatalogItem
 import yumi.music.model.Song
+import kotlinx.coroutines.launch
 import java.util.Calendar
 
 @Composable
@@ -77,6 +80,8 @@ fun HomeScreen(
     onRefresh: () -> Unit,
 ) {
     val c = yumiColors
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val topSongs = home.feed.songs
     val heroSong = player.song ?: home.recent.firstOrNull() ?: topSongs.firstOrNull()
     val heroLabel = when {
@@ -89,6 +94,7 @@ fun HomeScreen(
     LaunchedEffect(Unit) { entered = true }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
             start = if (wide) 36.dp else 18.dp,
@@ -247,6 +253,12 @@ fun HomeScreen(
         }
 
         if (home.recent.isNotEmpty()) {
+            val columns = if (wide) 4 else 2
+            val playlistRows = if (home.feed.playlists.isEmpty()) 0
+            else (home.feed.playlists.size + columns - 1) / columns
+            val recentOffset = 1 +
+                    (if (home.loading) 1 else if (topSongs.isNotEmpty()) 2 else 0) +
+                    (if (playlistRows > 0) 1 + playlistRows else 0) + 1
             item {
                 SectionHeader(kicker = "History", title = "最近听过")
             }
@@ -262,6 +274,10 @@ fun HomeScreen(
                         onPlaySongs(list, if (i >= 0) i else 0)
                     },
                     onFavorite = { onToggleFavorite(song) },
+                    onLocate = player.song?.let { cur ->
+                        val i = home.recent.indexOfFirst { it.id == cur.id }
+                        if (i >= 0) ({ scope.launch { listState.animateScrollToItem(recentOffset + i) } }) else null
+                    },
                 )
             }
         }

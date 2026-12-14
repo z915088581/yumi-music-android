@@ -1447,11 +1447,18 @@ public class MusicService extends Service {
         int prevSize = (int) (prevDp * getResources().getDisplayMetrics().density);
         int playSize = (int) (playDp * getResources().getDisplayMetrics().density);
         rv.setImageViewBitmap(R.id.nsPrev,
-                IconFactory.iconGhost(IconFactory.PREV, iconColor, prevSize));
+                style == 3
+                        ? IconFactory.icon(IconFactory.PREV, 0xE6FFFFFF, prevSize)
+                        : IconFactory.iconGhost(IconFactory.PREV, iconColor, prevSize));
         rv.setImageViewBitmap(R.id.nsNext,
-                IconFactory.iconGhost(IconFactory.NEXT, iconColor, prevSize));
+                style == 3
+                        ? IconFactory.icon(IconFactory.NEXT, 0xE6FFFFFF, prevSize)
+                        : IconFactory.iconGhost(IconFactory.NEXT, iconColor, prevSize));
         rv.setImageViewBitmap(R.id.nsPlay,
-                IconFactory.iconRound(isPlaying() ? IconFactory.PAUSE : IconFactory.PLAY,
+                style == 3
+                        ? IconFactory.icon(isPlaying() ? IconFactory.PAUSE : IconFactory.PLAY,
+                        0xE6FFFFFF, playSize)
+                        : IconFactory.iconRound(isPlaying() ? IconFactory.PAUSE : IconFactory.PLAY,
                         ac, playSize));
         rv.setOnClickPendingIntent(R.id.nsPrev, servicePendingIntent(101, CMD_PREV));
         rv.setOnClickPendingIntent(R.id.nsPlay, servicePendingIntent(102, CMD_TOGGLE));
@@ -1460,11 +1467,10 @@ public class MusicService extends Service {
         if (style == 3) {
             int qSize = (int) (30 * getResources().getDisplayMetrics().density);
             rv.setImageViewBitmap(R.id.nsQueue,
-                    IconFactory.iconGhost(IconFactory.PLAYLIST, 0xCCFFFFFF, qSize));
+                    IconFactory.icon(IconFactory.PLAYLIST, ac, qSize));
             boolean fav = s != null && favStore != null && favStore.isFav(s.id);
             rv.setImageViewBitmap(R.id.nsFav,
-                    IconFactory.iconGhost(fav ? IconFactory.HEART : IconFactory.HEART_OUTLINE,
-                            0xCCFFFFFF, qSize));
+                    IconFactory.heart(0xE6FFFFFF, qSize, fav));
             rv.setOnClickPendingIntent(R.id.nsQueue, openAppPendingIntent());
             rv.setOnClickPendingIntent(R.id.nsFav,
                     servicePendingIntent(104, CMD_FAVORITE));

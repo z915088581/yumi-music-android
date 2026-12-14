@@ -21,6 +21,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Icon
@@ -53,6 +56,9 @@ fun MiniPlayer(
     onOpen: () -> Unit,
     onToggle: () -> Unit,
     onNext: () -> Unit,
+    onPrevious: (() -> Unit)? = null,
+    isFavorite: Boolean = false,
+    onFavorite: (() -> Unit)? = null,
 ) {
     val c = yumiColors
     AnimatedVisibility(
@@ -140,6 +146,15 @@ fun MiniPlayer(
                         )
                     }
                 }
+                if (onPrevious != null) {
+                    RoundIconButton(
+                        icon = Icons.Rounded.SkipPrevious,
+                        contentDescription = "上一首",
+                        size = 34.dp,
+                        tint = c.textDim,
+                        onClick = onPrevious,
+                    )
+                }
                 RoundIconButton(
                     icon = if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (state.playing) "暂停" else "播放",
@@ -151,10 +166,20 @@ fun MiniPlayer(
                 RoundIconButton(
                     icon = Icons.Rounded.SkipNext,
                     contentDescription = "下一首",
-                    size = 38.dp,
+                    size = 34.dp,
                     tint = c.textDim,
                     onClick = onNext,
                 )
+                if (onFavorite != null) {
+                    RoundIconButton(
+                        icon = if (isFavorite) Icons.Rounded.Favorite
+                        else Icons.Rounded.FavoriteBorder,
+                        contentDescription = if (isFavorite) "取消收藏" else "收藏",
+                        size = 34.dp,
+                        tint = if (isFavorite) c.ember else c.textDim,
+                        onClick = onFavorite,
+                    )
+                }
             }
         }
     }

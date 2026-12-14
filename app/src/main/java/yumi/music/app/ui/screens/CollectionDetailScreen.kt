@@ -84,6 +84,7 @@ fun CollectionDetailScreen(
     onOpenPlayer: () -> Unit = {},
     onToggle: () -> Unit = {},
     onNext: () -> Unit = {},
+    onPrevious: () -> Unit = {},
 ) {
     val c = yumiColors
     val detailBackdrop = rememberLayerBackdrop()
@@ -217,14 +218,6 @@ fun CollectionDetailScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Label("${detail.songs.size} 首曲目")
-                        Spacer(Modifier.weight(1f))
-                        if (onRemove != null) {
-                            Text(
-                                "长按可移除",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.textFaint,
-                            )
-                        }
                     }
                 }
                 items(detail.songs, key = { "${it.source}-${it.sid}-${it.id}" }) { song ->
@@ -243,7 +236,8 @@ fun CollectionDetailScreen(
                             onPlay(detail.songs, if (i >= 0) i else 0)
                         },
                         onFavorite = { onToggleFavorite(song) },
-                        onLongPress = removeAction ?: { onLongPress(song) },
+                        onLongPress = if (removeAction != null) null else ({ onLongPress(song) }),
+                        onRemove = removeAction,
                     )
                 }
             }
@@ -261,33 +255,26 @@ fun CollectionDetailScreen(
             ) {
                 Box(
                     Modifier
-                        .yumiPanel(50.dp, solid = c.surface.copy(alpha = 0.82f))
+                        .size(44.dp)
+                        .yumiPanel(22.dp, solid = c.surface.copy(alpha = 0.82f))
                         .liquidClickable(
                             onClick = {
                                 scope.launch {
                                     listState.animateScrollToItem(currentSongIndex + 2)
                                 }
                             },
-                            pressedScale = 0.92f,
+                            pressedScale = 0.90f,
                             glow = 0.08f,
-                            radius = 50.dp,
-                        )
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                            radius = 22.dp,
+                        ),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Rounded.MyLocation,
-                            contentDescription = null,
-                            tint = c.accent,
-                            modifier = Modifier.size(17.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "定位当前",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = c.text,
-                        )
-                    }
+                    Icon(
+                        Icons.Rounded.MyLocation,
+                        contentDescription = "定位当前歌曲",
+                        tint = c.accent,
+                        modifier = Modifier.size(19.dp),
+                    )
                 }
             }
         }
@@ -301,6 +288,9 @@ fun CollectionDetailScreen(
             onOpen = onOpenPlayer,
             onToggle = onToggle,
             onNext = onNext,
+            onPrevious = onPrevious,
+            isFavorite = player.song?.let { now -> favorites.any { it.id == now.id } } == true,
+            onFavorite = { player.song?.let(onToggleFavorite) },
         )
         }
         }

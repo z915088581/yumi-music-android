@@ -570,6 +570,12 @@ public final class IconFactory {
 
     /** 悬浮窗图标：半透明圆底 + 主题色符号 */
     public static Bitmap iconGhost(int type, int color, int sizePx) {
+        // 心形不是 PATHS 里的索引，先单独分派；否则 24 会落到 MV（方框）图标。
+        if (type == HEART) return heartRound(color, sizePx, true);
+        if (type == HEART_OUTLINE) return heartRound(color, sizePx, false);
+        if (type == LOCATE) return locate(color, sizePx);
+        if (type == SEARCH) return search(color, sizePx);
+        if (type == STAR) return starRound(color, sizePx, true);
         if (type < 0 || type >= PATHS.length) type = PLAY;
         long key = keyOf(90 + type, color, sizePx);
         Bitmap hit = cachedOrNull(key);

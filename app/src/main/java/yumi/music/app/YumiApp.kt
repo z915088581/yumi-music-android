@@ -236,6 +236,9 @@ fun YumiApp(vm: YumiViewModel) {
                                 onOpen = vm::openPlayer,
                                 onToggle = vm::togglePlay,
                                 onNext = vm::next,
+                                onPrevious = vm::previous,
+                                isFavorite = library.isFavorite(player.song),
+                                onFavorite = { player.song?.let(vm::toggleFavorite) },
                             )
                         }
                     }
@@ -275,6 +278,9 @@ fun YumiApp(vm: YumiViewModel) {
                             onOpen = vm::openPlayer,
                             onToggle = vm::togglePlay,
                             onNext = vm::next,
+                            onPrevious = vm::previous,
+                            isFavorite = library.isFavorite(player.song),
+                            onFavorite = { player.song?.let(vm::toggleFavorite) },
                         )
                         BottomBar(
                             selected = tab,
@@ -309,6 +315,7 @@ fun YumiApp(vm: YumiViewModel) {
                         onOpenPlayer = vm::openPlayer,
                         onToggle = vm::togglePlay,
                         onNext = vm::next,
+                        onPrevious = vm::previous,
                     )
                 }
             }

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -51,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,6 +87,7 @@ import yumi.music.app.ui.components.RoundIconButton
 import yumi.music.app.ui.components.SongRow
 import yumi.music.app.ui.components.YumiPill
 import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.launch
 import yumi.music.model.Song
 
 @Composable
@@ -117,6 +120,8 @@ fun MineScreen(
     onOpenSettings: () -> Unit = {},
 ) {
     val c = yumiColors
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     var section by rememberSaveable { mutableIntStateOf(0) }
     var showCreate by remember { mutableStateOf(false) }
     var showImport by remember { mutableStateOf(false) }
@@ -142,6 +147,7 @@ fun MineScreen(
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
             start = if (wide) 40.dp else 20.dp,
@@ -255,6 +261,10 @@ fun MineScreen(
                             },
                             onFavorite = { onToggleFavorite(song) },
                             onLongPress = { onLongPress(song) },
+                            onLocate = player.song?.let { cur ->
+                                val i = state.favorites.indexOfFirst { it.id == cur.id }
+                                if (i >= 0) ({ scope.launch { listState.animateScrollToItem(2 + i) } }) else null
+                            },
                         )
                     }
                 }
@@ -404,6 +414,7 @@ fun MineScreen(
                                 modifier = Modifier.padding(vertical = 2.dp),
                             )
                         }
+                        val downloadOffset = 4 + if (active.isNotEmpty()) 1 else 0
                         items(downloads.songs, key = { "down-${it.source}-${it.sid}-${it.id}" }) { song ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.weight(1f)) {
@@ -419,6 +430,10 @@ fun MineScreen(
                                         },
                                         onFavorite = { onToggleFavorite(song) },
                                         onLongPress = { onLongPress(song) },
+                                        onLocate = player.song?.let { cur ->
+                                            val i = downloads.songs.indexOfFirst { it.id == cur.id }
+                                            if (i >= 0) ({ scope.launch { listState.animateScrollToItem(downloadOffset + i) } }) else null
+                                        },
                                     )
                                 }
                                 IconButton(onClick = { onDeleteDownload(song) }) {
@@ -462,6 +477,10 @@ fun MineScreen(
                             },
                             onFavorite = { onToggleFavorite(song) },
                             onLongPress = { onLongPress(song) },
+                            onLocate = player.song?.let { cur ->
+                                val i = state.recent.indexOfFirst { it.id == cur.id }
+                                if (i >= 0) ({ scope.launch { listState.animateScrollToItem(2 + i) } }) else null
+                            },
                         )
                     }
                 }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -34,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,6 +60,7 @@ import yumi.music.app.ui.components.YumiPill
 import yumi.music.app.ui.components.CoverArt
 import yumi.music.model.MiyoUser
 import yumi.music.model.Song
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,6 +84,8 @@ fun SearchScreen(
     onLongPress: (Song) -> Unit,
 ) {
     val c = yumiColors
+    val resultsListState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val density = LocalDensity.current
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
@@ -341,6 +346,7 @@ fun SearchScreen(
             }
         } else if (state.results.isNotEmpty()) {
             LazyColumn(
+                state = resultsListState,
                 modifier = Modifier.weight(1f),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
                     start = if (wide) 34.dp else 14.dp,
@@ -363,6 +369,10 @@ fun SearchScreen(
                         },
                         onFavorite = { onToggleFavorite(song) },
                         onLongPress = { onLongPress(song) },
+                        onLocate = player.song?.let { cur ->
+                            val i = state.results.indexOfFirst { it.id == cur.id }
+                            if (i >= 0) ({ scope.launch { resultsListState.animateScrollToItem(i) } }) else null
+                        },
                         showSourceBadge = true,
                     )
                 }

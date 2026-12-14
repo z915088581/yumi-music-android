@@ -29,6 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -304,6 +306,8 @@ fun SongRow(
     onTap: () -> Unit,
     onFavorite: (() -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
+    onRemove: (() -> Unit)? = null,
+    onLocate: (() -> Unit)? = null,
     showSourceBadge: Boolean = false,
 ) {
     val c = yumiColors
@@ -406,6 +410,15 @@ fun SongRow(
             color = c.textFaint,
             modifier = Modifier.padding(horizontal = 8.dp),
         )
+        if (onLocate != null) {
+            RoundIconButton(
+                icon = Icons.Rounded.MyLocation,
+                contentDescription = "定位当前播放",
+                size = 32.dp,
+                tint = c.textFaint,
+                onClick = onLocate,
+            )
+        }
         if (onFavorite != null) {
             RoundIconButton(
                 icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -413,6 +426,15 @@ fun SongRow(
                 size = 34.dp,
                 tint = if (isFavorite) c.ember else c.textFaint,
                 onClick = onFavorite,
+            )
+        }
+        if (onRemove != null) {
+            RoundIconButton(
+                icon = Icons.Rounded.DeleteOutline,
+                contentDescription = "从歌单移除",
+                size = 32.dp,
+                tint = c.ember,
+                onClick = onRemove,
             )
         }
     }
