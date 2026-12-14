@@ -306,6 +306,9 @@ fun YumiApp(vm: YumiViewModel) {
                         onRemove = if (d.localPlaylist != null) {
                             { song -> d.localPlaylist?.let { vm.removeFromPlaylist(it, song) } }
                         } else null,
+                        onOpenPlayer = vm::openPlayer,
+                        onToggle = vm::togglePlay,
+                        onNext = vm::next,
                     )
                 }
             }

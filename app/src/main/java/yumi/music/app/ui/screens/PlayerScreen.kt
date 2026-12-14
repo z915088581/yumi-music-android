@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
@@ -125,6 +126,7 @@ import yumi.music.app.playback.PlaybackUiState
 import yumi.music.app.ui.components.CoverArt
 import yumi.music.app.ui.components.EmptyState
 import yumi.music.app.ui.components.Label
+import yumi.music.app.ui.components.MiniPlayer
 import yumi.music.app.ui.components.RoundIconButton
 import yumi.music.app.ui.components.ShareChoiceSheet
 import yumi.music.app.ui.components.ShareContent
@@ -505,17 +507,20 @@ fun PlayerScreen(
         exit = fadeOut(tween(160)) + slideOutVertically(tween(220)) { it / 3 },
     ) {
         song?.let { s ->
-            FullLyricsOverlay(
-                song = s,
-                lyrics = lyrics,
-                positionMs = state.positionMs,
-                durationMs = if (state.durationMs > 0) state.durationMs.toInt()
-                else s.durationMs.toInt(),
-                playing = state.playing,
-                onSeek = onSeek,
-                onToggle = onToggle,
-                onClose = { showFullLyrics = false },
-            )
+            CompositionLocalProvider(LocalGlassBackdrop provides playerBackdrop) {
+                FullLyricsOverlay(
+                    song = s,
+                    lyrics = lyrics,
+                    state = state,
+                    positionMs = state.positionMs,
+                    durationMs = if (state.durationMs > 0) state.durationMs.toInt()
+                    else s.durationMs.toInt(),
+                    onSeek = onSeek,
+                    onToggle = onToggle,
+                    onNext = onNext,
+                    onClose = { showFullLyrics = false },
+                )
+            }
         }
     }
 
@@ -554,11 +559,12 @@ fun PlayerScreen(
 private fun FullLyricsOverlay(
     song: Song,
     lyrics: List<Lyric>,
+    state: PlaybackUiState,
     positionMs: Int,
     durationMs: Int,
-    playing: Boolean,
     onSeek: (Int) -> Unit,
     onToggle: () -> Unit,
+    onNext: () -> Unit,
     onClose: () -> Unit,
 ) {
     val c = yumiColors
@@ -637,44 +643,28 @@ private fun FullLyricsOverlay(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 10.dp),
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    Text(
-                        text = formatTime(positionMs),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = c.textDim,
-                    )
-                }
-                Box(
-                    Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(c.accent)
-                        .liquidClickable(
-                            onClick = onToggle,
-                            pressedScale = 0.90f,
-                            glow = 0.16f,
-                            radius = 22.dp,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (playing) "暂停" else "播放",
-                        tint = c.accentInk,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                    Text(
-                        text = formatTime(durationMs),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = c.textDim,
-                    )
-                }
+                Text(
+                    text = formatTime(positionMs),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.textDim,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = formatTime(durationMs),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.textDim,
+                )
             }
+            MiniPlayer(
+                state = state,
+                modifier = Modifier.fillMaxWidth(),
+                onOpen = onClose,
+                onToggle = onToggle,
+                onNext = onNext,
+            )
             Spacer(
                 Modifier.height(
                     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 4.dp
@@ -1249,6 +1239,8 @@ private fun QueueSheet(
 ) {
     val c = yumiColors
     val glass = LocalGlassEnabled.current
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     Column(
         Modifier
             .fillMaxWidth()
@@ -1264,11 +1256,44 @@ private fun QueueSheet(
     ) {
         Label("Queue · 播放队列")
         Spacer(Modifier.height(6.dp))
-        Text(
-            text = "接下来",
-            style = MaterialTheme.typography.headlineMedium,
-            color = c.text,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "接下来",
+                style = MaterialTheme.typography.headlineMedium,
+                color = c.text,
+            )
+            Spacer(Modifier.weight(1f))
+            if (currentIndex >= 0) {
+                Box(
+                    Modifier
+                        .yumiPanel(50.dp, solid = c.surface.copy(alpha = 0.82f))
+                        .liquidClickable(
+                            onClick = {
+                                scope.launch { listState.animateScrollToItem(currentIndex) }
+                            },
+                            pressedScale = 0.92f,
+                            glow = 0.06f,
+                            radius = 50.dp,
+                        )
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Rounded.MyLocation,
+                            contentDescription = null,
+                            tint = c.accent,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            "定位当前",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = c.text,
+                        )
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(12.dp))
         if (queue.isEmpty()) {
             Text(
@@ -1278,7 +1303,7 @@ private fun QueueSheet(
                 modifier = Modifier.padding(vertical = 20.dp),
             )
         } else {
-            LazyColumn(Modifier.fillMaxWidth()) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxWidth()) {
                 itemsIndexed(queue) { index, song ->
                     val active = index == currentIndex
                     Row(

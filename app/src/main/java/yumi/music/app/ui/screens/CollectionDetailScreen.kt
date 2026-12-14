@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +33,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,11 +61,13 @@ import yumi.music.app.playback.PlaybackUiState
 import yumi.music.app.ui.components.CoverArt
 import yumi.music.app.ui.components.EmptyState
 import yumi.music.app.ui.components.Label
+import yumi.music.app.ui.components.MiniPlayer
 import yumi.music.app.ui.components.ShareChoiceSheet
 import yumi.music.app.ui.components.ShareContent
 import yumi.music.app.ui.components.SongRow
 import yumi.music.ShareUtil
 import yumi.music.model.Song
+import kotlinx.coroutines.launch
 
 @Composable
 fun CollectionDetailScreen(
@@ -75,9 +81,17 @@ fun CollectionDetailScreen(
     onToggleFavorite: (Song) -> Unit,
     onLongPress: (Song) -> Unit,
     onRemove: ((Song) -> Unit)? = null,
+    onOpenPlayer: () -> Unit = {},
+    onToggle: () -> Unit = {},
+    onNext: () -> Unit = {},
 ) {
     val c = yumiColors
     val detailBackdrop = rememberLayerBackdrop()
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val currentSongIndex = remember(detail.songs, player.song?.id) {
+        player.song?.let { now -> detail.songs.indexOfFirst { it.id == now.id } } ?: -1
+    }
     Box(Modifier.fillMaxSize().background(c.background)) {
         Box(
             Modifier
@@ -118,13 +132,15 @@ fun CollectionDetailScreen(
         }
 
         CompositionLocalProvider(LocalGlassBackdrop provides detailBackdrop) {
+        Box(Modifier.fillMaxSize()) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
                 start = if (wide) 40.dp else 20.dp,
                 end = if (wide) 40.dp else 20.dp,
                 top = if (wide) 24.dp else 10.dp,
-                bottom = bottomPadding,
+                bottom = bottomPadding + 82.dp,
             ),
         ) {
             item {
@@ -231,6 +247,61 @@ fun CollectionDetailScreen(
                     )
                 }
             }
+        }
+
+        if (currentSongIndex >= 0) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(
+                        end = if (wide) 40.dp else 20.dp,
+                        bottom = bottomPadding + 78.dp,
+                    ),
+            ) {
+                Box(
+                    Modifier
+                        .yumiPanel(50.dp, solid = c.surface.copy(alpha = 0.82f))
+                        .liquidClickable(
+                            onClick = {
+                                scope.launch {
+                                    listState.animateScrollToItem(currentSongIndex + 2)
+                                }
+                            },
+                            pressedScale = 0.92f,
+                            glow = 0.08f,
+                            radius = 50.dp,
+                        )
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Rounded.MyLocation,
+                            contentDescription = null,
+                            tint = c.accent,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "定位当前",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = c.text,
+                        )
+                    }
+                }
+            }
+        }
+
+        MiniPlayer(
+            state = player,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = if (wide) 40.dp else 20.dp, vertical = 8.dp),
+            onOpen = onOpenPlayer,
+            onToggle = onToggle,
+            onNext = onNext,
+        )
         }
         }
     }
