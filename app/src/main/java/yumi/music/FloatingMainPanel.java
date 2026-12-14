@@ -1281,6 +1281,7 @@ public class FloatingMainPanel {
     // ================= Tab / 内容 =================
 
     private void switchTab(int tab) {
+        ++loadSeq; // 切到无需联网的页面时，同样丢弃旧歌单的回调。
         currentTab = tab;
         detailMode = false;
         if (btnBack != null) btnBack.setVisibility(View.GONE);
@@ -1613,6 +1614,7 @@ public class FloatingMainPanel {
         final String name = cleanArtistName(rawName);
         if (name.length() == 0) return;
         if (tvListTitle != null) tvListTitle.setText("正在查找歌手 " + name + "…");
+        final int seq = ++loadSeq;
         new Thread(new Runnable() {
             public void run() {
                 ArtistItem hit = null;
@@ -1627,7 +1629,7 @@ public class FloatingMainPanel {
                 final ArtistItem resolved = hit == null ? new ArtistItem(0, name, "", 0, 0) : hit;
                 ui.post(new Runnable() {
                     public void run() {
-                        if (released) return;
+                        if (released || seq != loadSeq) return;
                         openArtist(resolved);
                     }
                 });
@@ -1856,7 +1858,7 @@ public class FloatingMainPanel {
     }
 
     private void syncPlaying() {
-        int idx = svc == null ? -1 : svc.getIndex();
+        int idx = svc == null ? -1 : locateIndex(songs, svc.getCurrentSong());
         if (songAdapter != null) songAdapter.setPlayingIndex(idx);
         updatePlayer();
         syncLocateButtons();
@@ -2013,6 +2015,7 @@ public class FloatingMainPanel {
     }
 
     private void showSongs(List<Song> list, String title) {
+        ++loadSeq;
         detailMode = true;
         songs.clear();
         if (list != null) songs.addAll(list);
@@ -2020,10 +2023,8 @@ public class FloatingMainPanel {
         showList();
         if (tvListTitle != null) tvListTitle.setText(title);
         if (btnBack != null) btnBack.setVisibility(View.VISIBLE);
-        if (svc != null && songs.size() > 0) {
-            svc.setList(songs);
-            syncPlaying();
-        }
+        // 浏览收藏或最近播放不应替换正在播放的队列；真正点歌时再 setList。
+        if (svc != null) syncPlaying();
     }
 
     private void openAppPage(String page) {
