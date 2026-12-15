@@ -23,6 +23,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -94,10 +96,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
@@ -533,131 +535,123 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, legacyDock: Legacy
     val currentSelected by rememberUpdatedState(selected)
     val currentOnSelect by rememberUpdatedState(onSelect)
     val selectedIndex = tabItems.indexOfFirst { it.tab == selected }.coerceAtLeast(0)
-
-    // The selection is always present. Only direct manipulation moves it between slots;
-    // taps and keyboard actions update immediately, without a second timed highlight.
     var dragSlot by remember { mutableStateOf<Float?>(null) }
-    val dockHeight = maxOf(56.dp, 36.dp + with(LocalDensity.current) { 16.sp.toDp() })
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(vertical = 8.dp),
+            .padding(top = 6.dp, bottom = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val inset = 4.dp
-        val dockWidth = (maxWidth * 0.84f).coerceIn(240.dp, 600.dp).coerceAtMost(maxWidth)
-        val slotWidth = (dockWidth - inset * 2).coerceAtLeast(0.dp) / tabItems.size
-        val clearSurface = if (glass) yumi.music.app.design.clearDockSurface(c.isDark, dockHeight / 2, legacyDock) else null
-        // 底栏的填充在三种页面里必须一模一样：通透玻璃原来几乎不填充，换到背景平一点的页面
-        // （搜索、我的）就跟没做玻璃一样。这里统一加一层可读的填充，再把透度压下来。
+        val dockHeight = 64.dp
+        val dockWidth = (maxWidth - 28.dp).coerceAtMost(520.dp)
+        val slotWidth = dockWidth / tabItems.size
+        val clearSurface = if (glass) {
+            yumi.music.app.design.clearDockSurface(c.isDark, dockHeight / 2, legacyDock)
+        } else null
+        val shadowColor = Color.Black.copy(alpha = if (c.isDark) 0.55f else 0.16f)
         val rim = Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = if (c.isDark) 0.34f else 0.82f),
-                Color.White.copy(alpha = if (c.isDark) 0.06f else 0.20f),
-                c.text.copy(alpha = 0.16f),
+                Color.White.copy(alpha = if (c.isDark) 0.40f else 0.82f),
+                Color.White.copy(alpha = if (c.isDark) 0.06f else 0.16f),
+                c.text.copy(alpha = 0.10f),
             ),
         )
-        val capsule = when {
-            clearSurface != null -> {
-                // 通透样式：折射照旧，但底压到 8 成以上。以前 6 成太透，
-                // 换到搜索/我的这种平背景页面就跟没开玻璃一样，只剩一层灰。
-                val fill = Brush.verticalGradient(
+        // 胶囊本体：先折射，再压一层八成以上的实色，最后一道细边收口。
+        // 之前透到只剩灰、三个页面观感不一致，问题都在这层底没有压住。
+        val capsule = Modifier
+            .shadow(
+                elevation = if (c.isDark) 22.dp else 16.dp,
+                shape = CircleShape,
+                clip = false,
+                ambientColor = shadowColor,
+                spotColor = shadowColor,
+            )
+            .then(
+                when {
+                    clearSurface != null -> clearSurface
+                    glass -> Modifier.liquidGlass(c.isDark, dockHeight / 2, strength = 1f)
+                    else -> Modifier
+                },
+            )
+            .background(
+                Brush.verticalGradient(
                     listOf(
-                        c.raised.copy(alpha = if (c.isDark) 0.86f else 0.92f),
-                        c.background.copy(alpha = if (c.isDark) 0.74f else 0.84f),
-                        c.accent.copy(alpha = if (c.isDark) 0.18f else 0.10f),
+                        c.raised.copy(alpha = if (c.isDark) 0.90f else 0.95f),
+                        c.surface.copy(alpha = if (c.isDark) 0.82f else 0.90f),
                     ),
-                )
-                clearSurface
-                    .background(fill, CircleShape)
-                    .border(1.dp, rim, CircleShape)
-            }
-            glass -> Modifier
-                .shadow(6.dp, CircleShape, clip = false)
-                .liquidGlass(c.isDark, dockHeight / 2, strength = 1f)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            c.raised.copy(alpha = if (c.isDark) 0.86f else 0.92f),
-                            c.background.copy(alpha = if (c.isDark) 0.78f else 0.84f),
-                            c.accent.copy(alpha = if (c.isDark) 0.12f else 0.07f),
-                        ),
-                    ),
-                    CircleShape,
-                )
-                .border(1.dp, rim, CircleShape)
-            else -> Modifier.background(c.raised, CircleShape)
-        }
+                ),
+                CircleShape,
+            )
+            .border(0.9.dp, rim, CircleShape)
+
         Box(
             Modifier
                 .width(dockWidth)
                 .height(dockHeight)
-                .then(capsule)
-                .padding(inset),
+                .then(capsule),
         ) {
-            // 胶囊自己的高光：没有花哨背景的页面（搜索、我的）也要看得出是玻璃，
-            // 顶部一道白高光 + 底部一点强调色，跟折射叠在一起才像一块材质。
-            if (clearSurface != null) {
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .clip(CircleShape)
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.White.copy(alpha = if (c.isDark) 0.16f else 0.36f),
-                                0.42f to Color.Transparent,
-                                1f to c.accent.copy(alpha = if (c.isDark) 0.10f else 0.06f),
-                            ),
-                        ),
-                )
-            }
-            // Only the outer capsule samples the backdrop. Tint and a fine rim give
-            // the inner lens depth without blurring the icons or adding another pass.
-            val lens = if (clearSurface != null) {
-                Modifier
-                    .background(c.accent.copy(alpha = if (c.isDark) 0.12f else 0.08f), CircleShape)
-                    .border(1.dp, c.accent.copy(alpha = if (c.isDark) 0.38f else 0.30f), CircleShape)
-            } else if (glass) {
-                Modifier
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                Color.White.copy(alpha = if (c.isDark) 0.14f else 0.46f),
-                                c.accent.copy(alpha = 0.13f),
-                                c.accent.copy(alpha = 0.20f),
-                            ),
-                        ),
-                        CircleShape,
-                    )
-                    .border(
-                        1.dp,
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.White.copy(alpha = if (c.isDark) 0.35f else 0.90f),
-                                c.accent.copy(alpha = 0.24f),
-                            ),
-                        ),
-                        CircleShape,
-                    )
-            } else {
-                Modifier.background(c.accent.copy(alpha = 0.16f), CircleShape)
-            }
+            // 上半圈一道很薄的高光，玻璃的厚度感全靠它，和背景有没有颜色无关。
             Box(
                 Modifier
-                    .offset {
-                        val slot = dragSlot ?: selectedIndex.toFloat()
-                        IntOffset((slotWidth.toPx() * slot).roundToInt(), 0)
-                    }
-                    .width(slotWidth)
-                    .fillMaxHeight()
-                    .then(lens),
+                    .fillMaxWidth()
+                    .height(dockHeight / 2)
+                    .clip(RoundedCornerShape(topStart = dockHeight / 2, topEnd = dockHeight / 2))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (c.isDark) 0.09f else 0.26f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
             )
-            // Limit contrast treatment to the glyph outlines, not three pale clouds over the lens.
-            val outline = if (c.isDark) Color.Black else Color.White
-            val labelShadow = if (clearSurface != null) {
-                Shadow(outline.copy(alpha = 0.86f), Offset.Zero, with(LocalDensity.current) { 1.4.dp.toPx() })
-            } else null
+
+            // 选中态：一块跟着手指走的玻璃药丸，用弹簧换位，不做定时高亮。
+            val animated by animateFloatAsState(
+                targetValue = dragSlot ?: selectedIndex.toFloat(),
+                animationSpec = spring(dampingRatio = 0.80f, stiffness = 520f),
+                label = "dockLens",
+            )
+            Box(
+                Modifier
+                    .offset(x = slotWidth * animated + 5.dp, y = 7.dp)
+                    .width(slotWidth - 10.dp)
+                    .height(dockHeight - 14.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                c.accent.copy(alpha = if (c.isDark) 0.32f else 0.20f),
+                                c.accent.copy(alpha = if (c.isDark) 0.10f else 0.05f),
+                            ),
+                        ),
+                    )
+                    .border(
+                        0.8.dp,
+                        c.accent.copy(alpha = if (c.isDark) 0.46f else 0.28f),
+                        RoundedCornerShape(50),
+                    ),
+            )
+            Box(
+                Modifier
+                    .offset(x = slotWidth * animated + 5.dp, y = 7.dp)
+                    .width(slotWidth - 10.dp)
+                    .height((dockHeight - 14.dp) / 2)
+                    .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (c.isDark) 0.10f else 0.30f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
+            )
+
+            val activeTint = if (c.isDark) c.accent else c.accent
+            val idleTint = c.text.copy(alpha = if (c.isDark) 0.62f else 0.52f)
             Row(
                 Modifier
                     .fillMaxSize()
@@ -689,7 +683,6 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, legacyDock: Legacy
                                 onDragCancel = { dragSlot = null },
                             )
                         } finally {
-                            // Resizing the window cancels this detector even mid-drag.
                             dragSlot = null
                         }
                     },
@@ -700,17 +693,22 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, legacyDock: Legacy
                     val source = remember { MutableInteractionSource() }
                     val pressed by source.collectIsPressedAsState()
                     val focused by source.collectIsFocusedAsState()
-                    val tint = when {
-                        clearSurface == null -> if (active) c.accent else c.text.copy(alpha = 0.78f)
-                        active -> androidx.compose.ui.graphics.lerp(c.accent, c.text, 0.45f)
-                        else -> c.text
-                    }
+                    val pressScale by animateFloatAsState(
+                        targetValue = if (pressed) 0.90f else 1f,
+                        animationSpec = spring(dampingRatio = 0.55f, stiffness = 900f),
+                        label = "dockPress",
+                    )
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .then(if (focused) Modifier.border(2.dp, c.accent, CircleShape) else Modifier)
-                            .then(if (pressed) Modifier.background(c.accent.copy(alpha = 0.09f), CircleShape) else Modifier)
+                            .then(
+                                if (focused) {
+                                    Modifier.border(2.dp, c.accent, RoundedCornerShape(50))
+                                } else {
+                                    Modifier
+                                },
+                            )
                             .selectable(
                                 selected = active,
                                 role = Role.Tab,
@@ -721,48 +719,38 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, legacyDock: Legacy
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        if (clearSurface != null) {
-                            ClearDockIcon(item.icon, tint, outline)
-                        } else {
-                            Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = pressScale
+                                scaleY = pressScale
+                            },
+                        ) {
+                            Icon(
+                                item.icon,
+                                contentDescription = null,
+                                tint = if (active) activeTint else idleTint,
+                                modifier = Modifier.size(21.dp),
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = item.label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    lineHeight = 13.sp,
+                                    letterSpacing = 0.2.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                ),
+                                color = if (active) activeTint else idleTint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = item.label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
-                                letterSpacing = 0.sp,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                shadow = labelShadow,
-                            ),
-                            color = tint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                 }
             }
         }
     }
-}
-
-@Composable
-private fun ClearDockIcon(icon: ImageVector, tint: Color, outline: Color) {
-    val painter = rememberVectorPainter(icon)
-    Box(Modifier.size(22.dp).drawWithCache {
-        val edge = 0.75.dp.toPx()
-        val halo = ColorFilter.tint(outline.copy(alpha = 0.70f))
-        val foreground = ColorFilter.tint(tint)
-        onDrawBehind {
-            for (i in 0..3) {
-                val x = if (i == 0) -edge else if (i == 1) edge else 0f
-                val y = if (i == 2) -edge else if (i == 3) edge else 0f
-                translate(x, y) { with(painter) { draw(size, colorFilter = halo) } }
-            }
-            with(painter) { draw(size, colorFilter = foreground) }
-        }
-    })
 }
 
 @Composable

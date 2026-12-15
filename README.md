@@ -1,6 +1,6 @@
-# YUMI MUSIC · Android 2.10.33
+# YUMI MUSIC · Android 2.10.34
 
-> 当前版本 **2.10.33** · [下载 APK](https://github.com/z915088581/yumi-music-android/releases/tag/v2.10.33)
+> 当前版本 **2.10.34** · [下载 APK](https://github.com/z915088581/yumi-music-android/releases/tag/v2.10.34)
 
 <p align="center">
   <img src="docs/preview/home.png" width="235" alt="首页" />
@@ -13,6 +13,12 @@
 </p>
 
 > 预览图按当前 Compose 主题与真实排版 1:1 绘制，用于展示界面结构；实际字体、玻璃折射与封面会因设备与歌曲不同。
+
+## 2.10.34 底栏重做（2026-12-15）
+
+- 64dp 悬浮胶囊，四层材质：折射 + 九成实色底 + 上半圈高光 + 渐变描边 + 22dp 投影
+- 选中态换成跟手玻璃药丸，弹簧换位，长按拖动直接切页
+- 图标 21dp、文字 11sp，选中强调色与 SemiBold，按压 0.90 缩放
 
 ## 2.10.33 通知栏改用系统媒体卡（2026-12-15）
 
