@@ -76,6 +76,7 @@ fun HomeScreen(
     wide: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
     locateTick: Int = 0,
+    locateEnabled: Boolean = true,
     onLocateMiss: () -> Unit = {},
     onSelectTab: (Tab) -> Unit,
     onOpenPlayer: () -> Unit,
@@ -109,9 +110,10 @@ fun HomeScreen(
         home.recent.indexOfFirst { it.id == cur.id }
     } ?: -1
     var seenLocate by remember { mutableStateOf(locateTick) }
-    LaunchedEffect(locateTick) {
+    LaunchedEffect(locateTick, locateEnabled) {
         if (locateTick != seenLocate) {
             seenLocate = locateTick
+            if (!locateEnabled) return@LaunchedEffect
             if (recentCurrent >= 0) {
                 listState.animateScrollToItem((recentOffset + recentCurrent).coerceAtLeast(0))
             } else onLocateMiss()

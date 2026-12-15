@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +50,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -79,6 +82,8 @@ import yumi.music.app.AccountUiState
 import yumi.music.app.DownloadUiState
 import yumi.music.app.LibraryUiState
 import yumi.music.app.data.PlaylistInfo
+import yumi.music.app.design.LiquidSheen
+import yumi.music.app.design.glassClickable
 import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
@@ -103,6 +108,7 @@ fun MineScreen(
     wide: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
     locateTick: Int = 0,
+    locateEnabled: Boolean = true,
     onLocateMiss: () -> Unit = {},
     onPlay: (List<Song>, Int) -> Unit,
     onToggleFavorite: (Song) -> Unit,
@@ -125,6 +131,10 @@ fun MineScreen(
     onOpenSettings: () -> Unit = {},
     onOpenTrash: () -> Unit = {},
     onOpenMiyo: () -> Unit = {},
+    onFavoritesSort: (Int) -> Unit = {},
+    onFavoriteMove: (Int, Int) -> Unit = { _, _ -> },
+    onRemoveFavorites: (List<Song>) -> Unit = {},
+    onAddSongsToPlaylist: (String, List<Song>) -> Unit = { _, _ -> },
 ) {
     val c = yumiColors
     val listState = rememberLazyListState()
@@ -137,6 +147,17 @@ fun MineScreen(
     var authMode by remember { mutableStateOf<Int?>(null) }
     var showProfile by remember { mutableStateOf(false) }
     var showRecover by remember { mutableStateOf(false) }
+    var favSortOpen by remember { mutableStateOf(false) }
+    var favManage by remember { mutableStateOf(false) }
+    var favReorder by remember { mutableStateOf(false) }
+    var favSelected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var pickSongs by remember { mutableStateOf<List<Song>?>(null) }
+    fun favKey(song: Song): String = "${song.source}-${song.sid}-${song.id}"
+    LaunchedEffect(section) {
+        favManage = false
+        favReorder = false
+        favSelected = emptySet()
+    }
 
     val activeSongs = when (section) {
         0 -> state.favorites
@@ -153,9 +174,10 @@ fun MineScreen(
         activeSongs.indexOfFirst { it.id == cur.id }
     } ?: -1
     var seenLocate by remember { mutableStateOf(locateTick) }
-    LaunchedEffect(locateTick) {
+    LaunchedEffect(locateTick, locateEnabled) {
         if (locateTick != seenLocate) {
             seenLocate = locateTick
+            if (!locateEnabled) return@LaunchedEffect
             if (activeCurrent >= 0) {
                 listState.animateScrollToItem((activeOffset + activeCurrent).coerceAtLeast(0))
             } else onLocateMiss()
@@ -282,6 +304,7 @@ fun MineScreen(
                     onClearAccountMessage()
                     showProfile = true
                 },
+                onOpenMiyo = onOpenMiyo,
             )
             Spacer(Modifier.height(16.dp))
             Segmented(
@@ -310,17 +333,121 @@ fun MineScreen(
                             onTrailing = { onDownloadSongs(state.favorites) },
                         )
                     }
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box {
+                                Box(
+                                    Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .yumiPanel(50.dp)
+                                        .liquidClickable(onClick = { favSortOpen = true }, pressedScale = 0.93f, glow = 0.05f, radius = 50.dp)
+                                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                                ) {
+                                    Text(
+                                        "排序 · " + when (state.favoritesSort) {
+                                            1 -> "最早收藏"
+                                            2 -> "手动排序"
+                                            3 -> "歌名"
+                                            4 -> "歌手"
+                                            else -> "最新收藏"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = c.accent,
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = favSortOpen,
+                                    onDismissRequest = { favSortOpen = false },
+                                ) {
+                                    listOf(
+                                        0 to "最新收藏",
+                                        1 to "最早收藏",
+                                        2 to "手动排序",
+                                        3 to "按歌名",
+                                        4 to "按歌手",
+                                    ).forEach { (mode, label) ->
+                                        DropdownMenuItem(
+                                            text = { Text(label) },
+                                            onClick = {
+                                                favSortOpen = false
+                                                onFavoritesSort(mode)
+                                                if (mode == 2) {
+                                                    favReorder = true
+                                                    favManage = false
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            SortPill(
+                                text = if (favReorder) "排序中" else "调整顺序",
+                                active = favReorder,
+                                onClick = {
+                                    favReorder = !favReorder
+                                    if (favReorder) favManage = false
+                                },
+                            )
+                            Spacer(Modifier.weight(1f))
+                            SortPill(
+                                text = if (favManage) "完成" else "批量管理",
+                                active = favManage,
+                                onClick = {
+                                    favManage = !favManage
+                                    if (favManage) favReorder = false
+                                    if (!favManage) favSelected = emptySet()
+                                },
+                            )
+                        }
+                    }
+                    if (favManage) {
+                        item {
+                            BatchActionBar(
+                                total = state.favorites.size,
+                                selectedCount = favSelected.size,
+                                onSelectAll = {
+                                    favSelected = if (favSelected.size == state.favorites.size) emptySet()
+                                    else state.favorites.map { favKey(it) }.toSet()
+                                },
+                                actions = listOf(
+                                    BatchAction("加入歌单", favSelected.isNotEmpty()) {
+                                        pickSongs = state.favorites.filter { favKey(it) in favSelected }
+                                    },
+                                    BatchAction("下载", favSelected.isNotEmpty()) {
+                                        onDownloadSongs(state.favorites.filter { favKey(it) in favSelected })
+                                    },
+                                    BatchAction("取消收藏", favSelected.isNotEmpty()) {
+                                        onRemoveFavorites(state.favorites.filter { favKey(it) in favSelected })
+                                        favSelected = emptySet()
+                                    },
+                                ),
+                            )
+                        }
+                    }
                     items(state.favorites, key = { "fav-${it.source}-${it.sid}-${it.id}" }) { song ->
+                        val idx = state.favorites.indexOf(song)
                         SongRow(
                             song = song,
                             isCurrent = player.song?.id == song.id,
                             isPlaying = player.playing && player.song?.id == song.id,
                             isFavorite = true,
-                            index = state.favorites.indexOf(song),
+                            index = idx,
                             modifier = Modifier.animateItem(),
+                            selected = favKey(song) in favSelected,
+                            onToggleSelect = if (favManage) {
+                                {
+                                    val key = favKey(song)
+                                    favSelected = if (key in favSelected) favSelected - key else favSelected + key
+                                }
+                            } else null,
+                            onMoveUp = if (favReorder && idx > 0) ({ onFavoriteMove(idx, idx - 1) }) else null,
+                            onMoveDown = if (favReorder && idx < state.favorites.lastIndex) ({ onFavoriteMove(idx, idx + 1) }) else null,
                             onTap = {
-                                val i = state.favorites.indexOf(song)
-                                onPlay(state.favorites, if (i >= 0) i else 0)
+                                onPlay(state.favorites, if (idx >= 0) idx else 0)
                             },
                             onFavorite = { onToggleFavorite(song) },
                             onLongPress = { onLongPress(song) },
@@ -615,6 +742,18 @@ fun MineScreen(
             },
         )
     }
+
+    pickSongs?.let { songs ->
+        PlaylistPickDialog(
+            playlists = state.playlists,
+            songs = songs,
+            onDismiss = { pickSongs = null },
+            onPick = { name ->
+                onAddSongsToPlaylist(name, songs)
+                pickSongs = null
+            },
+        )
+    }
 }
 
 /** 头像以 data:image/jpeg;base64 保存在加密账号快照里，避免跨设备依赖本机文件。 */
@@ -743,7 +882,7 @@ private fun ProfileCard(
             Spacer(Modifier.width(10.dp))
             if (account.loggedIn) {
                 Column(horizontalAlignment = Alignment.End) {
-                    AccountPill("MIYO", filled = true, onClick = onOpenMiyo)
+                    MiyoGlassPill(onClick = onOpenMiyo)
                     Spacer(Modifier.height(6.dp))
                     AccountPill("退出", filled = false, onClick = onLogout)
                 }
@@ -754,6 +893,42 @@ private fun ProfileCard(
                     AccountPill("注册", filled = false, onClick = onRegister)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MiyoGlassPill(onClick: () -> Unit) {
+    val c = yumiColors
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .glassClickable(
+                onClick = onClick,
+                radius = 50.dp,
+                strength = 1.18f,
+                pressedScale = 0.92f,
+            )
+            .border(1.dp, c.accent.copy(alpha = 0.30f), RoundedCornerShape(50))
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        LiquidSheen(Modifier.matchParentSize(), 50.dp, 0.9f)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(c.accent),
+            )
+            Text(
+                text = "MIYO",
+                style = MaterialTheme.typography.labelLarge,
+                color = c.accent,
+            )
         }
     }
 }
@@ -1847,4 +2022,147 @@ private fun sizeText(bytes: Long): String {
     val mb = bytes / 1024f / 1024f
     return if (mb < 1024f) String.format(java.util.Locale.US, "%.1f MB", mb)
     else String.format(java.util.Locale.US, "%.2f GB", mb / 1024f)
+}
+
+
+@Composable
+internal fun SortPill(text: String, active: Boolean, onClick: () -> Unit) {
+    val c = yumiColors
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .yumiPanel(50.dp)
+            .border(1.dp, if (active) c.accent else c.hairline, RoundedCornerShape(50))
+            .liquidClickable(onClick = onClick, pressedScale = 0.93f, glow = 0.05f, radius = 50.dp)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (active) c.accent else c.textDim,
+        )
+    }
+}
+
+internal data class BatchAction(val label: String, val enabled: Boolean, val onClick: () -> Unit)
+
+@Composable
+internal fun BatchActionBar(
+    total: Int,
+    selectedCount: Int,
+    onSelectAll: () -> Unit,
+    actions: List<BatchAction>,
+) {
+    val c = yumiColors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .yumiPanel(20.dp)
+            .border(1.dp, c.hairline, RoundedCornerShape(20.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "已选 $selectedCount / $total",
+                style = MaterialTheme.typography.labelMedium,
+                color = c.accent,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                if (selectedCount == total && total > 0) "取消全选" else "全选",
+                style = MaterialTheme.typography.labelMedium,
+                color = c.text,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .liquidClickable(onClick = onSelectAll, pressedScale = 0.93f, glow = 0.05f, radius = 50.dp)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            actions.forEach { action ->
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (action.enabled) c.accent.copy(alpha = 0.14f) else c.hairline.copy(alpha = 0.4f))
+                        .liquidClickable(
+                            onClick = { if (action.enabled) action.onClick() },
+                            enabled = action.enabled,
+                            pressedScale = 0.93f,
+                            glow = 0.05f,
+                            radius = 50.dp,
+                        )
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        action.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (action.enabled) c.accent else c.textFaint,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PlaylistPickDialog(
+    playlists: List<PlaylistInfo>,
+    songs: List<Song>,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    val c = yumiColors
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .yumiPanel(26.dp, solid = c.surface)
+                .border(1.dp, c.hairline, RoundedCornerShape(26.dp))
+                .padding(20.dp),
+        ) {
+            Text("加入歌单", style = MaterialTheme.typography.headlineSmall, color = c.text)
+            Spacer(Modifier.height(4.dp))
+            Text("将选中的 ${songs.size} 首歌加入：", style = MaterialTheme.typography.bodySmall, color = c.textDim)
+            Spacer(Modifier.height(12.dp))
+            if (playlists.isEmpty()) {
+                Text("还没有歌单，请先在「我的 → 歌单」里新建一个。", style = MaterialTheme.typography.bodyMedium, color = c.textDim)
+            } else {
+                Column(
+                    Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    playlists.forEach { pl ->
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .yumiPanel(16.dp)
+                                .border(1.dp, c.hairline, RoundedCornerShape(16.dp))
+                                .liquidClickable(onClick = { onPick(pl.name) }, pressedScale = 0.97f, glow = 0.05f, radius = 16.dp)
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(pl.name, style = MaterialTheme.typography.titleSmall, color = c.text, modifier = Modifier.weight(1f))
+                                Text("${pl.count} 首", style = MaterialTheme.typography.labelSmall, color = c.textDim)
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier
+                    .align(Alignment.End)
+                    .clip(RoundedCornerShape(50))
+                    .liquidClickable(onClick = onDismiss, pressedScale = 0.93f, glow = 0.04f, radius = 50.dp)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+            ) {
+                Text("取消", style = MaterialTheme.typography.labelLarge, color = c.textDim)
+            }
+        }
+    }
 }

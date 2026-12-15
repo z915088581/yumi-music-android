@@ -103,6 +103,7 @@ fun SearchScreen(
     wide: Boolean,
     bottomPadding: Dp,
     locateTick: Int = 0,
+    locateEnabled: Boolean = true,
     onLocateMiss: () -> Unit = {},
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit,
@@ -166,9 +167,10 @@ fun SearchScreen(
         }
     }
     var seenLocate by remember { mutableStateOf(locateTick) }
-    LaunchedEffect(locateTick) {
+    LaunchedEffect(locateTick, locateEnabled) {
         if (locateTick != seenLocate) {
             seenLocate = locateTick
+            if (!locateEnabled) return@LaunchedEffect
             if (resultsCurrent >= 0) {
                 focus.clearFocus()
                 resultsListState.animateScrollToItem(resultsCurrent)

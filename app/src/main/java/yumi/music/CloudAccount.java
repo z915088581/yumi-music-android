@@ -1031,6 +1031,8 @@ public class CloudAccount {
             o.put("bio", acct.getString("bio", ""));
             o.put("region", acct.getString("region", ""));
             o.put("prefs", acct.getString("prefs", ""));
+            // 资料修改时间单独记录，避免 updated=now 让旧头像/etc 在拉取合并时压过云端新值。
+            o.put("profileUpdated", acct.getLong("profile_updated", 0L));
             o.put("plDeleted", new PlaylistStore(ctx).deletedString());
             o.put("updated", System.currentTimeMillis());
         } catch (Exception e) {
@@ -1079,6 +1081,7 @@ public class CloudAccount {
             o.put("nick", acct.getString("nick", ""));
             o.put("avatar", acct.getString("avatar", ""));
             o.put("phone", acct.getString("phone", ""));
+            o.put("profileUpdated", acct.getLong("profile_updated", 0L));
             o.put("updated", System.currentTimeMillis());
         } catch (Exception e) {
         }
@@ -1220,16 +1223,15 @@ public class CloudAccount {
                     l.optString("social", ""), r.optString("social", ""));
             if (social.length() > 0) out.put("social", social);
 
-            String rn = r.optString("nick", "");
-            String an = l.optString("nick", "");
-            out.put("nick", rn.length() > 0 ? rn : an);
-            String ra = r.optString("avatar", "");
-            out.put("avatar", ra.length() > 0 ? ra : l.optString("avatar", ""));
-            String rp = r.optString("phone", "");
-            out.put("phone", rp.length() > 0 ? rp : l.optString("phone", ""));
+            putProfileText(out, l, r, "nick");
+            putProfileText(out, l, r, "avatar");
+            putProfileText(out, l, r, "phone");
             putProfileText(out, l, r, "bio");
             putProfileText(out, l, r, "region");
             putProfileText(out, l, r, "prefs");
+            long lp = l.optLong("profileUpdated", 0L);
+            long rp = r.optLong("profileUpdated", r.optLong("updated", 0L));
+            out.put("profileUpdated", Math.max(lp, rp));
             out.put("updated", System.currentTimeMillis());
         } catch (Throwable t) {
         }
@@ -1240,8 +1242,11 @@ public class CloudAccount {
                                        String key) {
         String rv = remote.optString(key, "");
         String lv = local.optString(key, "");
-        // 本机快照比云端新时以本机为准，否则云端优先；否则资料刚改完就被旧云端值覆盖。
-        boolean localNewer = local.optLong("updated", 0L) >= remote.optLong("updated", 0L);
+        // 用资料自身的修改时间比较：本机刚改过（profile_updated 更新）才以本机为准；
+        // 旧版没有 profileUpdated 时视为旧数据，云端新值优先，避免旧设备头像覆盖新头像。
+        long lt = local.optLong("profileUpdated", 0L);
+        long rt = remote.optLong("profileUpdated", remote.optLong("updated", 0L));
+        boolean localNewer = lt > 0 && lt >= rt;
         String pick = localNewer ? (lv.length() > 0 ? lv : rv) : (rv.length() > 0 ? rv : lv);
         try { out.put(key, pick); } catch (Throwable ignored) { }
     }
@@ -2040,16 +2045,17 @@ public class CloudAccount {
             data.put("trash", merged.optString("trash", local.optString("trash", "")));
             if (merged.has("social")) data.put("social", merged.optString("social", ""));
 
-            // 资料以云端已有值为准；云端为空时才用本机兜底，避免旧设备覆盖新昵称/头像。
-            if (data.optString("nick", "").length() == 0) {
-                data.put("nick", local.optString("nick", ""));
-            }
-            if (data.optString("avatar", "").length() == 0) {
-                data.put("avatar", local.optString("avatar", ""));
-            }
-            if (data.optString("phone", "").length() == 0) {
-                data.put("phone", local.optString("phone", ""));
-            }
+            // 资料按 profileUpdated 合并：本机刚改的昵称/头像/简介/手机号能推到云端，
+            // 旧设备的旧资料不会反向覆盖新资料。
+            String mergedNick = merged.optString("nick", data.optString("nick", ""));
+            String mergedAvatar = merged.optString("avatar", data.optString("avatar", ""));
+            String mergedPhone = merged.optString("phone", data.optString("phone", ""));
+            data.put("nick", mergedNick);
+            data.put("avatar", mergedAvatar);
+            data.put("phone", mergedPhone);
+            data.put("bio", merged.optString("bio", data.optString("bio", "")));
+            data.put("profileUpdated", merged.optLong("profileUpdated", 0L));
+            if (mergedNick.length() > 0) a.put("nickPub", mergedNick);
 
             data.put("id", uid);
             data.put("updated", System.currentTimeMillis());
@@ -2205,7 +2211,10 @@ public class CloudAccount {
                 data.put("nick", nick);
                 a.put("nickPub", nick);
             }
-            if (avatar != null) data.put("avatar", avatar);
+            if (avatar != null) {
+                data.put("avatar", avatar);
+                if (avatar.length() > 0) a.put("avatarPub", avatar);
+            }
             if (bio != null) {
                 data.put("bio", bio);
                 a.put("bioPub", bio);
@@ -2239,6 +2248,7 @@ public class CloudAccount {
                 data.put("phone", phone);
             }
             data.put("id", uid);
+            data.put("profileUpdated", System.currentTimeMillis());
             data.put("updated", System.currentTimeMillis());
             if (newPwd != null && newPwd.length() > 0) {
                 String newSalt = newSalt();

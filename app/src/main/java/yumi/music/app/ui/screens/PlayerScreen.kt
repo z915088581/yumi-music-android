@@ -170,6 +170,7 @@ fun PlayerScreen(
     downloadProgress: Float = -1f,
     onDownload: () -> Unit = {},
     locateTick: Int = 0,
+    locateEnabled: Boolean = true,
 ) {
     val c = yumiColors
     var shareTarget by remember { mutableStateOf<ShareContent?>(null) }
@@ -195,9 +196,10 @@ fun PlayerScreen(
         visible.animateTo(1f, tween(420))
     }
     var seenLocate by remember { mutableStateOf(locateTick) }
-    LaunchedEffect(locateTick) {
+    LaunchedEffect(locateTick, locateEnabled) {
         if (locateTick != seenLocate) {
             seenLocate = locateTick
+            if (!locateEnabled) return@LaunchedEffect
             if (!showQueue) onQueueToggle()
         }
     }

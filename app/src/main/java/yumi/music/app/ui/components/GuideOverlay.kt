@@ -2,16 +2,16 @@ package yumi.music.app.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,19 +20,23 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import yumi.music.app.design.LiquidSheen
 import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
+import kotlin.math.roundToInt
 
 private data class GuideStep(
     val action: String,
@@ -81,115 +85,201 @@ private val guideSteps = listOf(
 )
 
 /**
- * 2.10.40 操作驱动引导：上方悬浮一张玻璃提示卡，不遮挡操作；
- * 只有用户真的完成当前步骤对应的功能操作后才能点「下一步」，右上角可「跳过全部」。
+ * 2.10.41 操作式引导：卡片本身只占自身大小、默认为收起的小玻璃条，
+ * 不会铺满屏幕或拦截卡片以外的点击/滑动；可拖动、可展开阅读，完成当前步骤对应操作后
+ * 才能点击「下一步」，右上角始终可以「跳过全部」。
  */
 @Composable
 fun GuideOverlay(actions: Set<String>, onFinish: () -> Unit) {
     val c = yumiColors
     var index by remember { mutableIntStateOf(0) }
+    var collapsed by remember { mutableStateOf(true) }
+    var offsetX by remember { mutableStateOf(0f) }
+    var offsetY by remember { mutableStateOf(0f) }
     val step = guideSteps[index.coerceIn(0, guideSteps.size - 1)]
     val last = index >= guideSteps.size - 1
     val done = step.action in actions
 
-    Box(Modifier.fillMaxSize()) {
-        // 空白区域不消费触摸事件，底下的页面、底栏、定位按钮都可以直接操作。
-        Box(
-            Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-                .fillMaxWidth()
-                .yumiPanel(24.dp, strength = 1.12f)
-                .border(1.dp, c.hairline, RoundedCornerShape(24.dp)),
-        ) {
-            LiquidSheen(Modifier.matchParentSize(), 24.dp)
-            Column(Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.sizeDot(),
-                    )
-                    Spacer(Modifier.width(7.dp))
+    Box(
+        Modifier
+            .statusBarsPadding()
+            .padding(start = 12.dp, top = 8.dp)
+            .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) },
+    ) {
+        if (collapsed) {
+            Row(
+                Modifier
+                    .yumiPanel(50.dp, strength = 1.1f)
+                    .border(1.dp, c.hairline, RoundedCornerShape(50.dp))
+                    .padding(start = 10.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GuideDragHandle(
+                    onDrag = { dx, dy ->
+                        offsetX += dx
+                        offsetY += dy
+                    },
+                )
+                Spacer(Modifier.width(4.dp))
+                Box(
+                    Modifier
+                        .size(8.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (done) c.accent else Color(0xFF35B98A)),
+                )
+                Spacer(Modifier.width(6.dp))
+                Column {
                     Text(
-                        "上手体验 · ${index + 1}/${guideSteps.size}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = c.accent,
+                        "引导 ${index + 1}/${guideSteps.size} · ${if (done) "已完成" else "待操作"}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (done) c.accent else c.textDim,
                     )
-                    Spacer(Modifier.weight(1f))
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(50))
-                            .border(1.dp, c.hairline, RoundedCornerShape(50))
-                            .liquidClickable(onClick = onFinish, pressedScale = 0.93f, glow = 0.05f, radius = 50.dp)
-                            .padding(horizontal = 11.dp, vertical = 6.dp),
-                    ) {
-                        Text("跳过全部", style = MaterialTheme.typography.labelMedium, color = c.textDim)
-                    }
+                    Text(
+                        step.title,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = c.text,
+                        maxLines = 1,
+                    )
                 }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    step.title,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = c.text,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    step.body,
-                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-                    color = c.textDim,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    if (done) "✓ 已完成，可进入下一步" else step.hint,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (done) c.accent else c.textDim,
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        guideSteps.indices.forEach { i ->
-                            Box(
-                                Modifier
-                                    .height(5.dp)
-                                    .width(if (i == index) 18.dp else 6.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(if (i == index) c.accent else c.hairline),
-                            )
-                        }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    if (index > 0) {
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .liquidClickable(onClick = { collapsed = false }, pressedScale = 0.93f, glow = 0.06f, radius = 50.dp)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                ) {
+                    Text("展开", style = MaterialTheme.typography.labelMedium, color = c.accent)
+                }
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .liquidClickable(onClick = onFinish, pressedScale = 0.93f, glow = 0.05f, radius = 50.dp)
+                        .padding(horizontal = 9.dp, vertical = 7.dp),
+                ) {
+                    Text("跳过", style = MaterialTheme.typography.labelMedium, color = c.textDim)
+                }
+            }
+        } else {
+            Box(
+                Modifier
+                    .width(252.dp)
+                    .yumiPanel(22.dp, strength = 1.12f)
+                    .border(1.dp, c.hairline, RoundedCornerShape(22.dp)),
+            ) {
+                LiquidSheen(Modifier.matchParentSize(), 22.dp)
+                Column(Modifier.padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        GuideDragHandle(
+                            onDrag = { dx, dy ->
+                                offsetX += dx
+                                offsetY += dy
+                            },
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "上手体验 · ${index + 1}/${guideSteps.size}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = c.accent,
+                        )
+                        Spacer(Modifier.weight(1f))
                         Box(
                             Modifier
                                 .clip(RoundedCornerShape(50))
-                                .liquidClickable(onClick = { index-- }, pressedScale = 0.93f, glow = 0.04f, radius = 50.dp)
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                .liquidClickable(onClick = { collapsed = true }, pressedScale = 0.93f, glow = 0.05f, radius = 50.dp)
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
                         ) {
-                            Text("上一步", style = MaterialTheme.typography.labelMedium, color = c.textDim)
+                            Text("收起", style = MaterialTheme.typography.labelMedium, color = c.textDim)
                         }
-                        Spacer(Modifier.width(4.dp))
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .border(1.dp, c.hairline, RoundedCornerShape(50))
+                                .liquidClickable(onClick = onFinish, pressedScale = 0.93f, glow = 0.05f, radius = 50.dp)
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                        ) {
+                            Text("跳过全部", style = MaterialTheme.typography.labelSmall, color = c.textDim)
+                        }
                     }
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(if (done) c.accent else c.hairline)
-                            .liquidClickable(
-                                onClick = { if (done) { if (last) onFinish() else index++ } },
-                                pressedScale = 0.94f,
-                                glow = if (done) 0.10f else 0.02f,
-                                radius = 50.dp,
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        step.title,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = c.text,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        step.body,
+                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                        color = c.textDim,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (done) "✓ 已完成，可进入下一步" else step.hint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (done) c.accent else c.textDim,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            guideSteps.indices.forEach { i ->
+                                Box(
+                                    Modifier
+                                        .height(4.dp)
+                                        .width(if (i == index) 14.dp else 5.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(
+                                            when {
+                                                i == index -> c.accent
+                                                guideSteps[i].action in actions -> c.accent.copy(alpha = 0.55f)
+                                                else -> c.hairline
+                                            },
+                                        ),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        if (index > 0) {
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .liquidClickable(onClick = { index--; collapsed = true }, pressedScale = 0.93f, glow = 0.04f, radius = 50.dp)
+                                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                            ) {
+                                Text("上一步", style = MaterialTheme.typography.labelSmall, color = c.textDim)
+                            }
+                            Spacer(Modifier.width(2.dp))
+                        }
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (done) c.accent else c.hairline)
+                                .liquidClickable(
+                                    onClick = {
+                                        if (done) {
+                                            if (last) {
+                                                onFinish()
+                                            } else {
+                                                index++
+                                                collapsed = true
+                                            }
+                                        }
+                                    },
+                                    pressedScale = 0.94f,
+                                    glow = if (done) 0.10f else 0.02f,
+                                    radius = 50.dp,
+                                )
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                when {
+                                    !done -> "先完成操作"
+                                    last -> "完成"
+                                    else -> "下一步"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (done) c.accentInk else c.textFaint,
                             )
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            when {
-                                !done -> "完成后继续"
-                                last -> "完成，开始用"
-                                else -> "下一步"
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (done) c.accentInk else c.textFaint,
-                        )
+                        }
                     }
                 }
             }
@@ -197,11 +287,21 @@ fun GuideOverlay(actions: Set<String>, onFinish: () -> Unit) {
     }
 }
 
-private fun Modifier.sizeDot(): Modifier =
-    this.then(Modifier.padding(0.dp)).then(
+@Composable
+private fun GuideDragHandle(onDrag: (Float, Float) -> Unit) {
+    val c = yumiColors
+    Box(
         Modifier
-            .width(8.dp)
-            .height(8.dp)
             .clip(RoundedCornerShape(50))
-            .background(Color(0xFF35B98A)),
-    )
+            .pointerInput(Unit) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    onDrag(dragAmount.x, dragAmount.y)
+                }
+            }
+            .padding(horizontal = 5.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("⋮⋮", style = MaterialTheme.typography.labelSmall, color = c.textFaint)
+    }
+}

@@ -42,7 +42,8 @@ public final class LibraryScope {
         if (id.isEmpty() || !id.equals(active(ctx))) return;
         ctx.getSharedPreferences("yumi_acct_" + id, Context.MODE_PRIVATE).edit()
                 .putString("nick", nick).putString("avatar", avatar)
-                .putString("bio", bio).putString("phone", phone).apply();
+                .putString("bio", bio).putString("phone", phone)
+                .putLong("profile_updated", System.currentTimeMillis()).apply();
         editSession(ctx).putString("nick", nick).putString("nick_" + id, nick)
                 .putString("avatar_" + id, avatar).remove("bio").remove("phone").apply();
     }

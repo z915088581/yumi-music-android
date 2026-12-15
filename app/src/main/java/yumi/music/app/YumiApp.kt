@@ -271,7 +271,7 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                             Column {
                                 // 底栏自带播放键（J/T）时，主页面不再重复悬浮播放条；
                                 // 歌单详情和播放页有自己的底部播放器，不受这里影响。
-                                if (wide || !dockStyle.hasPlayback) {
+                                if (wide || !dockStyle.hidesMiniPlayer) {
                                     MiniPlayer(
                                         state = player,
                                         modifier = if (wide) {
@@ -293,7 +293,7 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                                             onSelect = vm::selectTab,
                                             legacyDock = legacyDock,
                                             playing = player.playing,
-                                            onTogglePlay = vm::togglePlay,
+                                            onTogglePlay = { vm.togglePlay(); vm.noteGuideAction("mini") },
                                         )
                                     }
                                 }
@@ -329,7 +329,8 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                                     glassStyle = glassStyle,
                                     wide = wide,
                                     bottomPadding = contentBottom + overlap,
-                                    locateTick = if (detail == null && !showPlayer && !showTrash) locateSignal else 0,
+                                    locateTick = locateSignal,
+                                    locateEnabled = detail == null && !showPlayer && !showTrash,
                                     onLocateMiss = { vm.showMessage("当前列表没有正在播放的歌曲") },
                                     onLongPress = { actionSong = it },
                                     onOpenSettings = { vm.selectTab(Tab.Studio) },
@@ -366,8 +367,16 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                         onToggle = vm::togglePlay,
                         onNext = vm::next,
                         onPrevious = vm::previous,
-                        locateTick = if (!showTrash) locateSignal else 0,
+                        locateTick = locateSignal,
+                        locateEnabled = !showTrash && !showPlayer,
                         onLocateMiss = { vm.showMessage("当前歌单没有正在播放的歌曲") },
+                        onMoveSong = { from, to -> d.localPlaylist?.let { vm.movePlaylistSong(it, from, to) } },
+                        onSortSongs = { mode -> d.localPlaylist?.let { vm.sortPlaylistSongs(it, mode) } },
+                        onRemoveSongs = { songs -> d.localPlaylist?.let { vm.removeSongsFromPlaylist(it, songs) } },
+                        onAddToPlaylist = { name, songs -> vm.addSongsToPlaylist(name, songs) },
+                        onAddFavorites = vm::addFavorites,
+                        playlists = library.playlists,
+                        onDownloadSongs = vm::downloadSongs,
                     )
                 }
             }
@@ -404,7 +413,8 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                     isDownloaded = downloads.isDownloaded(player.song),
                     downloadProgress = downloads.progressOf(player.song),
                     onDownload = { player.song?.let { vm.downloadSong(it) } },
-                    locateTick = if (!showTrash) locateSignal else 0,
+                    locateTick = locateSignal,
+                    locateEnabled = showPlayer && !showTrash,
                 )
                 }
             }
@@ -555,6 +565,7 @@ private fun AppContent(
     wide: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
     locateTick: Int,
+    locateEnabled: Boolean,
     onLocateMiss: () -> Unit,
     onLongPress: (Song) -> Unit,
     onOpenSettings: () -> Unit,
@@ -569,6 +580,7 @@ private fun AppContent(
             wide = wide,
             bottomPadding = bottomPadding,
             locateTick = locateTick,
+            locateEnabled = locateEnabled,
             onLocateMiss = onLocateMiss,
             onSelectTab = vm::selectTab,
             onOpenPlayer = vm::openPlayer,
@@ -587,6 +599,7 @@ private fun AppContent(
             wide = wide,
             bottomPadding = bottomPadding,
             locateTick = locateTick,
+            locateEnabled = locateEnabled,
             onLocateMiss = onLocateMiss,
             onQueryChange = vm::onQueryChange,
             onSubmit = vm::submitSearch,
@@ -606,6 +619,7 @@ private fun AppContent(
             wide = wide,
             bottomPadding = bottomPadding,
             locateTick = locateTick,
+            locateEnabled = locateEnabled,
             onLocateMiss = onLocateMiss,
             onPlay = { list, index -> vm.playFrom(list, index) },
             onToggleFavorite = vm::toggleFavorite,
@@ -629,8 +643,16 @@ private fun AppContent(
             onOpenTrash = vm::openTrash,
             onOpenMiyo = {
                 vm.noteGuideAction("miyo")
-                runCatching { context.startActivity(Intent(context, MiyoSquareActivity::class.java)) }
+                runCatching {
+                    val intent = Intent(context, MiyoSquareActivity::class.java)
+                    if (context !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(intent)
+                }
             },
+            onFavoritesSort = vm::setFavoritesSort,
+            onFavoriteMove = vm::moveFavorite,
+            onRemoveFavorites = vm::removeFavorites,
+            onAddSongsToPlaylist = { name, songs -> vm.addSongsToPlaylist(name, songs) },
         )
         Tab.Studio -> StudioScreen(
             qualityLabels = vm.repository.qualityLabels,

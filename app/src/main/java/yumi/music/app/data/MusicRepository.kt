@@ -100,6 +100,40 @@ class MusicRepository(context: Context) {
         now
     }
 
+    fun favoritesSortMode(): Int =
+        synchronized(lock) { runCatching { favorites.getSortMode() }.getOrDefault(0) }
+
+    fun sortPlaylistSongs(name: String, mode: Int): Boolean {
+        synchronized(lock) { return runCatching { playlists.sortSongs(name, mode) }.getOrDefault(false) }
+    }
+
+    fun setFavoritesSort(mode: Int) {
+        synchronized(lock) { runCatching { favorites.setSortMode(mode) } }
+    }
+
+    fun moveFavorite(from: Int, to: Int) {
+        synchronized(lock) { runCatching { favorites.move(from, to) } }
+    }
+
+    fun removeFavorites(songs: List<Song>) {
+        synchronized(lock) { runCatching { favorites.removeMany(songs) } }
+    }
+
+    fun addFavorites(songs: List<Song>): Int {
+        synchronized(lock) {
+            var added = 0
+            songs.forEach { song ->
+                runCatching {
+                    if (!favorites.isFav(song.id)) {
+                        favorites.add(song)
+                        added++
+                    }
+                }
+            }
+            return added
+        }
+    }
+
     // ---------------- 最近播放 ----------------
 
     fun recentSongs(): List<Song> = runCatching { recent.getAll() }.getOrDefault(emptyList())
@@ -154,6 +188,22 @@ class MusicRepository(context: Context) {
     /** 批量导入：返回真正新增的曲目数，不限制总曲目数量。 */
     fun addSongsToPlaylist(name: String, songs: List<Song>): Int = synchronized(lock) {
         runCatching { playlists.addSongs(name, songs) }.getOrDefault(0)
+    }
+
+    fun movePlaylistSong(name: String, from: Int, to: Int) {
+        synchronized(lock) { runCatching { playlists.moveSong(name, from, to) } }
+    }
+
+    fun removeSongsFromPlaylist(name: String, songs: List<Song>) {
+        synchronized(lock) {
+            runCatching {
+                val removed = playlists.removeSongs(name, songs)
+                if (removed > 0) {
+                    val now = System.currentTimeMillis()
+                    songs.forEach { trash.addSong(name, it, now) }
+                }
+            }
+        }
     }
 
     fun removeFromPlaylist(name: String, song: Song) {

@@ -1,6 +1,7 @@
 package yumi.music.app
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -12,6 +13,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -56,6 +58,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import yumi.music.app.design.LegacyDock
+import yumi.music.app.design.LiquidSheen
 import yumi.music.app.design.LocalGlassEnabled
 import yumi.music.app.design.clearDockSurface
 import yumi.music.app.design.liquidClickable
@@ -73,6 +78,7 @@ import yumi.music.app.design.liquidGlass
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
 import yumi.music.R
+import kotlin.math.roundToInt
 
 /** 底栏样式：预览顺序里的第 2、3、5 个（N、S、2）已去除，保留 J / T / 25 / 33 / 43 + 原版 + 无。 */
 enum class DockStyle(
@@ -92,6 +98,10 @@ enum class DockStyle(
     /** 底栏自身已经带播放键的样式：主页面不再重复显示悬浮播放条。 */
     val hasPlayback: Boolean
         get() = this == J || this == T
+
+    /** 悬浮播放条需要隐藏的底栏：自带播放键的 J/T，以及悬浮球展开（内含播放键）。 */
+    val hidesMiniPlayer: Boolean
+        get() = hasPlayback || this == P43
 
     companion object {
         fun fromId(id: String?): DockStyle = entries.firstOrNull { it.id == id } ?: ORIGINAL
@@ -165,7 +175,12 @@ internal fun DockPickerDialog(
                                         if (selected) c.accent else c.hairline,
                                         RoundedCornerShape(14.dp),
                                     )
-                                    .clickable { onSelect(style) }
+                                    .liquidClickable(
+                                        onClick = { onSelect(style) },
+                                        pressedScale = 0.94f,
+                                        glow = 0.06f,
+                                        radius = 14.dp,
+                                    )
                                     .padding(5.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
@@ -257,11 +272,14 @@ private fun DockLabelCell(
     activeStyle: Int = 0,
 ) {
     val c = yumiColors
-    val tint = if (active) c.accent else c.text.copy(alpha = if (c.isDark) 0.58f else 0.50f)
+    val tint by animateColorAsState(
+        if (active) c.accent else c.text.copy(alpha = if (c.isDark) 0.58f else 0.50f),
+        label = "dockLabelTint",
+    )
     Box(
         modifier = modifier
             .fillMaxHeight()
-            .clickable(onClick = onClick),
+            .liquidClickable(onClick = onClick, pressedScale = 0.90f, glow = 0.04f, radius = 28.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -404,7 +422,12 @@ internal fun YumiDockBar(
                                     Modifier.dockSurface(29.dp, legacyDock)
                                 },
                             )
-                            .clickable { onSelect(item.tab) },
+                            .liquidClickable(
+                                onClick = { onSelect(item.tab) },
+                                pressedScale = 0.90f,
+                                glow = 0.08f,
+                                radius = 29.dp,
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -466,10 +489,15 @@ internal fun YumiDockBar(
                         Modifier
                             .size(44.dp)
                             .dockSurface(22.dp, legacyDock)
-                            .clickable {
-                                val next = (selectedIndex + dockTabs.size - 1) % dockTabs.size
-                                onSelect(dockTabs[next].tab)
-                            },
+                            .liquidClickable(
+                                onClick = {
+                                    val next = (selectedIndex + dockTabs.size - 1) % dockTabs.size
+                                    onSelect(dockTabs[next].tab)
+                                },
+                                pressedScale = 0.88f,
+                                glow = 0.08f,
+                                radius = 22.dp,
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(Icons.Rounded.ChevronLeft, "上一项", tint = c.text.copy(alpha = 0.68f))
@@ -497,10 +525,15 @@ internal fun YumiDockBar(
                         Modifier
                             .size(44.dp)
                             .dockSurface(22.dp, legacyDock)
-                            .clickable {
-                                val next = (selectedIndex + 1) % dockTabs.size
-                                onSelect(dockTabs[next].tab)
-                            },
+                            .liquidClickable(
+                                onClick = {
+                                    val next = (selectedIndex + 1) % dockTabs.size
+                                    onSelect(dockTabs[next].tab)
+                                },
+                                pressedScale = 0.88f,
+                                glow = 0.08f,
+                                radius = 22.dp,
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(Icons.Rounded.ChevronRight, "下一项", tint = c.text.copy(alpha = 0.68f))
@@ -525,6 +558,8 @@ internal fun YumiDockBar(
                 selected = selected,
                 onSelect = onSelect,
                 legacyDock = legacyDock,
+                playing = playing,
+                onTogglePlay = onTogglePlay,
             )
             DockStyle.NONE -> Unit
         }
@@ -541,39 +576,70 @@ private fun OriginalDock(
     dockHeight: Dp,
 ) {
     val c = yumiColors
-    var dragSlot by remember { mutableStateOf<Float?>(null) }
     val slotWidth = dockWidth / dockTabs.size
+    val density = LocalDensity.current
+    val slotPx = with(density) { slotWidth.toPx() }
+    var dragSlot by remember { mutableStateOf<Float?>(null) }
+    var dragX by remember { mutableStateOf(0f) }
     val animated by animateFloatAsState(
         targetValue = dragSlot ?: selectedIndex.toFloat(),
-        animationSpec = spring(dampingRatio = 0.80f, stiffness = 520f),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 520f),
         label = "dockLens",
     )
     Box(
         Modifier
             .width(dockWidth)
             .height(dockHeight)
-            .dockSurface(dockHeight / 2, legacyDock),
+            .dockSurface(dockHeight / 2, legacyDock)
+            .pointerInput(dockTabs.size, slotPx) {
+                detectHorizontalDragGestures(
+                    onDragStart = { pos ->
+                        dragX = pos.x.coerceIn(0f, slotPx * dockTabs.size)
+                        dragSlot = (dragX / slotPx).coerceIn(0f, dockTabs.lastIndex.toFloat())
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        dragX = (dragX + dragAmount).coerceIn(0f, slotPx * dockTabs.size)
+                        dragSlot = (dragX / slotPx).coerceIn(0f, dockTabs.lastIndex.toFloat())
+                    },
+                    onDragEnd = {
+                        val target = (dragSlot ?: selectedIndex.toFloat()).roundToInt()
+                            .coerceIn(0, dockTabs.lastIndex)
+                        onSelect(dockTabs[target].tab)
+                        dragSlot = null
+                    },
+                    onDragCancel = { dragSlot = null },
+                )
+            },
     ) {
+        // 选中镜片：弹簧横移 + 液态玻璃边框与流动高光
         Box(
             Modifier
                 .offset(x = slotWidth * animated + 5.dp, y = 7.dp)
                 .width(slotWidth - 10.dp)
                 .height(dockHeight - 14.dp)
+                .graphicsLayer {
+                    val lift = if (dragSlot != null) 1.08f else 1f
+                    scaleX = lift
+                    scaleY = lift
+                }
                 .clip(RoundedCornerShape(50))
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            c.accent.copy(alpha = if (c.isDark) 0.40f else 0.24f),
-                            c.accent.copy(alpha = if (c.isDark) 0.14f else 0.07f),
+                            c.accent.copy(alpha = if (c.isDark) 0.46f else 0.28f),
+                            c.accent.copy(alpha = if (c.isDark) 0.16f else 0.08f),
                         ),
                     ),
                 )
                 .border(
-                    0.8.dp,
-                    c.accent.copy(alpha = if (c.isDark) 0.54f else 0.32f),
+                    1.1.dp,
+                    c.accent.copy(alpha = if (dragSlot != null) 0.70f else 0.40f),
                     RoundedCornerShape(50),
                 ),
-        )
+        ) {
+            LiquidSheen(Modifier.matchParentSize(), 50.dp, 1.0f)
+        }
         Row(Modifier.fillMaxSize()) {
             dockTabs.forEach { item ->
                 DockLabelCell(
@@ -630,6 +696,8 @@ private fun FloatingDock(
     selected: Tab,
     onSelect: (Tab) -> Unit,
     legacyDock: LegacyDock?,
+    playing: Boolean,
+    onTogglePlay: () -> Unit,
 ) {
     val c = yumiColors
     var expanded by rememberSaveable { mutableStateOf(true) }
@@ -637,19 +705,45 @@ private fun FloatingDock(
     Box(
         Modifier
             .fillMaxWidth()
-            .height(156.dp),
+            .height(168.dp),
     ) {
-        Box(Modifier.align(Alignment.BottomEnd).fillMaxWidth().height(156.dp)) {
+        Box(Modifier.align(Alignment.BottomEnd).size(188.dp, 168.dp)) {
             AnimatedVisibility(
                 visible = expanded,
                 enter = fadeIn(tween(180)) + scaleIn(spring(dampingRatio = 0.65f, stiffness = 420f), initialScale = 0.7f),
                 exit = fadeOut(tween(140)) + scaleOut(tween(160), targetScale = 0.7f),
-                modifier = Modifier.align(Alignment.BottomEnd),
+                modifier = Modifier.align(Alignment.TopStart),
             ) {
-                Box(Modifier.size(176.dp, 156.dp)) {
-                    Satellite(dockTabs[0], selected == Tab.Listen, Modifier.align(Alignment.BottomEnd).offset(x = (-78).dp, y = (-20).dp), legacyDock) { onSelect(Tab.Listen) }
-                    Satellite(dockTabs[1], selected == Tab.Search, Modifier.align(Alignment.BottomEnd).offset(x = (-106).dp, y = (-74).dp), legacyDock) { onSelect(Tab.Search) }
-                    Satellite(dockTabs[2], selected == Tab.Library, Modifier.align(Alignment.BottomEnd).offset(x = (-36).dp, y = (-108).dp), legacyDock) { onSelect(Tab.Library) }
+                Box(Modifier.size(188.dp, 168.dp)) {
+                    // 主球位于右下角中心 (151,133)。四颗子按钮沿半径 92dp 的 30° 等角度圆弧排列，
+                    // 相邻中心距 47.6dp、按钮直径 42dp，间隔均为 5.6dp，首尾到主球对称。
+                    Satellite(
+                        item = dockTabs[0],
+                        active = selected == Tab.Listen,
+                        modifier = Modifier.align(Alignment.TopStart).offset(x = 130.dp, y = 20.dp),
+                        legacyDock = legacyDock,
+                        onClick = { onSelect(Tab.Listen) },
+                    )
+                    Satellite(
+                        item = dockTabs[1],
+                        active = selected == Tab.Search,
+                        modifier = Modifier.align(Alignment.TopStart).offset(x = 84.dp, y = 32.dp),
+                        legacyDock = legacyDock,
+                        onClick = { onSelect(Tab.Search) },
+                    )
+                    Satellite(
+                        item = dockTabs[2],
+                        active = selected == Tab.Library,
+                        modifier = Modifier.align(Alignment.TopStart).offset(x = 50.dp, y = 66.dp),
+                        legacyDock = legacyDock,
+                        onClick = { onSelect(Tab.Library) },
+                    )
+                    SatellitePlay(
+                        playing = playing,
+                        modifier = Modifier.align(Alignment.TopStart).offset(x = 38.dp, y = 112.dp),
+                        legacyDock = legacyDock,
+                        onClick = onTogglePlay,
+                    )
                 }
             }
         }
@@ -669,7 +763,7 @@ private fun FloatingDock(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(selectedItem.icon, "展开底栏", tint = c.accentInk, modifier = Modifier.size(26.dp))
+            Icon(selectedItem.icon, if (expanded) "收起底栏" else "展开底栏", tint = c.accentInk, modifier = Modifier.size(26.dp))
         }
     }
 }
@@ -685,14 +779,40 @@ private fun Satellite(
     val c = yumiColors
     Box(
         modifier
-            .size(46.dp)
-            .dockSurface(23.dp, legacyDock)
-            .clickable(onClick = onClick),
+            .size(42.dp)
+            .dockSurface(21.dp, legacyDock)
+            .liquidClickable(onClick = onClick, pressedScale = 0.88f, glow = 0.08f, radius = 21.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(item.icon, null, tint = if (active) c.accent else c.text.copy(alpha = 0.70f), modifier = Modifier.size(18.dp))
-            Text(item.label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = if (active) c.accent else c.text.copy(alpha = 0.66f), maxLines = 1)
+            Icon(item.icon, null, tint = if (active) c.accent else c.text.copy(alpha = 0.70f), modifier = Modifier.size(16.dp))
+            Text(item.label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.5.sp), color = if (active) c.accent else c.text.copy(alpha = 0.66f), maxLines = 1)
         }
+    }
+}
+
+@Composable
+private fun SatellitePlay(
+    playing: Boolean,
+    modifier: Modifier,
+    legacyDock: LegacyDock?,
+    onClick: () -> Unit,
+) {
+    val c = yumiColors
+    Box(
+        modifier
+            .size(42.dp)
+            .shadow(12.dp, CircleShape, spotColor = c.accent)
+            .clip(CircleShape)
+            .background(c.accent)
+            .liquidClickable(onClick = onClick, pressedScale = 0.88f, glow = 0.12f, radius = 21.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+            contentDescription = if (playing) "暂停" else "播放",
+            tint = c.accentInk,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }

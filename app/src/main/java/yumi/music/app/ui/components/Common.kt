@@ -34,7 +34,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
@@ -314,6 +317,10 @@ fun SongRow(
     onLongPress: (() -> Unit)? = null,
     onRemove: (() -> Unit)? = null,
     showSourceBadge: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelect: (() -> Unit)? = null,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
 ) {
     val c = yumiColors
     val titleColor by animateColorAsState(
@@ -324,12 +331,23 @@ fun SongRow(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .liquidLongClickable(
-                onClick = onTap,
-                onLongClick = onLongPress ?: {},
-                pressedScale = 0.985f,
-                glow = 0.05f,
-                radius = 16.dp,
+            .then(
+                if (onToggleSelect != null) {
+                    Modifier.liquidClickable(
+                        onClick = onToggleSelect,
+                        pressedScale = 0.985f,
+                        glow = 0.04f,
+                        radius = 16.dp,
+                    )
+                } else {
+                    Modifier.liquidLongClickable(
+                        onClick = onTap,
+                        onLongClick = onLongPress ?: {},
+                        pressedScale = 0.985f,
+                        glow = 0.05f,
+                        radius = 16.dp,
+                    )
+                },
             )
             .padding(horizontal = 8.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -338,7 +356,25 @@ fun SongRow(
             modifier = Modifier.width(24.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            if (isCurrent) {
+            if (onToggleSelect != null) {
+                Box(
+                    Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) c.accent else Color.Transparent)
+                        .border(1.4.dp, if (selected) c.accent else c.hairline, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) {
+                        Icon(
+                            Icons.Rounded.Check,
+                            contentDescription = "已选中",
+                            tint = c.accentInk,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+            } else if (isCurrent) {
                 PlayingBars(playing = isPlaying)
             } else if (index != null) {
                 Text(
@@ -408,29 +444,48 @@ fun SongRow(
                 }
             }
         }
-        Text(
-            text = song.durationText(),
-            style = MaterialTheme.typography.labelMedium,
-            color = c.textFaint,
-            modifier = Modifier.padding(horizontal = 8.dp),
-        )
-        if (onFavorite != null) {
-            RoundIconButton(
-                icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                contentDescription = if (isFavorite) "取消收藏" else "收藏",
-                size = 34.dp,
-                tint = if (isFavorite) c.ember else c.textFaint,
-                onClick = onFavorite,
+        if (onMoveUp != null || onMoveDown != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                RoundIconButton(
+                    icon = Icons.Rounded.KeyboardArrowUp,
+                    contentDescription = "上移",
+                    size = 26.dp,
+                    tint = if (onMoveUp != null) c.accent else c.textFaint.copy(alpha = 0.35f),
+                    onClick = onMoveUp ?: {},
+                )
+                RoundIconButton(
+                    icon = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = "下移",
+                    size = 26.dp,
+                    tint = if (onMoveDown != null) c.accent else c.textFaint.copy(alpha = 0.35f),
+                    onClick = onMoveDown ?: {},
+                )
+            }
+        } else if (onToggleSelect == null) {
+            Text(
+                text = song.durationText(),
+                style = MaterialTheme.typography.labelMedium,
+                color = c.textFaint,
+                modifier = Modifier.padding(horizontal = 8.dp),
             )
-        }
-        if (onRemove != null) {
-            RoundIconButton(
-                icon = Icons.Rounded.DeleteOutline,
-                contentDescription = "从歌单移除",
-                size = 32.dp,
-                tint = c.ember,
-                onClick = onRemove,
-            )
+            if (onFavorite != null) {
+                RoundIconButton(
+                    icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = if (isFavorite) "取消收藏" else "收藏",
+                    size = 34.dp,
+                    tint = if (isFavorite) c.ember else c.textFaint,
+                    onClick = onFavorite,
+                )
+            }
+            if (onRemove != null) {
+                RoundIconButton(
+                    icon = Icons.Rounded.DeleteOutline,
+                    contentDescription = "从歌单移除",
+                    size = 32.dp,
+                    tint = c.ember,
+                    onClick = onRemove,
+                )
+            }
         }
     }
 }

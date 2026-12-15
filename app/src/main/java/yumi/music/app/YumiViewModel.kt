@@ -104,6 +104,7 @@ data class ImportPlaylistUiState(
 
 data class LibraryUiState(
     val favorites: List<Song> = emptyList(),
+    val favoritesSort: Int = 0,
     val playlists: List<PlaylistInfo> = emptyList(),
     val recent: List<Song> = emptyList(),
     val trashCount: Int = 0,
@@ -765,11 +766,13 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         if (!request.isCurrent) return false
         ScopedLibraryData.apply(ctx, id, merged)
         val nick = result.nick.ifBlank { id }
+        val profileTs = merged.optLong("profileUpdated", remote.optLong("updated", 0L))
         ctx.getSharedPreferences("yumi_acct_$id", Context.MODE_PRIVATE).edit()
             .putString("nick", nick)
             .putString("avatar", merged.optString("avatar"))
             .putString("phone", merged.optString("phone"))
             .putString("bio", merged.optString("bio"))
+            .putLong("profile_updated", profileTs)
             .apply()
         LibraryScope.editSession(ctx)
             .putString("user", id)
@@ -778,6 +781,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             .putString("nick", nick)
             .putString("nick_$id", nick)
             .putString("avatar_$id", merged.optString("avatar"))
+            .putLong("profile_updated_$id", profileTs)
             .remove("phone").remove("bio")
             .putString("pwd", sha256(pwd))
             .apply()
@@ -1088,6 +1092,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshLibrary() {
         _library.value = LibraryUiState(
             favorites = repository.favorites(),
+            favoritesSort = repository.favoritesSortMode(),
             playlists = repository.playlists(),
             recent = repository.recentSongs(),
             trashCount = repository.trashCount(),
@@ -1119,6 +1124,90 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         refreshLibrary()
         if (ok) scheduleCloudSync()
         _messages.tryEmit(if (ok) "已加入「$playlist」" else "「$playlist」里已经有这首歌")
+    }
+
+    fun setFavoritesSort(mode: Int) {
+        repository.setFavoritesSort(mode)
+        refreshLibrary()
+        _messages.tryEmit(
+            when (mode) {
+                1 -> "收藏排序：最早收藏"
+                2 -> "收藏排序：手动排序"
+                3 -> "收藏排序：按歌名"
+                4 -> "收藏排序：按歌手"
+                else -> "收藏排序：最新收藏"
+            }
+        )
+    }
+
+    fun moveFavorite(from: Int, to: Int) {
+        repository.moveFavorite(from, to)
+        refreshLibrary()
+        scheduleCloudSync()
+    }
+
+    fun removeFavorites(songs: List<Song>) {
+        if (songs.isEmpty()) return
+        repository.removeFavorites(songs)
+        refreshLibrary()
+        scheduleCloudSync()
+        _messages.tryEmit("已取消收藏 ${songs.size} 首")
+    }
+
+    fun addFavorites(songs: List<Song>) {
+        if (songs.isEmpty()) return
+        val added = repository.addFavorites(songs)
+        refreshLibrary()
+        if (added > 0) scheduleCloudSync()
+        _messages.tryEmit(if (added > 0) "已收藏 $added 首" else "选中的歌曲都已经在收藏里")
+    }
+
+    fun addSongsToPlaylist(name: String, songs: List<Song>) {
+        if (name.isBlank() || songs.isEmpty()) return
+        val added = repository.addSongsToPlaylist(name, songs)
+        refreshLibrary()
+        if (added > 0) scheduleCloudSync()
+        _messages.tryEmit(
+            if (added > 0) "已加入「$name」$added 首" else "「$name」里已经有这些歌了"
+        )
+    }
+
+    fun movePlaylistSong(playlist: String, from: Int, to: Int) {
+        repository.movePlaylistSong(playlist, from, to)
+        refreshLibrary()
+        _detail.value = _detail.value?.let {
+            if (it.localPlaylist == playlist) it.copy(songs = repository.playlistSongs(playlist)) else it
+        }
+        scheduleCloudSync()
+    }
+
+    fun sortPlaylistSongs(playlist: String, mode: Int) {
+        if (!repository.sortPlaylistSongs(playlist, mode)) return
+        refreshLibrary()
+        _detail.value = _detail.value?.let {
+            if (it.localPlaylist == playlist) it.copy(songs = repository.playlistSongs(playlist)) else it
+        }
+        scheduleCloudSync()
+        _messages.tryEmit(
+            "歌单排序：" + when (mode) {
+                1 -> "按歌名"
+                2 -> "按歌手"
+                3 -> "最新添加"
+                4 -> "最早添加"
+                else -> "已重排"
+            }
+        )
+    }
+
+    fun removeSongsFromPlaylist(playlist: String, songs: List<Song>) {
+        if (songs.isEmpty()) return
+        repository.removeSongsFromPlaylist(playlist, songs)
+        refreshLibrary()
+        _detail.value = _detail.value?.let {
+            if (it.localPlaylist == playlist) it.copy(songs = repository.playlistSongs(playlist)) else it
+        }
+        scheduleCloudSync()
+        _messages.tryEmit("已移入回收站 ${songs.size} 首")
     }
 
     fun removeFromPlaylist(playlist: String, song: Song) {

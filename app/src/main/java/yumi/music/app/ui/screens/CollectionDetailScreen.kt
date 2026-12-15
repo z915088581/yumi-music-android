@@ -28,6 +28,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,6 +58,7 @@ import yumi.music.app.design.rememberYumiBackdrop
 import yumi.music.app.design.yumiBackdrop
 import coil.compose.AsyncImage
 import yumi.music.app.CollectionDetail
+import yumi.music.app.data.PlaylistInfo
 import yumi.music.app.design.LocalGlassBackdrop
 import yumi.music.app.design.grainOverlay
 import yumi.music.app.design.liquidClickable
@@ -90,7 +93,15 @@ fun CollectionDetailScreen(
     onNext: () -> Unit = {},
     onPrevious: () -> Unit = {},
     locateTick: Int = 0,
+    locateEnabled: Boolean = true,
     onLocateMiss: () -> Unit = {},
+    onMoveSong: (Int, Int) -> Unit = { _, _ -> },
+    onSortSongs: (Int) -> Unit = {},
+    onRemoveSongs: (List<Song>) -> Unit = {},
+    onAddToPlaylist: (String, List<Song>) -> Unit = { _, _ -> },
+    onAddFavorites: (List<Song>) -> Unit = {},
+    playlists: List<PlaylistInfo> = emptyList(),
+    onDownloadSongs: (List<Song>) -> Unit = {},
 ) {
     val c = yumiColors
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -101,14 +112,22 @@ fun CollectionDetailScreen(
         player.song?.let { now -> detail.songs.indexOfFirst { it.id == now.id } } ?: -1
     }
     var seenLocate by remember { mutableStateOf(locateTick) }
-    LaunchedEffect(locateTick) {
+    LaunchedEffect(locateTick, locateEnabled) {
         if (locateTick != seenLocate) {
             seenLocate = locateTick
+            if (!locateEnabled) return@LaunchedEffect
             if (currentSongIndex >= 0) {
                 listState.animateScrollToItem((currentSongIndex + 2).coerceAtLeast(0))
             } else onLocateMiss()
         }
     }
+    val localEditable = detail.localPlaylist != null
+    var sortOpen by remember(detail.localPlaylist) { mutableStateOf(false) }
+    var manage by remember(detail.localPlaylist) { mutableStateOf(false) }
+    var reorder by remember(detail.localPlaylist) { mutableStateOf(false) }
+    var selected by remember(detail.localPlaylist) { mutableStateOf<Set<String>>(emptySet()) }
+    var pickSongs by remember { mutableStateOf<List<Song>?>(null) }
+    fun songKey(s: Song): String = "${s.source}-${s.sid}-${s.id}"
     Box(Modifier.fillMaxSize().background(c.background)) {
         Box(
             Modifier
@@ -236,20 +255,109 @@ fun CollectionDetailScreen(
                         Label("${detail.songs.size} 首曲目")
                     }
                 }
+                if (localEditable) {
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box {
+                                Box(
+                                    Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .yumiPanel(50.dp)
+                                        .liquidClickable(onClick = { sortOpen = true }, pressedScale = 0.93f, glow = 0.05f, radius = 50.dp)
+                                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                                ) {
+                                    Text("排序", style = MaterialTheme.typography.labelMedium, color = c.accent)
+                                }
+                                DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
+                                    listOf(
+                                        1 to "按歌名",
+                                        2 to "按歌手",
+                                        3 to "最新添加",
+                                        4 to "最早添加",
+                                    ).forEach { (mode, label) ->
+                                        DropdownMenuItem(
+                                            text = { Text(label) },
+                                            onClick = {
+                                                sortOpen = false
+                                                onSortSongs(mode)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            SortPill(
+                                text = if (reorder) "排序中" else "调整顺序",
+                                active = reorder,
+                                onClick = {
+                                    reorder = !reorder
+                                    if (reorder) manage = false
+                                },
+                            )
+                            Spacer(Modifier.weight(1f))
+                            SortPill(
+                                text = if (manage) "完成" else "批量管理",
+                                active = manage,
+                                onClick = {
+                                    manage = !manage
+                                    if (manage) reorder = false
+                                    if (!manage) selected = emptySet()
+                                },
+                            )
+                        }
+                    }
+                    if (manage) {
+                        item {
+                            val chosen = detail.songs.filter { songKey(it) in selected }
+                            BatchActionBar(
+                                total = detail.songs.size,
+                                selectedCount = selected.size,
+                                onSelectAll = {
+                                    selected = if (selected.size == detail.songs.size) emptySet()
+                                    else detail.songs.map { songKey(it) }.toSet()
+                                },
+                                actions = listOf(
+                                    BatchAction("加入歌单", chosen.isNotEmpty()) { pickSongs = chosen },
+                                    BatchAction("收藏所选", chosen.isNotEmpty()) {
+                                        onAddFavorites(chosen)
+                                        selected = emptySet()
+                                    },
+                                    BatchAction("下载", chosen.isNotEmpty()) { onDownloadSongs(chosen) },
+                                    BatchAction("移出歌单", chosen.isNotEmpty()) {
+                                        onRemoveSongs(chosen)
+                                        selected = emptySet()
+                                    },
+                                ),
+                            )
+                        }
+                    }
+                }
                 items(detail.songs, key = { "${it.source}-${it.sid}-${it.id}" }) { song ->
                     val removeAction: (() -> Unit)? = if (onRemove != null) {
                         { onRemove(song) }
                     } else null
+                    val idx = detail.songs.indexOf(song)
                     SongRow(
                         song = song,
                         isCurrent = player.song?.id == song.id,
                         isPlaying = player.playing && player.song?.id == song.id,
                         isFavorite = favorites.any { it.id == song.id },
-                        index = detail.songs.indexOf(song),
+                        index = idx,
                         modifier = Modifier.animateItem(),
+                        selected = songKey(song) in selected,
+                        onToggleSelect = if (localEditable && manage) {
+                            {
+                                val k = songKey(song)
+                                selected = if (k in selected) selected - k else selected + k
+                            }
+                        } else null,
+                        onMoveUp = if (localEditable && reorder && !manage && idx > 0) ({ onMoveSong(idx, idx - 1) }) else null,
+                        onMoveDown = if (localEditable && reorder && !manage && idx < detail.songs.lastIndex) ({ onMoveSong(idx, idx + 1) }) else null,
                         onTap = {
-                            val i = detail.songs.indexOf(song)
-                            onPlay(detail.songs, if (i >= 0) i else 0)
+                            onPlay(detail.songs, if (idx >= 0) idx else 0)
                         },
                         onFavorite = { onToggleFavorite(song) },
                         onLongPress = if (removeAction != null) null else ({ onLongPress(song) }),
@@ -272,6 +380,17 @@ fun CollectionDetailScreen(
             isFavorite = player.song?.let { now -> favorites.any { it.id == now.id } } == true,
             onFavorite = { player.song?.let(onToggleFavorite) },
         )
+        pickSongs?.let { songs ->
+            PlaylistPickDialog(
+                playlists = playlists,
+                songs = songs,
+                onDismiss = { pickSongs = null },
+                onPick = { name ->
+                    onAddToPlaylist(name, songs)
+                    pickSongs = null
+                },
+            )
+        }
         }
         }
     }

@@ -352,6 +352,69 @@ public class PlaylistStore {
         return added;
     }
 
+    /** 手动调整歌单内曲目顺序，顺序会随 plData 云同步。 */
+    public boolean moveSong(String name, int from, int to) {
+        if (name == null) return false;
+        List<yumi.music.model.Song> list = songsOf(name);
+        if (from < 0 || from >= list.size() || to < 0 || to >= list.size() || from == to) return false;
+        yumi.music.model.Song s = list.remove(from);
+        list.add(to, s);
+        saveSongs(name, list);
+        return true;
+    }
+
+    /** mode: 1 歌名 2 歌手 3 最新添加 4 最早添加。 */
+    public boolean sortSongs(String name, final int mode) {
+        if (name == null || mode <= 0) return false;
+        List<yumi.music.model.Song> list = songsOf(name);
+        if (list.size() < 2) return false;
+        if (mode == 3 || mode == 4) {
+            java.util.Collections.sort(list, new java.util.Comparator<yumi.music.model.Song>() {
+                public int compare(yumi.music.model.Song a, yumi.music.model.Song b) {
+                    long x = a == null ? 0 : a.addedAt;
+                    long y = b == null ? 0 : b.addedAt;
+                    return mode == 3 ? Long.compare(y, x) : Long.compare(x, y);
+                }
+            });
+        } else {
+            final java.text.Collator coll = java.text.Collator.getInstance(java.util.Locale.CHINA);
+            java.util.Collections.sort(list, new java.util.Comparator<yumi.music.model.Song>() {
+                public int compare(yumi.music.model.Song a, yumi.music.model.Song b) {
+                    if (a == null || b == null) return 0;
+                    String sa = a.artist == null ? "" : a.artist;
+                    String sb = b.artist == null ? "" : b.artist;
+                    String na = a.name == null ? "" : a.name;
+                    String nb = b.name == null ? "" : b.name;
+                    if (mode == 2) {
+                        int c = coll.compare(sa, sb);
+                        return c != 0 ? c : coll.compare(na, nb);
+                    }
+                    return coll.compare(na, nb);
+                }
+            });
+        }
+        saveSongs(name, list);
+        return true;
+    }
+
+    /** 批量移除并保留墓碑，供批量管理使用。 */
+    public int removeSongs(String name, List<yumi.music.model.Song> targets) {
+        if (name == null || targets == null || targets.isEmpty()) return 0;
+        List<yumi.music.model.Song> list = songsOf(name);
+        List<yumi.music.model.Song> out = new ArrayList<yumi.music.model.Song>();
+        int removed = 0;
+        for (yumi.music.model.Song x : list) {
+            boolean hit = false;
+            for (yumi.music.model.Song t : targets) {
+                if (t != null && (x.id == t.id || (x.id == 0 && songKey(x).equals(songKey(t))))) { hit = true; break; }
+            }
+            if (hit) { addSongTombstone(name, x); removed++; }
+            else out.add(x);
+        }
+        if (removed > 0) saveSongs(name, out);
+        return removed;
+    }
+
     public void removeSong(String name, long id) {
         List<yumi.music.model.Song> list = songsOf(name);
         List<yumi.music.model.Song> out = new ArrayList<yumi.music.model.Song>();

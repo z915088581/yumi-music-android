@@ -147,8 +147,21 @@ public class FavoritesStore {
         return sp.getInt(SORT_KEY, 0);
     }
 
+    public void removeMany(List<Song> songs) {
+        if (songs == null || songs.isEmpty()) return;
+        List<Song> all = getAll();
+        List<Song> out = new ArrayList<Song>();
+        for (Song x : all) {
+            boolean hit = false;
+            for (Song t : songs) if (sameSong(x, t)) { hit = true; break; }
+            if (hit) markDeleted(x);
+            else out.add(x);
+        }
+        save(out);
+    }
+
     public void setSortMode(int mode) {
-        if (mode < 0 || mode > 2) mode = 0;
+        if (mode < 0 || mode > 4) mode = 0;
         if (mode == 2) saveManualOrder(getAll());
         sp.edit().putInt(SORT_KEY, mode).apply();
     }
@@ -230,6 +243,16 @@ public class FavoritesStore {
                     if (a.addedAt > b.addedAt) return 1;
                     if (a.addedAt < b.addedAt) return -1;
                     return 0;
+                }
+            });
+        } else if (mode == 3 || mode == 4) {
+            final java.text.Collator coll = java.text.Collator.getInstance(java.util.Locale.CHINA);
+            Collections.sort(list, new Comparator<Song>() {
+                public int compare(Song a, Song b) {
+                    if (a == null || b == null) return 0;
+                    String ka = mode == 4 ? (safe(a.artist) + "\u0001" + safe(a.name)) : safe(a.name);
+                    String kb = mode == 4 ? (safe(b.artist) + "\u0001" + safe(b.name)) : safe(b.name);
+                    return coll.compare(ka, kb);
                 }
             });
         } else {
