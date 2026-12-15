@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -99,6 +102,7 @@ fun StudioScreen(
     onBack: () -> Unit = {},
 ) {
     val c = yumiColors
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val context = LocalContext.current
     val effectStore = remember { yumi.music.store.SkinStore(context) }
     var effectIndex by remember { mutableStateOf(effectStore.effect) }
@@ -109,7 +113,7 @@ fun StudioScreen(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
             start = if (wide) 40.dp else 20.dp,
             end = if (wide) 40.dp else 20.dp,
-            top = if (wide) 30.dp else 14.dp,
+            top = statusTop + if (wide) 30.dp else 14.dp,
             bottom = bottomPadding,
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp),

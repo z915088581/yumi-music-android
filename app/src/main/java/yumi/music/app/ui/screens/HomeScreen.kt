@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -82,6 +85,7 @@ fun HomeScreen(
     onRefresh: () -> Unit,
 ) {
     val c = yumiColors
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val listState = rememberLazyListState()
     yumi.music.app.design.TrackLegacyDock(listState)
     val scope = rememberCoroutineScope()
@@ -121,7 +125,7 @@ fun HomeScreen(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
             start = if (wide) 36.dp else 18.dp,
             end = if (wide) 36.dp else 18.dp,
-            top = if (wide) 26.dp else 12.dp,
+            top = statusTop + if (wide) 26.dp else 12.dp,
             bottom = bottomPadding,
         ),
         verticalArrangement = Arrangement.spacedBy(if (wide) 26.dp else 20.dp),

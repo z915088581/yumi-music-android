@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -46,7 +48,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
@@ -65,6 +69,9 @@ import yumi.music.app.ui.components.RoundIconButton
 import yumi.music.app.ui.components.SongRow
 import yumi.music.app.ui.components.YumiPill
 import yumi.music.app.ui.components.CoverArt
+import yumi.music.app.ui.components.MiyoUserChatDialog
+import yumi.music.app.ui.components.MiyoUserProfileDialog
+import yumi.music.MiyoSocialStore
 import yumi.music.model.MiyoUser
 import yumi.music.model.Song
 import kotlinx.coroutines.launch
@@ -79,6 +86,9 @@ fun SearchScreen(
     state: SearchUiState,
     player: PlaybackUiState,
     favorites: List<Song>,
+    myUid: String = "",
+    myNick: String = "",
+    onMessage: (String) -> Unit = {},
     wide: Boolean,
     bottomPadding: Dp,
     locateTick: Int = 0,
@@ -93,6 +103,7 @@ fun SearchScreen(
     onLongPress: (Song) -> Unit,
 ) {
     val c = yumiColors
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val resultsListState = rememberLazyListState()
     yumi.music.app.design.TrackLegacyDock(resultsListState)
     val scope = rememberCoroutineScope()
@@ -107,6 +118,11 @@ fun SearchScreen(
     var focused by remember { mutableStateOf(false) }
     // 0 = 歌曲，1 = 歌手，2 = 用户
     var searchTab by remember { mutableStateOf(0) }
+    val context = LocalContext.current
+    val socialUid = myUid.ifBlank { "guest" }.trim()
+    var profileUser by remember { mutableStateOf<MiyoUser?>(null) }
+    var chatUser by remember { mutableStateOf<MiyoUser?>(null) }
+    var friendRevision by remember { mutableStateOf(0) }
     var seenLocate by remember { mutableStateOf(locateTick) }
     LaunchedEffect(locateTick) {
         if (locateTick != seenLocate) {
@@ -127,7 +143,7 @@ fun SearchScreen(
     }
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        SearchHeader(wide, state.searched, listBottom) { compact ->
+        SearchHeader(wide, state.searched, listBottom, statusTop) { compact ->
             if (!imeVisible && !compact) {
                 Label("Search · 全源聚合")
                 Spacer(Modifier.height(8.dp))
@@ -342,7 +358,29 @@ fun SearchScreen(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(state.users, key = { "user-${it.id}" }) { user ->
-                    UserResultRow(user)
+                    val isFriend = remember(user.id, socialUid, friendRevision) {
+                        MiyoSocialStore.isFriend(context, socialUid, user.id)
+                    }
+                    UserResultRow(
+                        user = user,
+                        isFriend = isFriend,
+                        onOpenProfile = { profileUser = user },
+                        onChat = { chatUser = user },
+                        onAddFriend = {
+                            if (user.self) {
+                                onMessage("这是你自己")
+                            } else if (MiyoSocialStore.isFriend(context, socialUid, user.id)) {
+                                onMessage("你们已经是好友了")
+                            } else {
+                                MiyoSocialStore.setFriend(context, socialUid, user.id)
+                                friendRevision++
+                                onMessage(
+                                    if (user.bot) "已添加 ${user.nick} 为好友"
+                                    else "好友申请已发送给 ${user.nick}",
+                                )
+                            }
+                        },
+                    )
                 }
             }
         } else if (searchTab != 0 && state.searched && !state.loading) {
@@ -427,6 +465,28 @@ fun SearchScreen(
                 }
             }
         }
+        profileUser?.let { user ->
+            MiyoUserProfileDialog(
+                user = user,
+                myUid = myUid,
+                myNick = myNick,
+                onDismiss = { profileUser = null },
+                onChat = {
+                    profileUser = null
+                    chatUser = user
+                },
+                onMessage = onMessage,
+                onFriendChanged = { friendRevision++ },
+            )
+        }
+        chatUser?.let { user ->
+            MiyoUserChatDialog(
+                user = user,
+                myUid = myUid,
+                myNick = myNick,
+                onDismiss = { chatUser = null },
+            )
+        }
     }
 }
 
@@ -435,6 +495,7 @@ private fun SearchHeader(
     wide: Boolean,
     searched: Boolean,
     listBottom: Dp,
+    statusTop: Dp,
     content: @Composable ColumnScope.(compact: Boolean) -> Unit,
 ) {
     // 列表可以滑到底栏下方，固定的搜索框和历史记录不能。小窗口至少留四成可见高度给结果。
@@ -448,7 +509,7 @@ private fun SearchHeader(
             modifier = header.padding(
                 start = if (wide) 40.dp else 20.dp,
                 end = if (wide) 40.dp else 20.dp,
-                top = if (compact) 8.dp else if (wide) 30.dp else 14.dp,
+                top = statusTop + if (compact) 8.dp else if (wide) 30.dp else 14.dp,
             ),
         ) {
             content(compact)
@@ -502,56 +563,99 @@ private fun ArtistResultRow(
 }
 
 @Composable
-private fun UserResultRow(user: MiyoUser) {
+private fun UserResultRow(
+    user: MiyoUser,
+    isFriend: Boolean,
+    onOpenProfile: () -> Unit,
+    onChat: () -> Unit,
+    onAddFriend: () -> Unit,
+) {
     val c = yumiColors
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .yumiPanel(16.dp)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .yumiPanel(18.dp)
+            .liquidClickable(onClick = onOpenProfile, pressedScale = 0.98f, glow = 0.05f, radius = 18.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        Box(
-            Modifier
-                .size(46.dp)
-                .clip(CircleShape)
-                .background(c.accent.copy(alpha = 0.18f)),
-            contentAlignment = Alignment.Center,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(c.accent.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = user.nick.take(1),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = c.accent,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = user.nick,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = c.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (user.self) {
+                        Spacer(Modifier.width(6.dp))
+                        Text("我", style = MaterialTheme.typography.labelSmall, color = c.accent)
+                    } else if (user.bot) {
+                        Spacer(Modifier.width(6.dp))
+                        Text("同好", style = MaterialTheme.typography.labelSmall, color = c.textFaint)
+                    }
+                }
+                Text(
+                    text = user.bio.ifBlank { "ID ${user.id.ifBlank { "未登录" }}" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = user.nick.take(1),
-                style = MaterialTheme.typography.titleMedium,
-                color = c.accent,
-            )
+            UserActionPill("主页", accent = false, onClick = onOpenProfile)
+            if (!user.self) {
+                Spacer(Modifier.width(6.dp))
+                UserActionPill("私信", accent = true, onClick = onChat)
+                Spacer(Modifier.width(6.dp))
+                UserActionPill(
+                    text = if (isFriend) "已是好友" else "加好友",
+                    accent = !isFriend,
+                    onClick = onAddFriend,
+                )
+            }
         }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = user.nick,
-                style = MaterialTheme.typography.titleSmall,
-                color = c.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = user.bio.ifBlank { if (user.bot) "AI 音乐好友" else "MIYO 用户" },
-                style = MaterialTheme.typography.bodySmall,
-                color = c.textDim,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        when {
-            user.self -> Text(
-                text = "我",
-                style = MaterialTheme.typography.labelSmall,
-                color = c.accent,
-            )
-            user.bot -> Text(
-                text = "BOT",
-                style = MaterialTheme.typography.labelSmall,
-                color = c.textFaint,
-            )
-        }
+    }
+}
+
+@Composable
+private fun UserActionPill(text: String, accent: Boolean, onClick: () -> Unit) {
+    val c = yumiColors
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (accent) c.accent.copy(alpha = 0.14f) else Color.Transparent)
+            .border(1.dp, if (accent) c.accent.copy(alpha = 0.55f) else c.hairline, RoundedCornerShape(50))
+            .liquidClickable(onClick = onClick, pressedScale = 0.93f, glow = 0.05f, radius = 50.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (accent) c.accent else c.textDim,
+        )
     }
 }

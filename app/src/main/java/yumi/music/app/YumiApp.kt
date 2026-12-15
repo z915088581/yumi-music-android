@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -204,8 +205,10 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
 
     Box(Modifier.fillMaxSize()) {
         val wide = layout.useRail
+        // 全软件沉浸状态栏：内容从屏幕顶端铺起，各页把自己的顶部内容留到状态栏下方，
+        // 滚动时列表可以真正滑到透明状态栏后面；只保留左右切口安全边距。
         val contentInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
+            .only(WindowInsetsSides.Horizontal)
         val compactBottom = 10.dp
         val wideBottom = 18.dp
         val contentBottom = if (wide) wideBottom else compactBottom
@@ -263,18 +266,22 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                     bottomBar = {
                         if (showChrome) {
                             Column {
-                                MiniPlayer(
-                                    state = player,
-                                    modifier = if (wide) {
-                                        Modifier.padding(horizontal = 24.dp).padding(bottom = 14.dp)
-                                    } else Modifier.padding(horizontal = 12.dp),
-                                    onOpen = vm::openPlayer,
-                                    onToggle = vm::togglePlay,
-                                    onNext = vm::next,
-                                    onPrevious = vm::previous,
-                                    isFavorite = library.isFavorite(player.song),
-                                    onFavorite = { player.song?.let(vm::toggleFavorite) },
-                                )
+                                // 底栏自带播放键（J/T）时，主页面不再重复悬浮播放条；
+                                // 歌单详情和播放页有自己的底部播放器，不受这里影响。
+                                if (wide || !dockStyle.hasPlayback) {
+                                    MiniPlayer(
+                                        state = player,
+                                        modifier = if (wide) {
+                                            Modifier.padding(horizontal = 24.dp).padding(bottom = 14.dp)
+                                        } else Modifier.padding(horizontal = 12.dp),
+                                        onOpen = vm::openPlayer,
+                                        onToggle = vm::togglePlay,
+                                        onNext = vm::next,
+                                        onPrevious = vm::previous,
+                                        isFavorite = library.isFavorite(player.song),
+                                        onFavorite = { player.song?.let(vm::toggleFavorite) },
+                                    )
+                                }
                                 if (!wide) {
                                     CompositionLocalProvider(LocalGlassBackdrop provides dockBackdrop) {
                                         YumiDockBar(
@@ -427,7 +434,6 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                     else -> 166.dp
                 }
                 LocateOrb(
-                    styleLabel = dockStyle.short,
                     onClick = {
                         if (tab == Tab.Studio && detail == null && !showPlayer && !showTrash) {
                             vm.showMessage("正在播放：" + (player.song?.name ?: "暂无歌曲"))
@@ -564,6 +570,9 @@ private fun AppContent(
         Tab.Search -> SearchScreen(
             state = search,
             player = player,
+            myUid = account.id,
+            myNick = account.nick,
+            onMessage = vm::showMessage,
             favorites = library.favorites,
             wide = wide,
             bottomPadding = bottomPadding,
@@ -856,6 +865,7 @@ private fun SideRail(selected: Tab, onSelect: (Tab) -> Unit, compact: Boolean) {
         Modifier
             .width(if (LocalGlassEnabled.current) 104.dp else 96.dp)
             .fillMaxHeight()
+            .statusBarsPadding()
             .then(
                 if (LocalGlassEnabled.current) {
                     Modifier

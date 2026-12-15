@@ -7,6 +7,7 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
+import android.graphics.RectF;
 import android.graphics.Shader;
 
 import java.util.HashMap;
@@ -396,6 +397,69 @@ public final class IconFactory {
         }
         if (CACHE.size() > CACHE_MAX) CACHE.clear();
         CACHE.put(Long.valueOf(key), bmp);
+        return bmp;
+    }
+
+    /**
+     * 通知栏媒体动作专用图标：把上一曲/播放暂停/下一曲/收藏统一到同一视觉尺寸，
+     * 几何中心都对齐到 24dp 画布中心。系统 MediaStyle 按等宽槽位排按钮，
+     * 之前心形比播放键大一圈、三角形重心偏右，四个按钮看起来就没对齐。
+     */
+    public static synchronized Bitmap notificationIcon(int type, int color, int sizePx) {
+        if (sizePx < 1) sizePx = 1;
+        String[] ds;
+        boolean filled;
+        if (type == PLAY) { ds = P_PLAY; filled = true; }
+        else if (type == PAUSE) { ds = P_PAUSE; filled = true; }
+        else if (type == PREV) { ds = P_PREV; filled = true; }
+        else if (type == NEXT) { ds = P_NEXT; filled = true; }
+        else if (type == HEART) { ds = P_HEART; filled = true; }
+        else if (type == HEART_OUTLINE) { ds = P_HEART; filled = false; }
+        else return icon(type, color, sizePx);
+
+        long key = keyOf(90 + type, color, sizePx);
+        Bitmap hit = cachedOrNull(key);
+        if (hit != null) return hit;
+
+        Path[] paths = new Path[ds.length];
+        Path union = new Path();
+        for (int i = 0; i < ds.length; i++) {
+            Path path = new Path();
+            parse(ds[i], path);
+            paths[i] = path;
+            union.addPath(path);
+        }
+        RectF bounds = new RectF();
+        union.computeBounds(bounds, true);
+        float strokeUnits = filled ? 0f : STROKE;
+        float rawW = Math.max(0.01f, bounds.width() + strokeUnits);
+        float rawH = Math.max(0.01f, bounds.height() + strokeUnits);
+        float target = sizePx * 0.62f;
+        float k = target / Math.max(rawW, rawH);
+        float centerRawX = bounds.left + bounds.width() / 2f;
+        float centerRawY = bounds.top + bounds.height() / 2f;
+
+        Bitmap bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(color);
+        if (filled) {
+            p.setStyle(Paint.Style.FILL);
+            p.setStrokeJoin(Paint.Join.ROUND);
+        } else {
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(STROKE * k);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+        }
+        Matrix m = new Matrix();
+        m.setScale(k, k);
+        m.postTranslate(sizePx / 2f - centerRawX * k, sizePx / 2f - centerRawY * k);
+        for (int i = 0; i < paths.length; i++) {
+            paths[i].transform(m);
+            c.drawPath(paths[i], p);
+        }
+        remember(key, bmp);
         return bmp;
     }
 

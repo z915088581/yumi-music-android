@@ -89,6 +89,10 @@ enum class DockStyle(
     P43("43", "43 悬浮球展开", "43", R.drawable.dock_prev_43),
     NONE("none", "无底栏", "无", R.drawable.dock_prev_none);
 
+    /** 底栏自身已经带播放键的样式：主页面不再重复显示悬浮播放条。 */
+    val hasPlayback: Boolean
+        get() = this == J || this == T
+
     companion object {
         fun fromId(id: String?): DockStyle = entries.firstOrNull { it.id == id } ?: ORIGINAL
     }

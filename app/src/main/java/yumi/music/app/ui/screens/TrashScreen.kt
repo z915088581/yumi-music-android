@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -60,6 +63,7 @@ fun TrashScreen(
     onEmpty: () -> Unit,
 ) {
     val c = yumiColors
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     var pendingPurge by remember { mutableStateOf<Pair<String, String>?>(null) }
     var confirmEmpty by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(c.background)) {
@@ -68,7 +72,7 @@ fun TrashScreen(
             contentPadding = PaddingValues(
                 start = if (wide) 40.dp else 20.dp,
                 end = if (wide) 40.dp else 20.dp,
-                top = 16.dp,
+                top = statusTop + 16.dp,
                 bottom = 40.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp),

@@ -1338,7 +1338,7 @@ public class MusicService extends Service {
     /** 通知栏 MediaStyle 的上一曲/播放暂停/下一曲动作。 */
     private Notification.Action mediaAction(int iconType, String title, int request, String action) {
         int size = (int) (24 * getResources().getDisplayMetrics().density);
-        Icon icon = Icon.createWithBitmap(IconFactory.icon(iconType, 0xFFFFFFFF, size));
+        Icon icon = Icon.createWithBitmap(IconFactory.notificationIcon(iconType, 0xFFFFFFFF, size));
         return new Notification.Action.Builder(icon, title, servicePendingIntent(request, action))
                 .build();
     }

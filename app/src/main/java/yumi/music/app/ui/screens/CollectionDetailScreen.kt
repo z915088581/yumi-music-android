@@ -3,6 +3,9 @@ package yumi.music.app.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -90,6 +93,7 @@ fun CollectionDetailScreen(
     onLocateMiss: () -> Unit = {},
 ) {
     val c = yumiColors
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val detailBackdrop = rememberYumiBackdrop()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -152,7 +156,7 @@ fun CollectionDetailScreen(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
                 start = if (wide) 40.dp else 20.dp,
                 end = if (wide) 40.dp else 20.dp,
-                top = if (wide) 24.dp else 10.dp,
+                top = statusTop + if (wide) 24.dp else 10.dp,
                 bottom = bottomPadding + 82.dp,
             ),
         ) {
