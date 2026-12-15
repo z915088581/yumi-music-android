@@ -75,6 +75,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -91,15 +92,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import kotlinx.coroutines.launch
 import yumi.music.app.design.AmbientBackdrop
+import yumi.music.app.design.GlassStyle
+import yumi.music.app.design.LegacyDock
+import yumi.music.app.design.LocalLegacyDock
+import yumi.music.app.design.LocalGlassBackdrop
 import yumi.music.app.design.LocalGlassEnabled
+import yumi.music.app.design.LocalGlassStyle
 import yumi.music.app.design.LocalPlayerBackdrop
 import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.liquidGlass
@@ -119,6 +132,7 @@ import yumi.music.app.ui.screens.SearchScreen
 import yumi.music.app.ui.screens.StudioScreen
 import yumi.music.ShareUtil
 import yumi.music.model.Song
+import yumi.music.app.design.rememberLegacyDock
 import yumi.music.app.design.rememberYumiBackdrop
 import yumi.music.app.design.yumiBackdrop
 
@@ -186,8 +200,17 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
         val imeVisible = WindowInsets.ime.getBottom(density) > 0
         val stateHolder = rememberSaveableStateHolder()
 
+        val showChrome = !imeVisible && tab != Tab.Studio
+        val clearDock = showChrome && !wide && LocalGlassEnabled.current &&
+            LocalGlassStyle.current == GlassStyle.Clear
+        val legacyDock = rememberLegacyDock(
+            enabled = clearDock,
+            routeKey = tab,
+            paused = showPlayer || detail != null || showQueue || actionSong != null || shareTarget != null,
+        )
         AmbientBackdrop(
-            Modifier.fillMaxSize(),
+            ambientModifier = legacyDock?.ambient ?: Modifier,
+            modifier = Modifier.fillMaxSize(),
             coverSeed = player.song?.let { "${it.name}${it.artist}" },
             coverUrl = player.song?.picUrl,
         ) {
@@ -207,53 +230,78 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                         compact = layout.compactRail,
                     )
                 }
-                Column(
-                    Modifier
+                val ambient = LocalGlassBackdrop.current
+                // 只给底栏录制滚动内容；播放器使用的外层 contentBackdrop 包含底栏本身，不能回采。
+                val routeBackdrop = if (clearDock && ambient != null) {
+                    rememberYumiBackdrop()
+                } else null
+                val dockBackdrop = if (routeBackdrop != null && ambient != null) {
+                    rememberCombinedBackdrop(ambient, routeBackdrop)
+                } else ambient
+                Scaffold(
+                    modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
                         .imePadding()
                         .then(if (wide || tab == Tab.Studio) Modifier.navigationBarsPadding() else Modifier),
-                ) {
-                    Box(Modifier.weight(1f)) {
-                        stateHolder.SaveableStateProvider(tab) {
-                            AppContent(
-                                vm = vm,
-                                tab = tab,
-                                home = home,
-                                search = search,
-                                library = library,
-                                downloads = downloads,
-                                account = accountState,
-                                importState = importState,
-                                player = player,
-                                dark = dark,
-                                glass = glass,
-                                glassStyle = glassStyle,
-                                wide = wide,
-                                bottomPadding = contentBottom,
-                                onLongPress = { actionSong = it },
-                                onOpenSettings = { vm.selectTab(Tab.Studio) },
-                            )
+                    containerColor = Color.Transparent,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    bottomBar = {
+                        if (showChrome) {
+                            Column {
+                                MiniPlayer(
+                                    state = player,
+                                    modifier = if (wide) {
+                                        Modifier.padding(horizontal = 24.dp).padding(bottom = 14.dp)
+                                    } else Modifier.padding(horizontal = 12.dp),
+                                    onOpen = vm::openPlayer,
+                                    onToggle = vm::togglePlay,
+                                    onNext = vm::next,
+                                    onPrevious = vm::previous,
+                                    isFavorite = library.isFavorite(player.song),
+                                    onFavorite = { player.song?.let(vm::toggleFavorite) },
+                                )
+                                if (!wide) {
+                                    CompositionLocalProvider(LocalGlassBackdrop provides dockBackdrop) {
+                                        BottomBar(tab, vm::selectTab, legacyDock)
+                                    }
+                                }
+                            }
                         }
-                    }
-                    if (!imeVisible && tab != Tab.Studio) {
-                        MiniPlayer(
-                            state = player,
-                            modifier = if (wide) {
-                                Modifier.padding(horizontal = 24.dp).padding(bottom = 14.dp)
-                            } else Modifier.padding(horizontal = 12.dp),
-                            onOpen = vm::openPlayer,
-                            onToggle = vm::togglePlay,
-                            onNext = vm::next,
-                            onPrevious = vm::previous,
-                            isFavorite = library.isFavorite(player.song),
-                            onFavorite = { player.song?.let(vm::toggleFavorite) },
-                        )
-                        if (!wide) {
-                            BottomBar(
-                                selected = tab,
-                                onSelect = vm::selectTab,
-                            )
+                    },
+                ) { barPadding ->
+                    // 实测高度含迷你播放器、字体缩放和系统导航栏。浮动时只给列表尾部留白，
+                    // 其他模式仍从视口扣除底栏高度，不改变宽屏、普通主题或静态回退的布局。
+                    val floating = routeBackdrop != null || legacyDock != null
+                    val overlap = if (floating) barPadding.calculateBottomPadding() else 0.dp
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .then(if (!floating) Modifier.padding(barPadding) else Modifier)
+                            .yumiBackdrop(routeBackdrop)
+                            .then(legacyDock?.route ?: Modifier),
+                    ) {
+                        CompositionLocalProvider(LocalLegacyDock provides legacyDock) {
+                            stateHolder.SaveableStateProvider(tab) {
+                                AppContent(
+                                    vm = vm,
+                                    tab = tab,
+                                    home = home,
+                                    search = search,
+                                    library = library,
+                                    downloads = downloads,
+                                    account = accountState,
+                                    importState = importState,
+                                    player = player,
+                                    dark = dark,
+                                    glass = glass,
+                                    glassStyle = glassStyle,
+                                    wide = wide,
+                                    bottomPadding = contentBottom + overlap,
+                                    onLongPress = { actionSong = it },
+                                    onOpenSettings = { vm.selectTab(Tab.Studio) },
+                                )
+                            }
                         }
                     }
                 }
@@ -477,7 +525,7 @@ private fun AppContent(
 }
 
 @Composable
-private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
+private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, legacyDock: LegacyDock?) {
     val c = yumiColors
     val glass = LocalGlassEnabled.current
     val haptic = LocalHapticFeedback.current
@@ -500,9 +548,9 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
         val inset = 4.dp
         val dockWidth = (maxWidth * 0.84f).coerceIn(240.dp, 600.dp).coerceAtMost(maxWidth)
         val slotWidth = (dockWidth - inset * 2).coerceAtLeast(0.dp) / tabItems.size
-        val capsule = if (glass) {
-            // Reuse the ambient layer: real lens where supported, RenderEffect blur on
-            // Android 12, and a readable static surface without a recording layer on 7–11.
+        val clearSurface = if (glass) yumi.music.app.design.clearDockSurface(c.isDark, dockHeight / 2, legacyDock) else null
+        val capsule = clearSurface ?: if (glass) {
+            // The frosted style keeps its original finish.
             Modifier
                 .shadow(5.dp, CircleShape, clip = false)
                 .liquidGlass(c.isDark, dockHeight / 2, strength = 0.85f)
@@ -539,7 +587,11 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
         ) {
             // Only the outer capsule samples the backdrop. Tint and a fine rim give
             // the inner lens depth without blurring the icons or adding another pass.
-            val lens = if (glass) {
+            val lens = if (clearSurface != null) {
+                Modifier
+                    .background(c.accent.copy(alpha = if (c.isDark) 0.12f else 0.08f), CircleShape)
+                    .border(1.dp, c.accent.copy(alpha = if (c.isDark) 0.38f else 0.30f), CircleShape)
+            } else if (glass) {
                 Modifier
                     .background(
                         Brush.linearGradient(
@@ -574,6 +626,11 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
                     .fillMaxHeight()
                     .then(lens),
             )
+            // Limit contrast treatment to the glyph outlines, not three pale clouds over the lens.
+            val outline = if (c.isDark) Color.Black else Color.White
+            val labelShadow = if (clearSurface != null) {
+                Shadow(outline.copy(alpha = 0.86f), Offset.Zero, with(LocalDensity.current) { 1.4.dp.toPx() })
+            } else null
             Row(
                 Modifier
                     .fillMaxSize()
@@ -616,7 +673,11 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
                     val source = remember { MutableInteractionSource() }
                     val pressed by source.collectIsPressedAsState()
                     val focused by source.collectIsFocusedAsState()
-                    val tint = if (active) c.accent else c.text.copy(alpha = 0.78f)
+                    val tint = when {
+                        clearSurface == null -> if (active) c.accent else c.text.copy(alpha = 0.78f)
+                        active -> androidx.compose.ui.graphics.lerp(c.accent, c.text, 0.45f)
+                        else -> c.text
+                    }
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -633,7 +694,11 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                        if (clearSurface != null) {
+                            ClearDockIcon(item.icon, tint, outline)
+                        } else {
+                            Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                        }
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = item.label,
@@ -642,6 +707,7 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
                                 lineHeight = 16.sp,
                                 letterSpacing = 0.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                shadow = labelShadow,
                             ),
                             color = tint,
                             maxLines = 1,
@@ -652,6 +718,24 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun ClearDockIcon(icon: ImageVector, tint: Color, outline: Color) {
+    val painter = rememberVectorPainter(icon)
+    Box(Modifier.size(22.dp).drawWithCache {
+        val edge = 0.75.dp.toPx()
+        val halo = ColorFilter.tint(outline.copy(alpha = 0.70f))
+        val foreground = ColorFilter.tint(tint)
+        onDrawBehind {
+            for (i in 0..3) {
+                val x = if (i == 0) -edge else if (i == 1) edge else 0f
+                val y = if (i == 2) -edge else if (i == 3) edge else 0f
+                translate(x, y) { with(painter) { draw(size, colorFilter = halo) } }
+            }
+            with(painter) { draw(size, colorFilter = foreground) }
+        }
+    })
 }
 
 @Composable

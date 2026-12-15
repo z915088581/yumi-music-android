@@ -82,6 +82,7 @@ fun HomeScreen(
 ) {
     val c = yumiColors
     val listState = rememberLazyListState()
+    yumi.music.app.design.TrackLegacyDock(listState)
     val scope = rememberCoroutineScope()
     val topSongs = home.feed.songs
     val heroSong = player.song ?: home.recent.firstOrNull() ?: topSongs.firstOrNull()

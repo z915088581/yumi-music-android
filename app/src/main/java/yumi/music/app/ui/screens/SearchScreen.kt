@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import yumi.music.app.SearchUiState
 import yumi.music.app.design.Citron
@@ -79,7 +80,7 @@ fun SearchScreen(
     player: PlaybackUiState,
     favorites: List<Song>,
     wide: Boolean,
-    bottomPadding: androidx.compose.ui.unit.Dp,
+    bottomPadding: Dp,
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit,
     onTapHistory: (String) -> Unit,
@@ -91,6 +92,7 @@ fun SearchScreen(
 ) {
     val c = yumiColors
     val resultsListState = rememberLazyListState()
+    yumi.music.app.design.TrackLegacyDock(resultsListState)
     val scope = rememberCoroutineScope()
     val resultsCurrent = player.song?.let { cur ->
         state.results.indexOfFirst { it.id == cur.id }
@@ -113,7 +115,7 @@ fun SearchScreen(
     }
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        SearchHeader(wide, state.searched) { compact ->
+        SearchHeader(wide, state.searched, listBottom) { compact ->
             if (!imeVisible && !compact) {
                 Label("Search · 全源聚合")
                 Spacer(Modifier.height(8.dp))
@@ -335,6 +337,7 @@ fun SearchScreen(
             Column(
                 Modifier
                     .weight(1f)
+                    .verticalScroll(rememberScrollState())
                     .padding(bottom = listBottom),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -392,6 +395,7 @@ fun SearchScreen(
             Column(
                 Modifier
                     .weight(1f)
+                    .verticalScroll(rememberScrollState())
                     .padding(bottom = listBottom),
             ) {
                 when {
@@ -428,15 +432,16 @@ fun SearchScreen(
 private fun SearchHeader(
     wide: Boolean,
     searched: Boolean,
+    listBottom: Dp,
     content: @Composable ColumnScope.(compact: Boolean) -> Unit,
 ) {
-    // 此处已扣除系统栏、键盘和播放器。小窗口让标题让位，给结果至少留出四成高度。
+    // 列表可以滑到底栏下方，固定的搜索框和历史记录不能。小窗口至少留四成可见高度给结果。
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val compact = maxHeight < 380.dp
-        val header = if (compact) {
-            Modifier.heightIn(max = if (searched) maxHeight * 0.6f else maxHeight)
-                .verticalScroll(rememberScrollState())
-        } else Modifier
+        val visibleHeight = (maxHeight - listBottom).coerceAtLeast(0.dp)
+        val compact = visibleHeight < 380.dp
+        val header = Modifier
+            .heightIn(max = if (searched) visibleHeight * 0.6f else visibleHeight)
+            .verticalScroll(rememberScrollState())
         Column(
             modifier = header.padding(
                 start = if (wide) 40.dp else 20.dp,

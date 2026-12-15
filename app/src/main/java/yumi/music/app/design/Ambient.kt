@@ -39,6 +39,7 @@ fun AmbientBackdrop(
     glow: Boolean = true,
     coverSeed: String? = null,
     coverUrl: String? = null,
+    ambientModifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val c = yumiColors
@@ -51,7 +52,8 @@ fun AmbientBackdrop(
         Box(
             Modifier
                 .matchParentSize()
-                .yumiBackdrop(backdrop),
+                .yumiBackdrop(backdrop)
+                .then(ambientModifier),
         ) {
         if (glass && !coverUrl.isNullOrBlank() && Build.VERSION.SDK_INT >= 31) {
             // 真实封面的虚化景：放大 1.25 倍避免模糊后边缘露底
