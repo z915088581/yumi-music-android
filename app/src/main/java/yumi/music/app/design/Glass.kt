@@ -200,6 +200,9 @@ private fun DrawScope.drawLiquidGlass(
 internal fun clearDockSurface(dark: Boolean, radius: Dp, legacy: LegacyDock?): Modifier? {
     val backdrop = LocalGlassBackdrop.current
     if (LocalGlassStyle.current != GlassStyle.Clear) return null
+    // 没有可采样的底（例如某些页面还没录到内容）时不要退回一块纯色板，
+    // 交回调用方走磨砂玻璃，三个页面看起来才是同一种材质。
+    if (legacy == null && backdrop == null) return null
     val shape = RoundedCornerShape(radius)
     val strength = 0.85f
     val optics = legacy?.surface ?: if (backdrop != null) {
@@ -207,7 +210,7 @@ internal fun clearDockSurface(dark: Boolean, radius: Dp, legacy: LegacyDock?): M
             backdrop = backdrop,
             shape = { shape },
             effects = {
-                blur(2.5.dp.toPx())
+                blur(14.dp.toPx())
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     lens(
                         refractionHeight = 26.dp.toPx(),

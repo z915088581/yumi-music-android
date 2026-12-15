@@ -558,8 +558,15 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, legacyDock: Legacy
                 c.text.copy(alpha = 0.10f),
             ),
         )
-        // 胶囊本体：先折射，再压一层八成以上的实色，最后一道细边收口。
-        // 之前透到只剩灰、三个页面观感不一致，问题都在这层底没有压住。
+        // 一层统一的薄雾：折射交给玻璃，读字交给它。
+        // 之前三个页面厚薄不一，是因为每处各写了一套底色，这里收敛成一份。
+        val scrim = Brush.verticalGradient(
+            listOf(
+                c.raised.copy(alpha = if (c.isDark) 0.72f else 0.86f),
+                c.surface.copy(alpha = if (c.isDark) 0.60f else 0.78f),
+            ),
+        )
+        // 胶囊本体：先裁形，再折射，再压雾，最后细边收口。
         val capsule = Modifier
             .shadow(
                 elevation = if (c.isDark) 22.dp else 16.dp,
@@ -568,6 +575,7 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, legacyDock: Legacy
                 ambientColor = shadowColor,
                 spotColor = shadowColor,
             )
+            .clip(CircleShape)
             .then(
                 when {
                     clearSurface != null -> clearSurface
@@ -575,16 +583,9 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, legacyDock: Legacy
                     else -> Modifier
                 },
             )
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        c.raised.copy(alpha = if (c.isDark) 0.90f else 0.95f),
-                        c.surface.copy(alpha = if (c.isDark) 0.82f else 0.90f),
-                    ),
-                ),
-                CircleShape,
-            )
-            .border(0.9.dp, rim, CircleShape)
+            .background(scrim, CircleShape)
+            // 走折射时折射层自己已经带了一道边，别再叠第二道。
+            .then(if (clearSurface == null) Modifier.border(0.9.dp, rim, CircleShape) else Modifier)
 
         Box(
             Modifier
@@ -623,14 +624,14 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, legacyDock: Legacy
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                c.accent.copy(alpha = if (c.isDark) 0.32f else 0.20f),
-                                c.accent.copy(alpha = if (c.isDark) 0.10f else 0.05f),
+                                c.accent.copy(alpha = if (c.isDark) 0.40f else 0.24f),
+                                c.accent.copy(alpha = if (c.isDark) 0.14f else 0.07f),
                             ),
                         ),
                     )
                     .border(
                         0.8.dp,
-                        c.accent.copy(alpha = if (c.isDark) 0.46f else 0.28f),
+                        c.accent.copy(alpha = if (c.isDark) 0.54f else 0.32f),
                         RoundedCornerShape(50),
                     ),
             )
@@ -650,7 +651,7 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, legacyDock: Legacy
                     ),
             )
 
-            val activeTint = if (c.isDark) c.accent else c.accent
+            val activeTint = c.accent
             val idleTint = c.text.copy(alpha = if (c.isDark) 0.62f else 0.52f)
             Row(
                 Modifier
