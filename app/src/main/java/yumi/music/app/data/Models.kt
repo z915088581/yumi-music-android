@@ -15,3 +15,20 @@ data class HomeFeed(
 
 /** 音源选项。 */
 data class SourceOption(val index: Int, val label: String, val id: String)
+
+/** 回收站里的已删除歌单。 */
+data class TrashPlaylistInfo(
+    val id: String,
+    val name: String,
+    val count: Int,
+    val cover: String,
+    val deletedAt: Long,
+)
+
+/** 回收站里的已删除歌曲（含原来所在歌单）。 */
+data class TrashSongInfo(
+    val id: String,
+    val playlist: String,
+    val song: yumi.music.model.Song,
+    val deletedAt: Long,
+)

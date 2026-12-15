@@ -33,6 +33,7 @@ internal data class GitHubEndpoint(
 internal val GITHUB_ENDPOINTS = listOf(
     GitHubEndpoint("direct", "GitHub 直连", ""),
     GitHubEndpoint("ghfast", "ghfast.top", "https://ghfast.top/"),
+    GitHubEndpoint("ghproxy_net", "ghproxy.net", "https://ghproxy.net/"),
     GitHubEndpoint("ghproxy", "gh-proxy.com", "https://gh-proxy.com/"),
 )
 

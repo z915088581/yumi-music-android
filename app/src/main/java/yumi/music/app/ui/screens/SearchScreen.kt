@@ -40,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,7 +61,6 @@ import yumi.music.app.design.yumiPanel
 import yumi.music.app.playback.PlaybackUiState
 import yumi.music.app.ui.components.EmptyState
 import yumi.music.app.ui.components.Label
-import yumi.music.app.ui.components.LocateFab
 import yumi.music.app.ui.components.RoundIconButton
 import yumi.music.app.ui.components.SongRow
 import yumi.music.app.ui.components.YumiPill
@@ -81,6 +81,8 @@ fun SearchScreen(
     favorites: List<Song>,
     wide: Boolean,
     bottomPadding: Dp,
+    locateTick: Int = 0,
+    onLocateMiss: () -> Unit = {},
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit,
     onTapHistory: (String) -> Unit,
@@ -105,6 +107,16 @@ fun SearchScreen(
     var focused by remember { mutableStateOf(false) }
     // 0 = 歌曲，1 = 歌手，2 = 用户
     var searchTab by remember { mutableStateOf(0) }
+    var seenLocate by remember { mutableStateOf(locateTick) }
+    LaunchedEffect(locateTick) {
+        if (locateTick != seenLocate) {
+            seenLocate = locateTick
+            if (resultsCurrent >= 0) {
+                focus.clearFocus()
+                resultsListState.animateScrollToItem(resultsCurrent)
+            } else onLocateMiss()
+        }
+    }
     val artistGroups = remember(state.results) {
         val map = LinkedHashMap<String, MutableList<Song>>()
         state.results.forEach { song ->
@@ -380,16 +392,6 @@ fun SearchScreen(
                     )
                 }
             }
-                LocateFab(
-                    visible = resultsCurrent >= 0 && !imeVisible,
-                    onClick = {
-                        focus.clearFocus()
-                        scope.launch { resultsListState.animateScrollToItem(resultsCurrent) }
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = if (wide) 34.dp else 14.dp, bottom = 12.dp),
-                )
             }
         } else {
             Column(

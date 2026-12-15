@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,7 +62,6 @@ import yumi.music.app.playback.PlaybackUiState
 import yumi.music.app.ui.components.CoverArt
 import yumi.music.app.ui.components.EmptyState
 import yumi.music.app.ui.components.Label
-import yumi.music.app.ui.components.LocateFab
 import yumi.music.app.ui.components.MiniPlayer
 import yumi.music.app.ui.components.ShareChoiceSheet
 import yumi.music.app.ui.components.ShareContent
@@ -86,6 +86,8 @@ fun CollectionDetailScreen(
     onToggle: () -> Unit = {},
     onNext: () -> Unit = {},
     onPrevious: () -> Unit = {},
+    locateTick: Int = 0,
+    onLocateMiss: () -> Unit = {},
 ) {
     val c = yumiColors
     val detailBackdrop = rememberYumiBackdrop()
@@ -93,6 +95,15 @@ fun CollectionDetailScreen(
     val scope = rememberCoroutineScope()
     val currentSongIndex = remember(detail.songs, player.song?.id) {
         player.song?.let { now -> detail.songs.indexOfFirst { it.id == now.id } } ?: -1
+    }
+    var seenLocate by remember { mutableStateOf(locateTick) }
+    LaunchedEffect(locateTick) {
+        if (locateTick != seenLocate) {
+            seenLocate = locateTick
+            if (currentSongIndex >= 0) {
+                listState.animateScrollToItem((currentSongIndex + 2).coerceAtLeast(0))
+            } else onLocateMiss()
+        }
     }
     Box(Modifier.fillMaxSize().background(c.background)) {
         Box(
@@ -243,20 +254,6 @@ fun CollectionDetailScreen(
                 }
             }
         }
-
-        LocateFab(
-            visible = currentSongIndex >= 0,
-            onClick = {
-                scope.launch { listState.animateScrollToItem(currentSongIndex + 2) }
-            },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(
-                    end = if (wide) 40.dp else 20.dp,
-                    bottom = bottomPadding + 78.dp,
-                ),
-        )
 
         MiniPlayer(
             state = player,

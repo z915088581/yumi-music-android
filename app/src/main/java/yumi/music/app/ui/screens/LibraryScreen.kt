@@ -83,7 +83,6 @@ import yumi.music.app.playback.PlaybackUiState
 import yumi.music.app.ui.components.CoverArt
 import yumi.music.app.ui.components.EmptyState
 import yumi.music.app.ui.components.Label
-import yumi.music.app.ui.components.LocateFab
 import yumi.music.app.ui.components.RoundIconButton
 import yumi.music.app.ui.components.SongRow
 import yumi.music.app.ui.components.YumiPill
@@ -100,6 +99,8 @@ fun MineScreen(
     importState: yumi.music.app.ImportPlaylistUiState,
     wide: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
+    locateTick: Int = 0,
+    onLocateMiss: () -> Unit = {},
     onPlay: (List<Song>, Int) -> Unit,
     onToggleFavorite: (Song) -> Unit,
     onLongPress: (Song) -> Unit,
@@ -119,6 +120,7 @@ fun MineScreen(
     onClearDownloads: () -> Unit = {},
     onDownloadSongs: (List<Song>) -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    onOpenTrash: () -> Unit = {},
 ) {
     val c = yumiColors
     val listState = rememberLazyListState()
@@ -146,6 +148,15 @@ fun MineScreen(
     val activeCurrent = player.song?.let { cur ->
         activeSongs.indexOfFirst { it.id == cur.id }
     } ?: -1
+    var seenLocate by remember { mutableStateOf(locateTick) }
+    LaunchedEffect(locateTick) {
+        if (locateTick != seenLocate) {
+            seenLocate = locateTick
+            if (activeCurrent >= 0) {
+                listState.animateScrollToItem((activeOffset + activeCurrent).coerceAtLeast(0))
+            } else onLocateMiss()
+        }
+    }
 
     LaunchedEffect(account.loggedIn) {
         if (account.loggedIn) {
@@ -193,6 +204,35 @@ fun MineScreen(
                         color = c.textDim,
                     )
                 }
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .yumiPanel(50.dp, solid = c.surface)
+                        .border(1.dp, c.hairline, RoundedCornerShape(50))
+                        .liquidClickable(
+                            onClick = onOpenTrash,
+                            pressedScale = 0.94f,
+                            glow = 0.08f,
+                            radius = 50.dp,
+                        )
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            contentDescription = "回收站",
+                            tint = c.textDim,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = if (state.trashCount > 0) "回收站 ${state.trashCount}" else "回收站",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = c.textDim,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
                 Row(
                     Modifier
                         .clip(RoundedCornerShape(50))
@@ -492,16 +532,6 @@ fun MineScreen(
             }
         }
     }
-
-        LocateFab(
-            visible = activeCurrent >= 0,
-            onClick = {
-                scope.launch { listState.animateScrollToItem(activeOffset + activeCurrent) }
-            },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = if (wide) 40.dp else 20.dp, bottom = 16.dp),
-        )
     }
 
     if (showCreate) {
@@ -1759,7 +1789,7 @@ private fun DeletePlaylistDialog(name: String, onDismiss: () -> Unit, onConfirm:
             Text("删除歌单？", style = MaterialTheme.typography.headlineSmall, color = c.text)
             Spacer(Modifier.height(8.dp))
             Text(
-                "「$name」会从本地移除，收藏与最近播放不受影响。",
+                "「$name」会连同曲目一起移入回收站，可在「我的 → 回收站」找回或彻底删除。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.textDim,
             )

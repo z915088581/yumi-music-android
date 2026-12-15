@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import yumi.music.store.LibraryScope
 import yumi.music.store.PlaylistStore
+import yumi.music.store.TrashStore
 
 /** Read and apply library snapshots for one verified local account. Does not write to the cloud. */
 internal object ScopedLibraryData {
@@ -28,8 +29,12 @@ internal object ScopedLibraryData {
             .put("favDeleted", pref("yumi_fav_deleted", "[]"))
             .put("playlists", playlists.namesString())
             .put("plDeleted", playlists.deletedString())
+            .put("plDeletedAt", playlists.deletedAtJson())
+            .put("plAddedAt", playlists.addedAtJson())
+            .put("plSongsDeleted", playlists.songsDeletedJson())
             .put("plData", songs.toString())
             .put("plCovers", covers.toString())
+            .put("trash", TrashStore(context, owner).exportJson())
     }
 
     fun apply(context: Context, owner: String, snapshot: JSONObject) {
@@ -39,6 +44,10 @@ internal object ScopedLibraryData {
         }
         val playlists = PlaylistStore(context, owner)
         playlists.setDeletedString(snapshot.optString("plDeleted", playlists.deletedString()))
+        if (snapshot.has("plDeletedAt")) playlists.setDeletedAtJson(snapshot.optString("plDeletedAt"))
+        if (snapshot.has("plAddedAt")) playlists.setAddedAtJson(snapshot.optString("plAddedAt"))
+        if (snapshot.has("plSongsDeleted")) playlists.setSongsDeletedJson(snapshot.optString("plSongsDeleted"))
+        if (snapshot.has("trash")) TrashStore(context, owner).importJson(snapshot.optString("trash"))
         val gone = playlists.deleted().toSet()
         val names = snapshot.optString("playlists").split('\u0001')
             .filter { it.isNotBlank() && it !in gone }.distinct()

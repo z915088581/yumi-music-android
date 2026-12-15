@@ -24,6 +24,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import yumi.music.Api
 import yumi.music.CloudAccount
+import yumi.music.CloudSession
 import yumi.music.EffectPresets
 import yumi.music.LatestRequest
 import yumi.music.MiyoDirectory
@@ -33,6 +34,8 @@ import yumi.music.app.data.HomeFeed
 import yumi.music.app.data.MusicRepository
 import yumi.music.app.design.GlassStyle
 import yumi.music.app.data.PlaylistInfo
+import yumi.music.app.data.TrashPlaylistInfo
+import yumi.music.app.data.TrashSongInfo
 import yumi.music.app.data.uid
 import yumi.music.app.playback.PlayerController
 import yumi.music.app.playback.PlaybackUiState
@@ -96,9 +99,17 @@ data class LibraryUiState(
     val favorites: List<Song> = emptyList(),
     val playlists: List<PlaylistInfo> = emptyList(),
     val recent: List<Song> = emptyList(),
+    val trashCount: Int = 0,
 ) {
     fun isFavorite(song: Song?): Boolean =
         song != null && favorites.any { it.id == song.id }
+}
+
+data class TrashUiState(
+    val playlists: List<TrashPlaylistInfo> = emptyList(),
+    val songs: List<TrashSongInfo> = emptyList(),
+) {
+    val isEmpty: Boolean get() = playlists.isEmpty() && songs.isEmpty()
 }
 
 data class DownloadUiState(
@@ -197,6 +208,25 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     private val _glassStyle = MutableStateFlow(GlassStyle.Clear)
     val glassStyle: StateFlow<GlassStyle> = _glassStyle.asStateFlow()
 
+    private val _dockStyle = MutableStateFlow(DockStyle.fromId(prefs.getString("dock_style", "")))
+    val dockStyle: StateFlow<DockStyle> = _dockStyle.asStateFlow()
+
+    private val _showDockPicker = MutableStateFlow(false)
+    val showDockPicker: StateFlow<Boolean> = _showDockPicker.asStateFlow()
+
+    private val _locateTick = MutableStateFlow(0)
+    val locateTick: StateFlow<Int> = _locateTick.asStateFlow()
+
+    private val _showTrash = MutableStateFlow(false)
+    val showTrash: StateFlow<Boolean> = _showTrash.asStateFlow()
+
+    private val _trash = MutableStateFlow(TrashUiState())
+    val trash: StateFlow<TrashUiState> = _trash.asStateFlow()
+
+    private val _showGuide = MutableStateFlow(false)
+    val showGuide: StateFlow<Boolean> = _showGuide.asStateFlow()
+    private var cloudSyncJob: Job? = null
+
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
@@ -207,12 +237,15 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         CloudAccount.attach(app)
+        cloudSessionPwd = CloudSession.load(app)
         downloadManager.setListener(downloadListener)
         refreshDownloads()
         _account.value = readAccountState()
+        _showGuide.value = prefs.getString("guide_seen", "") != appVersionName()
         player.start()
         refreshHome(initial = true)
         refreshLibrary()
+        pullCloudIfPossible()
         viewModelScope.launch {
             player.state
                 .map { it.song?.uid() }
@@ -251,6 +284,131 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     fun clearImportPlaylist() {
         if (!_importPlaylist.value.busy) {
             _importPlaylist.value = ImportPlaylistUiState()
+        }
+    }
+
+    // ---------------- 底栏样式 / 定位 / 回收站 / 引导 ----------------
+
+    fun setDockStyle(style: DockStyle) {
+        _dockStyle.value = style
+        prefs.edit().putString("dock_style", style.id).apply()
+        _showDockPicker.value = false
+        _messages.tryEmit("底栏样式已切换为「${style.label}」")
+    }
+
+    fun openDockPicker() { _showDockPicker.value = true }
+    fun closeDockPicker() { _showDockPicker.value = false }
+
+    fun locateCurrent() { _locateTick.value = _locateTick.value + 1 }
+
+    fun openTrash() {
+        refreshTrash()
+        _showTrash.value = true
+    }
+
+    fun closeTrash() { _showTrash.value = false }
+
+    fun refreshTrash() {
+        _trash.value = TrashUiState(
+            playlists = repository.trashPlaylists(),
+            songs = repository.trashSongs(),
+        )
+    }
+
+    fun restoreTrashPlaylist(id: String) {
+        val name = repository.restoreTrashPlaylist(id)
+        refreshLibrary()
+        refreshTrash()
+        if (name.isNotBlank()) {
+            _messages.tryEmit("已找回歌单「$name」")
+            scheduleCloudSync()
+        } else {
+            _messages.tryEmit("找回失败，原歌单可能已存在")
+        }
+    }
+
+    fun restoreTrashSong(id: String) {
+        val msg = repository.restoreTrashSong(id)
+        refreshLibrary()
+        refreshTrash()
+        if (msg != null) {
+            _messages.tryEmit(msg)
+            scheduleCloudSync()
+        }
+    }
+
+    fun purgeTrashItem(id: String) {
+        repository.purgeTrash(id)
+        refreshLibrary()
+        refreshTrash()
+        scheduleCloudSync()
+        _messages.tryEmit("已彻底删除")
+    }
+
+    fun emptyTrash() {
+        repository.emptyTrash()
+        refreshLibrary()
+        refreshTrash()
+        scheduleCloudSync()
+        _messages.tryEmit("回收站已清空")
+    }
+
+    fun finishGuide() {
+        prefs.edit().putString("guide_seen", appVersionName()).apply()
+        _showGuide.value = false
+    }
+
+    private fun appVersionName(): String = runCatching {
+        val app = getApplication<Application>()
+        app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: ""
+    }.getOrDefault("")
+
+    // ---------------- 云端多端同步 ----------------
+
+    private fun pullCloudIfPossible() {
+        val id = _account.value.id
+        if (!_account.value.loggedIn || id.isBlank() || cloudSessionPwd.isBlank()) return
+        val pwd = cloudSessionPwd
+        val generation = libraryGeneration
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val result = withContext(Dispatchers.IO) {
+                runCatching { CloudAccount.login(ctx, id, pwd) }.getOrNull()
+            }
+            if (result == null || !result.isOk || result.account == null) return@launch
+            val merged = withContext(Dispatchers.IO) {
+                CloudAccount.mergeSnapshots(ScopedLibraryData.read(ctx, id), result.account)
+            }
+            if (generation != libraryGeneration) return@launch
+            withContext(Dispatchers.IO) { ScopedLibraryData.apply(ctx, id, merged) }
+            refreshLibrary()
+            refreshTrash()
+        }
+    }
+
+    /**
+     * 本机改动后延迟合并推送：收藏、歌单、导入歌单、回收站全部走同一套云快照。
+     * 推送前 CloudAccount.push 会先与云端并集，不会覆盖另一台设备的新改动。
+     */
+    private fun scheduleCloudSync(delayMs: Long = 700L) {
+        val id = _account.value.id
+        if (!_account.value.loggedIn || id.isBlank() || cloudSessionPwd.isBlank()) return
+        val pwd = cloudSessionPwd
+        val generation = libraryGeneration
+        cloudSyncJob?.cancel()
+        cloudSyncJob = viewModelScope.launch {
+            delay(delayMs)
+            val ctx = getApplication<Application>()
+            val snapshot = withContext(Dispatchers.IO) { ScopedLibraryData.read(ctx, id) }
+            val result = withContext(Dispatchers.IO) {
+                runCatching { CloudAccount.push(id, pwd, snapshot, true, true, true) }.getOrNull()
+            }
+            if (generation != libraryGeneration) return@launch
+            if (result != null && result.isOk && result.account != null) {
+                withContext(Dispatchers.IO) { ScopedLibraryData.apply(ctx, id, result.account) }
+                refreshLibrary()
+                refreshTrash()
+            }
         }
     }
 
@@ -323,6 +481,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                     + (result.message.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
             )
             _messages.tryEmit("歌单「$name」已导入 · $added 首")
+            scheduleCloudSync()
         }
     }
 
@@ -394,6 +553,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (!commitCloudSession(ctx, result, pwd, request)) return@launch
             _account.value = readAccountState().copy(message = result.message)
+            scheduleCloudSync(1200L)
             _messages.tryEmit("登录成功 · ${result.nick.ifBlank { result.id }}")
         }
     }
@@ -435,6 +595,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (!commitCloudSession(ctx, result, pwd, request)) return@launch
             _account.value = readAccountState().copy(message = result.message)
+            scheduleCloudSync(1200L)
             _messages.tryEmit("云账号已创建 · ID ${result.id}")
         }
     }
@@ -527,6 +688,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             // A profile reply contains the server's stale library; never replay it over local edits.
             val pwd = if (newPwdOrEmpty.isNotEmpty()) newPwdOrEmpty else pwdForDecrypt
             cloudSessionPwd = pwd
+            CloudSession.save(ctx, pwd)
             saveLocalProfile(id, n, avatarValue, bio.trim(), result.account?.optString("phone") ?: p)
             ctx.getSharedPreferences("yumi_account", Context.MODE_PRIVATE).edit()
                 .putString("pwd", sha256(pwd)).apply()
@@ -581,7 +743,9 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             .putString("pwd", sha256(pwd))
             .apply()
         cloudSessionPwd = pwd
+        CloudSession.save(ctx, pwd)
         switchLibrary()
+        scheduleCloudSync(1500L)
         return true
     }
 
@@ -607,6 +771,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     fun logoutCloud() {
         accountRequests.cancel()
         cloudSessionPwd = ""
+        cloudSyncJob?.cancel()
         val ctx = getApplication<Application>()
         LibraryScope.logout(ctx)
         switchLibrary()
@@ -886,12 +1051,15 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             favorites = repository.favorites(),
             playlists = repository.playlists(),
             recent = repository.recentSongs(),
+            trashCount = repository.trashCount(),
         )
+        refreshTrash()
     }
 
     fun toggleFavorite(song: Song) {
         val added = repository.toggleFavorite(song)
         refreshLibrary()
+        scheduleCloudSync()
         _messages.tryEmit(if (added) "已收藏 · ${song.name}" else "已取消收藏")
     }
 
@@ -900,6 +1068,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         if (trimmed.isEmpty()) return
         if (repository.createPlaylist(trimmed)) {
             refreshLibrary()
+            scheduleCloudSync()
             _messages.tryEmit("歌单「$trimmed」已创建")
         } else {
             _messages.tryEmit("歌单已存在")
@@ -909,24 +1078,28 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     fun addToPlaylist(playlist: String, song: Song) {
         val ok = repository.addToPlaylist(playlist, song)
         refreshLibrary()
+        if (ok) scheduleCloudSync()
         _messages.tryEmit(if (ok) "已加入「$playlist」" else "「$playlist」里已经有这首歌")
     }
 
     fun removeFromPlaylist(playlist: String, song: Song) {
         repository.removeFromPlaylist(playlist, song)
         refreshLibrary()
+        scheduleCloudSync()
         _detail.value = _detail.value?.let {
             if (it.localPlaylist == playlist) {
                 it.copy(songs = repository.playlistSongs(playlist))
             } else it
         }
+        _messages.tryEmit("已移入回收站 · ${song.name}")
     }
 
     fun removePlaylist(name: String) {
         repository.removePlaylist(name)
         refreshLibrary()
+        scheduleCloudSync()
         closeDetail()
-        _messages.tryEmit("已删除歌单「$name」")
+        _messages.tryEmit("歌单「$name」已移入回收站")
     }
 
     // ---------------- 播放 ----------------
@@ -955,6 +1128,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     fun clearRecent() {
         repository.clearRecent()
         refreshLibrary()
+        scheduleCloudSync()
         _home.value = _home.value.copy(recent = emptyList())
         _messages.tryEmit("最近播放已清空")
     }

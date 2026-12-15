@@ -18,6 +18,7 @@ import yumi.music.BuildConfig
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicLong
@@ -61,13 +62,14 @@ class UpdateManager(private val context: Context) {
         } else {
             apiEndpoint
         }
-        val viaPage = runCatching { checkByRedirect(pageEndpoint) }.getOrNull()
-        if (viaPage is UpdateCheck.Available || viaPage is UpdateCheck.Latest) {
-            return@withContext viaPage
+        var last: UpdateCheck? = null
+        val pageCandidates = listOf(pageEndpoint) + GITHUB_ENDPOINTS.filter { it.id != pageEndpoint.id }
+        for (ep in pageCandidates) {
+            val r = runCatching { checkByRedirect(ep) }.getOrNull()
+            if (r is UpdateCheck.Available || r is UpdateCheck.Latest) return@withContext r
+            if (r is UpdateCheck.Failed) last = r
         }
-        runCatching { checkByRedirect(GITHUB_ENDPOINTS.first()) }.getOrElse {
-            UpdateCheck.Failed(it.message ?: "检查更新失败")
-        }
+        last ?: UpdateCheck.Failed("检查更新失败")
     }
 
     private fun checkApi(endpoint: GitHubEndpoint): UpdateCheck {
@@ -152,8 +154,7 @@ class UpdateManager(private val context: Context) {
             try {
                 part.delete()
                 if (total <= 0) {
-                    val probe = probeDownload(info, endpoint)
-                    total = probe.total
+                    total = probeDownload(info, endpoint).total
                 }
                 if (total >= MIN_RANGE_BYTES) {
                     val ranged = runCatching {
@@ -166,7 +167,13 @@ class UpdateManager(private val context: Context) {
                 }
                 if (!part.exists() || part.length() <= 0 || (total > 0 && part.length() != total)) {
                     part.delete()
-                    downloadSingle(endpoint.wrap(info.apkUrl), total, part, onProgress)
+                    try {
+                        // 单连接断点续传 + 多次重试：镜像对并发分段限流时也能下完。
+                        downloadResumable(endpoint.wrap(info.apkUrl), total, part, onProgress, 3)
+                    } catch (t: Throwable) {
+                        lastError = t
+                        part.delete()
+                    }
                 }
                 if (part.exists() && part.length() > 0 && (total <= 0 || part.length() == total)) {
                     completed = true
@@ -178,7 +185,8 @@ class UpdateManager(private val context: Context) {
             }
         }
         if (!completed) {
-            throw lastError ?: IllegalStateException("下载失败")
+            val reason = lastError?.message?.takeIf { it.isNotBlank() } ?: "网络中断"
+            throw IOException("下载失败：$reason")
         }
 
         if (total > 0 && part.length() != total) {
@@ -186,8 +194,90 @@ class UpdateManager(private val context: Context) {
         }
         if (target.exists()) target.delete()
         if (!part.renameTo(target)) error("无法保存更新包")
-        verifyApkSignature(target)
+        try {
+            verifyApkSignature(target)
+        } catch (t: Throwable) {
+            target.delete()
+            throw t
+        }
         target
+    }
+
+    /**
+     * 单连接下载，支持断点续传：连接中断后从已写入的字节继续，最多重试 maxAttempts 次。
+     * 解决镜像对多段并发限流/掐断导致整包反复从头下载、最终失败的问题。
+     */
+    private fun downloadResumable(
+        url: String,
+        total: Long,
+        target: File,
+        onProgress: (Float) -> Unit,
+        maxAttempts: Int = 3,
+    ) {
+        var lastError: Throwable? = null
+        for (attempt in 0 until maxAttempts) {
+            try {
+                var existing = if (target.exists()) target.length() else 0L
+                if (total > 0 && existing == total) return
+                if (total > 0 && existing > total) {
+                    target.delete()
+                    existing = 0L
+                }
+                val conn = openGitHubConnection(
+                    url,
+                    if (existing > 0) "bytes=$existing-" else null,
+                    15_000,
+                    60_000,
+                )
+                try {
+                    val code = conn.responseCode
+                    if (existing > 0 && code == 416) {
+                        if (total > 0 && existing == total) return
+                        target.delete()
+                        throw IOException("续传位置无效 HTTP 416")
+                    }
+                    val append: Boolean
+                    val base: Long
+                    if (existing > 0 && code == 206) {
+                        append = true
+                        base = existing
+                    } else if (code in 200..299) {
+                        append = false
+                        base = 0L
+                        target.delete()
+                    } else {
+                        throw IOException("下载失败 HTTP $code")
+                    }
+                    val expected = totalFrom(conn, total)
+                    val done = AtomicLong(base)
+                    val lastReport = AtomicLong(0)
+                    onProgress(if (expected > 0) (base.toFloat() / expected).coerceIn(0f, 1f) else -1f)
+                    conn.inputStream.use { input ->
+                        FileOutputStream(target, append).use { out ->
+                            val buffer = ByteArray(512 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read <= 0) break
+                                out.write(buffer, 0, read)
+                                report(done.addAndGet(read.toLong()), expected, lastReport, onProgress)
+                            }
+                            out.fd.sync()
+                        }
+                    }
+                    val len = target.length()
+                    if (expected > 0 && len < expected) {
+                        throw IOException("连接中断（$len / $expected）")
+                    }
+                    return
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (t: Throwable) {
+                lastError = t
+                // 有进展的失败留着重试续传；完全没进展也继续下一次尝试。
+            }
+        }
+        throw lastError ?: IOException("下载失败")
     }
 
     private data class DownloadProbe(
@@ -221,7 +311,7 @@ class UpdateManager(private val context: Context) {
         target: File,
         onProgress: (Float) -> Unit,
     ) = coroutineScope {
-        val segmentCount = 8
+        val segmentCount = 4
         val segmentSize = (total + segmentCount - 1) / segmentCount
         val done = AtomicLong(0)
         val lastReport = AtomicLong(0)
@@ -265,7 +355,7 @@ class UpdateManager(private val context: Context) {
         lastReport: AtomicLong,
         onProgress: (Float) -> Unit,
     ) {
-        val conn = openGitHubConnection(url, "bytes=$start-$end")
+        val conn = openGitHubConnection(url, "bytes=$start-$end", 15_000, 60_000)
         try {
             val code = conn.responseCode
             if (code != 206) error("分段 HTTP $code")
@@ -335,7 +425,7 @@ class UpdateManager(private val context: Context) {
         val archive = pm.getPackageArchiveInfo(file.absolutePath, flags)
             ?: error("更新包无法解析")
         if (archive.packageName != context.packageName) error("更新包包名不一致")
-        val minSdk = archive.applicationInfo?.minSdkVersion ?: error("更新包缺少应用信息")
+        val minSdk = archive.applicationInfo?.minSdkVersion ?: 0
         if (minSdk > Build.VERSION.SDK_INT) error("更新包要求 Android API $minSdk 或更高版本")
         val incoming = currentSigners(archive)
         val installed = currentSigners(pm.getPackageInfo(context.packageName, flags))

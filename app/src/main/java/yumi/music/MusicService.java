@@ -1261,8 +1261,9 @@ public class MusicService extends Service {
                     isPlayRequested() ? IconFactory.PAUSE : IconFactory.PLAY,
                     isPlayRequested() ? "暂停" : "播放", 102, CMD_TOGGLE);
             Notification.Action next = mediaAction(IconFactory.NEXT, "下一曲", 103, CMD_NEXT);
-            Notification.Action queue = mediaAction(IconFactory.PLAYLIST, "播放队列", 105, CMD_OPEN_QUEUE);
-            Notification.Action fav = mediaAction(IconFactory.HEART_OUTLINE, "收藏", 104, CMD_FAVORITE);
+            boolean faved = favStore != null && s != null && favStore.isFav(s.id);
+            Notification.Action fav = mediaAction(faved ? IconFactory.HEART : IconFactory.HEART_OUTLINE,
+                    faved ? "取消收藏" : "收藏", 104, CMD_FAVORITE);
             b.setSmallIcon(R.drawable.ic_stat_music)
                     .setOngoing(true)
                     .setOnlyAlertOnce(true)
@@ -1281,7 +1282,6 @@ public class MusicService extends Service {
                     .addAction(prev)
                     .addAction(toggle)
                     .addAction(next)
-                    .addAction(queue)
                     .addAction(fav);
             if (lyric.length() > 0) b.setSubText(lyric);
             // 收起态只留中间的播放/暂停；部分 ROM 忽略这个设置时，

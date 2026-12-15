@@ -42,6 +42,7 @@ public class PlaylistStore {
         save(l);
         // 重新创建同名歌单时撤销删除墓碑，否则下一次云同步会把它再删掉。
         removeDeleted(name);
+        putTime("added_at", name, System.currentTimeMillis());
         return true;
     }
 
@@ -53,6 +54,105 @@ public class PlaylistStore {
         save(l);
         sp.edit().remove("cover_" + name).remove("songs_" + name).apply();
         addDeleted(name);
+        putTime("deleted_at", name, System.currentTimeMillis());
+    }
+
+    /** 歌单创建/恢复时间（毫秒），用于和删除墓碑比较决定哪边更新。 */
+    public String addedAtJson() {
+        return sp.getString("added_at", "{}");
+    }
+
+    public void setAddedAtJson(String raw) {
+        if (raw == null) return;
+        sp.edit().putString("added_at", raw).apply();
+    }
+
+    public String deletedAtJson() {
+        return sp.getString("deleted_at", "{}");
+    }
+
+    public void setDeletedAtJson(String raw) {
+        if (raw == null) return;
+        sp.edit().putString("deleted_at", raw).apply();
+    }
+
+    private void putTime(String key, String name, long at) {
+        if (name == null) return;
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(sp.getString(key, "{}"));
+            o.put(name, at);
+            sp.edit().putString(key, o.toString()).apply();
+        } catch (Throwable ignored) { }
+    }
+
+    private void removeTime(String key, String name) {
+        if (name == null) return;
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(sp.getString(key, "{}"));
+            if (o.has(name)) {
+                o.remove(name);
+                sp.edit().putString(key, o.toString()).apply();
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /** 每张歌单被移除的歌曲墓碑（JSON 对象，键为歌单名，值为带 at 的歌曲数组）。 */
+    public String songsDeletedJson() {
+        return sp.getString("songs_deleted", "{}");
+    }
+
+    public void setSongsDeletedJson(String raw) {
+        if (raw == null) return;
+        sp.edit().putString("songs_deleted", raw).apply();
+    }
+
+    private void addSongTombstone(String name, yumi.music.model.Song song) {
+        if (name == null || song == null) return;
+        try {
+            org.json.JSONObject map = new org.json.JSONObject(songsDeletedJson());
+            org.json.JSONArray arr = map.optJSONArray(name);
+            if (arr == null) arr = new org.json.JSONArray();
+            org.json.JSONArray out = new org.json.JSONArray();
+            String key = songKey(song);
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                if (!songKey(o).equals(key)) out.put(o);
+            }
+            org.json.JSONObject o = songJson(song);
+            o.put("at", System.currentTimeMillis());
+            out.put(o);
+            map.put(name, out);
+            sp.edit().putString("songs_deleted", map.toString()).apply();
+        } catch (Throwable ignored) { }
+    }
+
+    private void clearSongTombstone(String name, yumi.music.model.Song song) {
+        if (name == null || song == null) return;
+        try {
+            org.json.JSONObject map = new org.json.JSONObject(songsDeletedJson());
+            org.json.JSONArray arr = map.optJSONArray(name);
+            if (arr == null) return;
+            org.json.JSONArray out = new org.json.JSONArray();
+            String key = songKey(song);
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o != null && !songKey(o).equals(key)) out.put(o);
+            }
+            map.put(name, out);
+            sp.edit().putString("songs_deleted", map.toString()).apply();
+        } catch (Throwable ignored) { }
+    }
+
+    private static String songKey(yumi.music.model.Song s) {
+        if (s.id != 0) return "i" + s.id;
+        return "n" + (s.name == null ? "" : s.name) + "|" + (s.artist == null ? "" : s.artist);
+    }
+
+    private static String songKey(org.json.JSONObject o) {
+        long id = o.optLong("id");
+        return id != 0 ? ("i" + id) : ("n" + o.optString("name", "")
+                + "|" + o.optString("artist", ""));
     }
 
     public String deletedString() {
@@ -204,6 +304,7 @@ public class PlaylistStore {
                 s.durationMs = o.optLong("dt");
                 s.localPath = o.optString("local");
                 s.forceUnlock = o.optBoolean("force", false);
+                s.addedAt = o.optLong("at", 0);
                 out.add(s);
             }
         } catch (Exception e) {
@@ -222,8 +323,10 @@ public class PlaylistStore {
         for (yumi.music.model.Song x : list) {
             if (x.id == song.id && song.id != 0) return false;
         }
+        song.addedAt = System.currentTimeMillis();
         list.add(song);
         saveSongs(name, list);
+        clearSongTombstone(name, song);
         return true;
     }
 
@@ -240,7 +343,9 @@ public class PlaylistStore {
             if (s == null || s.name == null || s.name.trim().length() == 0) continue;
             if (s.id != 0 && ids.contains(s.id)) continue;
             if (s.id != 0) ids.add(s.id);
+            s.addedAt = System.currentTimeMillis();
             list.add(s);
+            clearSongTombstone(name, s);
             added++;
         }
         if (added > 0) saveSongs(name, list);
@@ -252,29 +357,66 @@ public class PlaylistStore {
         List<yumi.music.model.Song> out = new ArrayList<yumi.music.model.Song>();
         for (yumi.music.model.Song x : list) {
             if (x.id != id) out.add(x);
+            else addSongTombstone(name, x);
         }
         saveSongs(name, out);
+    }
+
+    private static org.json.JSONObject songJson(yumi.music.model.Song s) throws Exception {
+        org.json.JSONObject o = new org.json.JSONObject();
+        o.put("id", s.id);
+        o.put("source", s.source == null ? "netease" : s.source);
+        o.put("sid", s.sid == null ? "" : s.sid);
+        o.put("name", s.name);
+        o.put("artist", s.artist);
+        o.put("album", s.album);
+        o.put("picUrl", s.picUrl);
+        o.put("dt", s.durationMs);
+        o.put("local", s.localPath);
+        o.put("force", s.forceUnlock);
+        o.put("at", s.addedAt);
+        return o;
     }
 
     private void saveSongs(String name, List<yumi.music.model.Song> list) {
         org.json.JSONArray arr = new org.json.JSONArray();
         try {
-            for (yumi.music.model.Song s : list) {
-                org.json.JSONObject o = new org.json.JSONObject();
-                o.put("id", s.id);
-                o.put("source", s.source == null ? "netease" : s.source);
-                o.put("sid", s.sid == null ? "" : s.sid);
-                o.put("name", s.name);
-                o.put("artist", s.artist);
-                o.put("album", s.album);
-                o.put("picUrl", s.picUrl);
-                o.put("dt", s.durationMs);
-                o.put("local", s.localPath);
-                o.put("force", s.forceUnlock);
-                arr.put(o);
-            }
+            for (yumi.music.model.Song s : list) arr.put(songJson(s));
         } catch (Exception e) {
         }
         sp.edit().putString("songs_" + name, arr.toString()).apply();
+    }
+
+    /** 把回收站里的歌单原样放回（名称占用时自动改名）。返回最终名称，失败为空串。 */
+    public String restorePlaylist(String name, String cover, List<yumi.music.model.Song> songs) {
+        if (name == null || name.trim().length() == 0) return "";
+        String finalName = name.trim();
+        List<String> existing = names();
+        String alt = finalName + " · 找回";
+        int n = 2;
+        while (existing.contains(finalName) && n < 30) {
+            finalName = alt + (n == 2 ? "" : " " + n);
+            n++;
+        }
+        if (existing.contains(finalName)) finalName = alt + " " + System.currentTimeMillis() % 1000;
+        if (!add(finalName)) return "";
+        if (cover != null && cover.length() > 0) setCover(finalName, cover);
+        if (songs != null && !songs.isEmpty()) addSongs(finalName, songs);
+        return finalName;
+    }
+
+    /** 仅按歌曲 id/名称恢复单曲（用于回收站找回），不修改 addedAt 让同步识别为最新。 */
+    public boolean restoreSong(String playlist, yumi.music.model.Song song) {
+        if (playlist == null || !names().contains(playlist) || song == null) return false;
+        long now = System.currentTimeMillis();
+        for (yumi.music.model.Song x : songsOf(playlist)) {
+            if (x.id == song.id && song.id != 0) { clearSongTombstone(playlist, song); return true; }
+        }
+        song.addedAt = now;
+        List<yumi.music.model.Song> list = songsOf(playlist);
+        list.add(song);
+        saveSongs(playlist, list);
+        clearSongTombstone(playlist, song);
+        return true;
     }
 }

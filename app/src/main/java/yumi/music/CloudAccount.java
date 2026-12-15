@@ -1019,6 +1019,11 @@ public class CloudAccount {
             o.put("playlists", sb.toString());
             o.put("plData", plData.toString());
             o.put("plCovers", plCovers.toString());
+            o.put("plDeleted", ps.deletedString());
+            o.put("plDeletedAt", ps.deletedAtJson());
+            o.put("plAddedAt", ps.addedAtJson());
+            o.put("plSongsDeleted", ps.songsDeletedJson());
+            o.put("trash", new yumi.music.store.TrashStore(ctx, user == null ? "" : user).exportJson());
 
             o.put("nick", acct.getString("nick", user));
             o.put("avatar", acct.getString("avatar", ""));
@@ -1172,16 +1177,44 @@ public class CloudAccount {
                     l.optString("recent", "")));
             String plDeleted = mergeDeletedNames(l.optString("plDeleted", ""),
                     r.optString("plDeleted", ""));
-            String names = mergeNames(l.optString("playlists", ""), r.optString("playlists", ""));
-            names = filterDeletedNames(names, plDeleted);
+            JSONObject addedMap = mergeTimeMaps(l.optString("plAddedAt", "{}"),
+                    r.optString("plAddedAt", "{}"));
+            JSONObject deletedMap = mergeTimeMaps(l.optString("plDeletedAt", "{}"),
+                    r.optString("plDeletedAt", "{}"));
+            // 旧版本墓碑没有时间：记为很早以前，让此后新建/找回的歌单可以覆盖它。
+            for (String gone : splitNames(plDeleted)) {
+                if (!deletedMap.has(gone)) {
+                    try { deletedMap.put(gone, 1L); } catch (Throwable ignored) { }
+                }
+            }
+            String candidateNames = mergeNames(l.optString("playlists", ""),
+                    r.optString("playlists", ""));
+            List<String> activeNames = new ArrayList<String>();
+            List<String> deletedNames = new ArrayList<String>();
+            for (String n : splitNames(candidateNames)) {
+                long addAt = addedMap.optLong(n, 0L);
+                long delAt = deletedMap.optLong(n, 0L);
+                if (delAt > 0 && addAt <= delAt) deletedNames.add(n);
+                else activeNames.add(n);
+            }
+            String names = joinNames(activeNames);
+            String deletedOut = joinNames(deletedNames);
             JSONObject plData = mergePlaylistData(l.optString("plData", ""),
                     r.optString("plData", ""), names);
+            JSONObject songDeleted = mergeSongDeleted(l.optString("plSongsDeleted", "{}"),
+                    r.optString("plSongsDeleted", "{}"));
+            plData = filterDeletedSongs(plData, songDeleted);
             JSONObject plCovers = mergePlaylistCovers(l.optString("plCovers", ""),
                     r.optString("plCovers", ""), names);
             out.put("playlists", names);
             out.put("plData", plData.toString());
             out.put("plCovers", plCovers.toString());
-            out.put("plDeleted", plDeleted);
+            out.put("plDeleted", deletedOut);
+            out.put("plDeletedAt", deletedMap.toString());
+            out.put("plAddedAt", addedMap.toString());
+            out.put("plSongsDeleted", songDeleted.toString());
+            out.put("trash", yumi.music.store.TrashStore.merge(
+                    l.optString("trash", ""), r.optString("trash", "")));
 
             String rn = r.optString("nick", "");
             String an = l.optString("nick", "");
@@ -1233,6 +1266,85 @@ public class CloudAccount {
             if (out.startsWith("\u0001")) out = out.substring(1);
             if (out.endsWith("\u0001")) out = out.substring(0, out.length() - 1);
         }
+        return out;
+    }
+
+    private static JSONObject mergeTimeMaps(String a, String b) {
+        JSONObject out = new JSONObject();
+        String[] srcs = {a, b};
+        for (String raw : srcs) {
+            try {
+                JSONObject o = new JSONObject(raw == null || raw.trim().length() == 0 ? "{}" : raw);
+                Iterator<String> it = o.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    long v = o.optLong(k, 0L);
+                    if (v > out.optLong(k, 0L)) out.put(k, v);
+                }
+            } catch (Throwable ignored) { }
+        }
+        return out;
+    }
+
+    private static String joinNames(List<String> list) {
+        StringBuilder sb = new StringBuilder();
+        for (String x : list) {
+            if (x == null || x.length() == 0) continue;
+            if (sb.length() > 0) sb.append('\u0001');
+            sb.append(x);
+        }
+        return sb.toString();
+    }
+
+    /** 歌单内歌曲墓碑：同名歌单下按歌曲 key 取最晚的删除时间。 */
+    private static JSONObject mergeSongDeleted(String a, String b) {
+        JSONObject out = new JSONObject();
+        String[] srcs = {a, b};
+        for (String raw : srcs) {
+            try {
+                JSONObject map = new JSONObject(raw == null || raw.trim().length() == 0 ? "{}" : raw);
+                Iterator<String> names = map.keys();
+                while (names.hasNext()) {
+                    String playlist = names.next();
+                    JSONArray arr = map.optJSONArray(playlist);
+                    if (arr == null) continue;
+                    JSONObject target = out.optJSONObject(playlist);
+                    if (target == null) { target = new JSONObject(); out.put(playlist, target); }
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.optJSONObject(i);
+                        if (o == null) continue;
+                        String k = songKey(o);
+                        long at = o.optLong("at", 0L);
+                        if (at > target.optLong(k, 0L)) target.put(k, at);
+                    }
+                }
+            } catch (Throwable ignored) { }
+        }
+        return out;
+    }
+
+    private static JSONObject filterDeletedSongs(JSONObject data, JSONObject deleted) {
+        JSONObject out = new JSONObject();
+        if (data == null) return out;
+        try {
+            Iterator<String> names = data.keys();
+            while (names.hasNext()) {
+                String playlist = names.next();
+                JSONArray arr = data.optJSONArray(playlist);
+                if (arr == null) continue;
+                JSONObject tomb = deleted == null ? null : deleted.optJSONObject(playlist);
+                JSONArray kept = new JSONArray();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null) continue;
+                    long deadAt = tomb == null ? 0L : tomb.optLong(songKey(o), 0L);
+                    // 重新加入的歌曲带更新的 at，晚于删除时间就保留。
+                    if (deadAt > 0L && o.optLong("at", 0L) <= deadAt) continue;
+                    kept.put(o);
+                }
+                out.put(playlist, kept);
+            }
+        } catch (Throwable ignored) { }
         return out;
     }
 
@@ -1915,7 +2027,12 @@ public class CloudAccount {
                 data.put("playlists", merged.optString("playlists", ""));
                 data.put("plData", merged.optString("plData", "{}"));
                 data.put("plCovers", merged.optString("plCovers", "{}"));
+                data.put("plDeleted", merged.optString("plDeleted", ""));
+                data.put("plDeletedAt", merged.optString("plDeletedAt", "{}"));
+                data.put("plAddedAt", merged.optString("plAddedAt", "{}"));
+                data.put("plSongsDeleted", merged.optString("plSongsDeleted", "{}"));
             }
+            if (merged.has("trash")) data.put("trash", merged.optString("trash", ""));
 
             // 资料以云端已有值为准；云端为空时才用本机兜底，避免旧设备覆盖新昵称/头像。
             if (data.optString("nick", "").length() == 0) {

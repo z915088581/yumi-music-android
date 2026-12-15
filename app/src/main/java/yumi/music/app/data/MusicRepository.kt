@@ -14,6 +14,9 @@ import yumi.music.store.PlaylistStore
 import yumi.music.store.RecentlyStore
 import yumi.music.store.SearchHistory
 import yumi.music.store.SkinStore
+import yumi.music.store.TrashStore
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * 前端 ↔ 后端唯一入口。
@@ -29,6 +32,7 @@ class MusicRepository(context: Context) {
     private var playlists = PlaylistStore(app)
     private var recent = RecentlyStore(app)
     private var searchHistory = SearchHistory(app)
+    private var trash = TrashStore(app)
     private val skin = SkinStore(app)
     private val lock = Any()
 
@@ -48,6 +52,7 @@ class MusicRepository(context: Context) {
         playlists = PlaylistStore(app)
         recent = RecentlyStore(app)
         searchHistory = SearchHistory(app)
+        trash = TrashStore(app)
         MusicService.favStore = favorites
     }
 
@@ -131,7 +136,15 @@ class MusicRepository(context: Context) {
     }
 
     fun removePlaylist(name: String) {
-        synchronized(lock) { runCatching { playlists.remove(name) } }
+        synchronized(lock) {
+            runCatching {
+                // 软删除：整张歌单和曲目一起放进回收站，可找回或彻底删除。
+                val songs = playlists.songsOf(name)
+                val cover = playlists.coverOf(name)
+                playlists.remove(name)
+                trash.addPlaylist(name, cover, songs, System.currentTimeMillis())
+            }
+        }
     }
 
     fun addToPlaylist(name: String, song: Song): Boolean = synchronized(lock) {
@@ -144,7 +157,87 @@ class MusicRepository(context: Context) {
     }
 
     fun removeFromPlaylist(name: String, song: Song) {
-        synchronized(lock) { runCatching { playlists.removeSong(name, song.id) } }
+        synchronized(lock) {
+            runCatching {
+                playlists.removeSong(name, song.id)
+                trash.addSong(name, song, System.currentTimeMillis())
+            }
+        }
+    }
+
+    // ---------------- 回收站 ----------------
+
+    fun trashPlaylists(): List<TrashPlaylistInfo> = synchronized(lock) {
+        runCatching {
+            trash.playlists().map { o ->
+                val songs = o.optJSONArray("songs")
+                TrashPlaylistInfo(
+                    id = o.optString("id"),
+                    name = o.optString("name"),
+                    count = songs?.length() ?: 0,
+                    cover = o.optString("cover"),
+                    deletedAt = o.optLong("deletedAt"),
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun trashSongs(): List<TrashSongInfo> = synchronized(lock) {
+        runCatching {
+            trash.songs().map { o ->
+                TrashSongInfo(
+                    id = o.optString("id"),
+                    playlist = o.optString("playlist"),
+                    song = TrashStore.songFromJson(o.optJSONObject("song")),
+                    deletedAt = o.optLong("deletedAt"),
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    /** @return 找回后的歌单名，失败为空串 */
+    fun restoreTrashPlaylist(id: String): String = synchronized(lock) {
+        runCatching {
+            val rec = trash.takePlaylist(id) ?: return@synchronized ""
+            val songs = ArrayList<Song>()
+            val arr: JSONArray = rec.optJSONArray("songs") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                arr.optJSONObject(i)?.let { songs.add(TrashStore.songFromJson(it)) }
+            }
+            playlists.restorePlaylist(
+                rec.optString("name"),
+                rec.optString("cover"),
+                songs,
+            )
+        }.getOrDefault("")
+    }
+
+    /** @return 找回结果说明，失败为 null */
+    fun restoreTrashSong(id: String): String? = synchronized(lock) {
+        runCatching {
+            // 原歌单已被删掉/改名时不要把记录从回收站里拿走，否则歌曲会直接丢失。
+            val peek = trash.songRecord(id) ?: return@synchronized null
+            val playlist = peek.optString("playlist")
+            if (playlist.isBlank() || !playlists.names().contains(playlist)) {
+                return@synchronized "原歌单「$playlist」已不存在，无法找回"
+            }
+            val rec = trash.takeSong(id) ?: return@synchronized null
+            val song = TrashStore.songFromJson(rec.optJSONObject("song"))
+            if (playlists.restoreSong(playlist, song)) "已找回「${song.name}」到「$playlist」"
+            else "原歌单「$playlist」已不存在，无法找回"
+        }.getOrNull()
+    }
+
+    fun purgeTrash(id: String) {
+        synchronized(lock) { runCatching { trash.purge(id) } }
+    }
+
+    fun emptyTrash() {
+        synchronized(lock) { runCatching { trash.purgeAll() } }
+    }
+
+    fun trashCount(): Int = synchronized(lock) {
+        runCatching { trash.playlistCount() + trash.songCount() }.getOrDefault(0)
     }
 
     // ---------------- 搜索历史 ----------------

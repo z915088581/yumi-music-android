@@ -57,7 +57,6 @@ import yumi.music.app.playback.PlaybackUiState
 import yumi.music.app.ui.components.CoverArt
 import yumi.music.app.ui.components.EmptyState
 import yumi.music.app.ui.components.Label
-import yumi.music.app.ui.components.LocateFab
 import yumi.music.app.ui.components.PlayingBars
 import yumi.music.app.ui.components.SectionHeader
 import yumi.music.app.ui.components.SongRow
@@ -73,6 +72,8 @@ fun HomeScreen(
     favorites: List<Song>,
     wide: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
+    locateTick: Int = 0,
+    onLocateMiss: () -> Unit = {},
     onSelectTab: (Tab) -> Unit,
     onOpenPlayer: () -> Unit,
     onPlaySongs: (List<Song>, Int) -> Unit,
@@ -103,6 +104,15 @@ fun HomeScreen(
     val recentCurrent = player.song?.let { cur ->
         home.recent.indexOfFirst { it.id == cur.id }
     } ?: -1
+    var seenLocate by remember { mutableStateOf(locateTick) }
+    LaunchedEffect(locateTick) {
+        if (locateTick != seenLocate) {
+            seenLocate = locateTick
+            if (recentCurrent >= 0) {
+                listState.animateScrollToItem((recentOffset + recentCurrent).coerceAtLeast(0))
+            } else onLocateMiss()
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
@@ -310,16 +320,6 @@ fun HomeScreen(
             }
         }
     }
-
-        LocateFab(
-            visible = recentCurrent >= 0,
-            onClick = {
-                scope.launch { listState.animateScrollToItem(recentOffset + recentCurrent) }
-            },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = if (wide) 36.dp else 18.dp, bottom = 16.dp),
-        )
     }
 }
 

@@ -1,5 +1,7 @@
 package yumi.music.app.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -322,7 +324,7 @@ private fun UpdateCard(number: String) {
             state = UpdateUi.Downloading(0f)
             runCatching {
                 manager.download(info) { progress ->
-                    main.post { state = UpdateUi.Downloading(progress) }
+                    main.post { if (state is UpdateUi.Downloading) state = UpdateUi.Downloading(progress) }
                 }
             }.onSuccess { file ->
                 state = UpdateUi.Downloaded(file, info.version)
@@ -448,11 +450,32 @@ private fun UpdateCard(number: String) {
                     color = c.ember,
                 )
                 Spacer(Modifier.height(8.dp))
-                YumiPill(
-                    text = "重试",
-                    selected = false,
-                    onClick = { check() },
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    YumiPill(
+                        text = "重试",
+                        selected = false,
+                        onClick = { check() },
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    YumiPill(
+                        text = "浏览器下载",
+                        selected = false,
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW).apply {
+                                        setData(
+                                            Uri.parse(
+                                                "https://github.com/z915088581/yumi-music-android/releases/latest",
+                                            ),
+                                        )
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    },
+                                )
+                            }
+                        },
+                    )
+                }
             }
         }
 

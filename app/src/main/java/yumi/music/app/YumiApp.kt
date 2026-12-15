@@ -122,6 +122,8 @@ import yumi.music.app.design.seedTint
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
 import yumi.music.app.ui.components.CoverArt
+import yumi.music.app.ui.components.GuideOverlay
+import yumi.music.app.ui.components.LocateOrb
 import yumi.music.app.ui.components.MiniPlayer
 import yumi.music.app.ui.components.ShareChoiceSheet
 import yumi.music.app.ui.components.ShareContent
@@ -132,6 +134,7 @@ import yumi.music.app.ui.screens.MineScreen
 import yumi.music.app.ui.screens.PlayerScreen
 import yumi.music.app.ui.screens.SearchScreen
 import yumi.music.app.ui.screens.StudioScreen
+import yumi.music.app.ui.screens.TrashScreen
 import yumi.music.ShareUtil
 import yumi.music.model.Song
 import yumi.music.app.design.rememberLegacyDock
@@ -166,6 +169,12 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
     val dark by vm.darkTheme.collectAsStateWithLifecycle()
     val glass by vm.glassTheme.collectAsStateWithLifecycle()
     val glassStyle by vm.glassStyle.collectAsStateWithLifecycle()
+    val dockStyle by vm.dockStyle.collectAsStateWithLifecycle()
+    val showDockPicker by vm.showDockPicker.collectAsStateWithLifecycle()
+    val locateSignal by vm.locateTick.collectAsStateWithLifecycle()
+    val showTrash by vm.showTrash.collectAsStateWithLifecycle()
+    val trashState by vm.trash.collectAsStateWithLifecycle()
+    val showGuide by vm.showGuide.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var actionSong by remember { mutableStateOf<Song?>(null) }
@@ -180,6 +189,9 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
         }
     }
 
+    BackHandler(enabled = showGuide) { vm.finishGuide() }
+    BackHandler(enabled = showTrash) { vm.closeTrash() }
+    BackHandler(enabled = showDockPicker) { vm.closeDockPicker() }
     BackHandler(enabled = showPlayer) { vm.closePlayer() }
     BackHandler(enabled = !showPlayer && detail != null) { vm.closeDetail() }
     BackHandler(enabled = !showPlayer && detail == null && tab == Tab.Studio) {
@@ -265,7 +277,14 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                                 )
                                 if (!wide) {
                                     CompositionLocalProvider(LocalGlassBackdrop provides dockBackdrop) {
-                                        BottomBar(tab, vm::selectTab, legacyDock)
+                                        YumiDockBar(
+                                            style = dockStyle,
+                                            selected = tab,
+                                            onSelect = vm::selectTab,
+                                            legacyDock = legacyDock,
+                                            playing = player.playing,
+                                            onTogglePlay = vm::togglePlay,
+                                        )
                                     }
                                 }
                             }
@@ -300,6 +319,8 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                                     glassStyle = glassStyle,
                                     wide = wide,
                                     bottomPadding = contentBottom + overlap,
+                                    locateTick = if (detail == null && !showPlayer && !showTrash) locateSignal else 0,
+                                    onLocateMiss = { vm.showMessage("当前列表没有正在播放的歌曲") },
                                     onLongPress = { actionSong = it },
                                     onOpenSettings = { vm.selectTab(Tab.Studio) },
                                 )
@@ -335,6 +356,8 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                         onToggle = vm::togglePlay,
                         onNext = vm::next,
                         onPrevious = vm::previous,
+                        locateTick = if (!showTrash) locateSignal else 0,
+                        onLocateMiss = { vm.showMessage("当前歌单没有正在播放的歌曲") },
                     )
                 }
             }
@@ -371,8 +394,59 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                     isDownloaded = downloads.isDownloaded(player.song),
                     downloadProgress = downloads.progressOf(player.song),
                     onDownload = { player.song?.let { vm.downloadSong(it) } },
+                    locateTick = if (!showTrash) locateSignal else 0,
                 )
                 }
+            }
+
+            AnimatedVisibility(
+                visible = showTrash,
+                enter = slideInHorizontally(tween(280)) { it / 4 } + fadeIn(tween(200)),
+                exit = slideOutHorizontally(tween(220)) { it / 4 } + fadeOut(tween(180)),
+            ) {
+                TrashScreen(
+                    state = trashState,
+                    wide = wide,
+                    onBack = vm::closeTrash,
+                    onRestorePlaylist = vm::restoreTrashPlaylist,
+                    onRestoreSong = vm::restoreTrashSong,
+                    onPurge = vm::purgeTrashItem,
+                    onEmpty = vm::emptyTrash,
+                )
+            }
+
+            // 全局歌曲定位按钮：所有页面右下角常驻，长按 3 秒打开底栏样式选择。
+            if (!imeVisible && actionSong == null && shareTarget == null && !showDockPicker && !showGuide) {
+                val locateBottom = when {
+                    showPlayer && !showTrash -> 112.dp
+                    showTrash -> 26.dp
+                    detail != null -> 98.dp
+                    tab == Tab.Studio -> 26.dp
+                    wide -> 112.dp
+                    dockStyle == DockStyle.NONE -> 92.dp
+                    else -> 166.dp
+                }
+                LocateOrb(
+                    styleLabel = dockStyle.short,
+                    onClick = {
+                        if (tab == Tab.Studio && detail == null && !showPlayer && !showTrash) {
+                            vm.showMessage("正在播放：" + (player.song?.name ?: "暂无歌曲"))
+                            vm.openPlayer()
+                        } else if (showTrash) {
+                            vm.showMessage("回收站里没有可定位的歌曲")
+                        } else {
+                            vm.locateCurrent()
+                        }
+                    },
+                    onLongPress = vm::openDockPicker,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(
+                            end = if (wide) 36.dp else 18.dp,
+                            bottom = locateBottom,
+                        ),
+                )
             }
 
             SnackbarHost(
@@ -436,6 +510,18 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
     shareTarget?.let {
         ShareChoiceSheet(target = it, onDismiss = { shareTarget = null })
     }
+
+    if (showDockPicker) {
+        DockPickerDialog(
+            current = dockStyle,
+            onSelect = vm::setDockStyle,
+            onDismiss = vm::closeDockPicker,
+        )
+    }
+
+    if (showGuide) {
+        GuideOverlay(onFinish = vm::finishGuide)
+    }
 }
 
 @Composable
@@ -454,6 +540,8 @@ private fun AppContent(
     glassStyle: yumi.music.app.design.GlassStyle,
     wide: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
+    locateTick: Int,
+    onLocateMiss: () -> Unit,
     onLongPress: (Song) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -464,6 +552,8 @@ private fun AppContent(
             favorites = library.favorites,
             wide = wide,
             bottomPadding = bottomPadding,
+            locateTick = locateTick,
+            onLocateMiss = onLocateMiss,
             onSelectTab = vm::selectTab,
             onOpenPlayer = vm::openPlayer,
             onPlaySongs = { list, index -> vm.playFrom(list, index) },
@@ -477,6 +567,8 @@ private fun AppContent(
             favorites = library.favorites,
             wide = wide,
             bottomPadding = bottomPadding,
+            locateTick = locateTick,
+            onLocateMiss = onLocateMiss,
             onQueryChange = vm::onQueryChange,
             onSubmit = vm::submitSearch,
             onTapHistory = vm::tapHistory,
@@ -494,6 +586,8 @@ private fun AppContent(
             importState = importState,
             wide = wide,
             bottomPadding = bottomPadding,
+            locateTick = locateTick,
+            onLocateMiss = onLocateMiss,
             onPlay = { list, index -> vm.playFrom(list, index) },
             onToggleFavorite = vm::toggleFavorite,
             onLongPress = onLongPress,
@@ -513,6 +607,7 @@ private fun AppContent(
             onClearDownloads = vm::clearDownloads,
             onDownloadSongs = vm::downloadSongs,
             onOpenSettings = onOpenSettings,
+            onOpenTrash = vm::openTrash,
         )
         Tab.Studio -> StudioScreen(
             qualityLabels = vm.repository.qualityLabels,
