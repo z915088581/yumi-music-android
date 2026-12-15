@@ -9,6 +9,8 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 
+import yumi.music.model.MiyoUser;
+
 /**
  * 主界面搜索用户的本机社交存储：好友关系与私信记录。
  * 即使没有配置云端 MIYO 服务，也能在本机完成查看主页、加好友和收发私信；
@@ -49,6 +51,14 @@ public final class MiyoSocialStore {
         return "msgs:" + safe(uid) + ":" + safe(peer);
     }
 
+    private static String friendsKey(String uid) {
+        return "friends:" + safe(uid);
+    }
+
+    private static String privacyKey(String uid) {
+        return "privacy:" + safe(uid);
+    }
+
     public static boolean isFriend(Context c, String uid, String peer) {
         if (c == null || safe(uid).length() == 0 || safe(peer).length() == 0) return false;
         return sp(c).getBoolean(friendKey(uid, peer), false);
@@ -57,6 +67,82 @@ public final class MiyoSocialStore {
     public static void setFriend(Context c, String uid, String peer) {
         if (c == null || safe(uid).length() == 0 || safe(peer).length() == 0) return;
         sp(c).edit().putBoolean(friendKey(uid, peer), true).apply();
+        JSONObject o = new JSONObject();
+        try {
+            o.put("id", safe(peer));
+            o.put("nick", "音乐好友");
+            o.put("bio", "");
+            o.put("prefs", "");
+            o.put("bot", false);
+            o.put("self", false);
+            rememberFriend(c, uid, o);
+        } catch (Throwable ignored) { }
+    }
+
+    /** 加好友时把名片快照一起存下来，离线也能在在线好友列表里展示。 */
+    public static void setFriend(Context c, String uid, MiyoUser user) {
+        if (c == null || user == null || safe(uid).length() == 0
+                || safe(user.id).length() == 0) return;
+        sp(c).edit().putBoolean(friendKey(uid, user.id), true).apply();
+        JSONObject o = new JSONObject();
+        try {
+            o.put("id", safe(user.id));
+            o.put("nick", safe(user.nick));
+            o.put("bio", safe(user.bio));
+            o.put("prefs", safe(user.prefs));
+            o.put("bot", user.bot);
+            o.put("self", user.self);
+            rememberFriend(c, uid, o);
+        } catch (Throwable ignored) { }
+    }
+
+    private static void rememberFriend(Context c, String uid, JSONObject o) {
+        try {
+            JSONArray old = new JSONArray(sp(c).getString(friendsKey(uid), "[]"));
+            JSONArray next = new JSONArray();
+            String id = o.optString("id", "");
+            for (int i = 0; i < old.length(); i++) {
+                JSONObject x = old.optJSONObject(i);
+                if (x == null || id.equals(x.optString("id", ""))) continue;
+                next.put(x);
+            }
+            next.put(o);
+            sp(c).edit().putString(friendsKey(uid), next.toString()).apply();
+        } catch (Throwable ignored) { }
+    }
+
+    public static List<MiyoUser> friends(Context c, String uid) {
+        List<MiyoUser> out = new ArrayList<MiyoUser>();
+        if (c == null || safe(uid).length() == 0) return out;
+        try {
+            JSONArray a = new JSONArray(sp(c).getString(friendsKey(uid), "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.optJSONObject(i);
+                if (o == null || safe(o.optString("id", "")).length() == 0) continue;
+                out.add(new MiyoUser(
+                        o.optString("id", ""),
+                        o.optString("nick", "音乐好友"),
+                        o.optString("bio", ""),
+                        o.optString("prefs", ""),
+                        o.optBoolean("bot", false),
+                        o.optBoolean("self", false)));
+            }
+        } catch (Throwable ignored) { }
+        return out;
+    }
+
+    /** 隐私状态：online（只显示在线）/ listening（显示当前歌曲名）/ offline（离线隐藏）。 */
+    public static String getPrivacy(Context c, String uid) {
+        if (c == null || safe(uid).length() == 0) return "online";
+        String mode = sp(c).getString(privacyKey(uid), "online");
+        if ("listening".equals(mode) || "offline".equals(mode)) return mode;
+        return "online";
+    }
+
+    public static void setPrivacy(Context c, String uid, String mode) {
+        if (c == null || safe(uid).length() == 0) return;
+        String value = "listening".equals(mode) || "offline".equals(mode) ? mode : "online";
+        sp(c).edit().putString(privacyKey(uid), value).apply();
     }
 
     public static List<Msg> messages(Context c, String uid, String peer) {

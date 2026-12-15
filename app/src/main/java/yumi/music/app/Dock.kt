@@ -131,7 +131,7 @@ internal fun DockPickerDialog(
                     Text("选择底栏样式", style = MaterialTheme.typography.headlineSmall, color = c.text)
                     Spacer(Modifier.height(3.dp))
                     Text(
-                        "以后长按定位按钮 3 秒可再次打开；选中项左上角显示「已选」",
+                        "以后长按定位按钮 1.5 秒可再次打开；选中项左上角显示「已选」",
                         style = MaterialTheme.typography.bodySmall,
                         color = c.textDim,
                     )

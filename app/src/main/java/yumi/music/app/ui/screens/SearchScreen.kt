@@ -1,5 +1,6 @@
 package yumi.music.app.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -69,8 +70,14 @@ import yumi.music.app.ui.components.RoundIconButton
 import yumi.music.app.ui.components.SongRow
 import yumi.music.app.ui.components.YumiPill
 import yumi.music.app.ui.components.CoverArt
+import yumi.music.app.ui.components.MiyoMyStatusCard
+import yumi.music.app.ui.components.MiyoOnlineUserRow
 import yumi.music.app.ui.components.MiyoUserChatDialog
 import yumi.music.app.ui.components.MiyoUserProfileDialog
+import yumi.music.app.ui.components.miyoOtherStatus
+import yumi.music.app.ui.components.miyoSelfStatus
+import yumi.music.MiyoActivity
+import yumi.music.MiyoDirectory
 import yumi.music.MiyoSocialStore
 import yumi.music.model.MiyoUser
 import yumi.music.model.Song
@@ -123,6 +130,41 @@ fun SearchScreen(
     var profileUser by remember { mutableStateOf<MiyoUser?>(null) }
     var chatUser by remember { mutableStateOf<MiyoUser?>(null) }
     var friendRevision by remember { mutableStateOf(0) }
+    var privacyMode by remember(socialUid) {
+        mutableStateOf(MiyoSocialStore.getPrivacy(context, socialUid))
+    }
+    var privacyRevision by remember { mutableStateOf(0) }
+    val onlineUsers = remember(socialUid, friendRevision, privacyRevision) {
+        MiyoDirectory.onlineUsers(context, socialUid)
+    }
+    val otherOnline = remember(onlineUsers, socialUid, friendRevision) {
+        onlineUsers
+            .filter { it.id != socialUid }
+            .sortedWith(
+                compareByDescending<MiyoUser> {
+                    MiyoSocialStore.isFriend(context, socialUid, it.id)
+                }.thenBy { it.nick },
+            )
+    }
+    val selfUser = remember(onlineUsers, socialUid, myNick) {
+        onlineUsers.firstOrNull { it.id == socialUid }
+            ?: MiyoUser(socialUid, myNick.ifBlank { "我" }, "", "", false, true)
+    }
+    val currentSongTitle = player.song?.name.orEmpty()
+    fun addFriend(user: MiyoUser) {
+        if (user.self || user.id == socialUid) {
+            onMessage("这是你自己")
+        } else if (MiyoSocialStore.isFriend(context, socialUid, user.id)) {
+            onMessage("你们已经是好友了")
+        } else {
+            MiyoSocialStore.setFriend(context, socialUid, user)
+            friendRevision++
+            onMessage(
+                if (user.bot) "已添加 ${user.nick} 为好友"
+                else "好友申请已发送给 ${user.nick}",
+            )
+        }
+    }
     var seenLocate by remember { mutableStateOf(locateTick) }
     LaunchedEffect(locateTick) {
         if (locateTick != seenLocate) {
@@ -346,7 +388,7 @@ fun SearchScreen(
                     )
                 }
             }
-        } else if (showUserTab && state.users.isNotEmpty()) {
+        } else if (showUserTab) {
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
@@ -357,30 +399,86 @@ fun SearchScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                items(state.users, key = { "user-${it.id}" }) { user ->
-                    val isFriend = remember(user.id, socialUid, friendRevision) {
-                        MiyoSocialStore.isFriend(context, socialUid, user.id)
-                    }
-                    UserResultRow(
-                        user = user,
-                        isFriend = isFriend,
-                        onOpenProfile = { profileUser = user },
-                        onChat = { chatUser = user },
-                        onAddFriend = {
-                            if (user.self) {
-                                onMessage("这是你自己")
-                            } else if (MiyoSocialStore.isFriend(context, socialUid, user.id)) {
-                                onMessage("你们已经是好友了")
-                            } else {
-                                MiyoSocialStore.setFriend(context, socialUid, user.id)
-                                friendRevision++
-                                onMessage(
-                                    if (user.bot) "已添加 ${user.nick} 为好友"
-                                    else "好友申请已发送给 ${user.nick}",
-                                )
-                            }
+                item(key = "miyo-my-status") {
+                    MiyoMyStatusCard(
+                        privacyMode = privacyMode,
+                        songTitle = currentSongTitle,
+                        onPrivacyChange = { mode ->
+                            privacyMode = mode
+                            MiyoSocialStore.setPrivacy(context, socialUid, mode)
+                            privacyRevision++
+                            onMessage(
+                                when (mode) {
+                                    "listening" -> "隐私状态已设为：在听（显示当前歌曲名）"
+                                    "offline" -> "隐私状态已设为：离线"
+                                    else -> "隐私状态已设为：在线"
+                                },
+                            )
                         },
+                        onOpenProfile = { profileUser = selfUser },
+                        modifier = Modifier.padding(bottom = 4.dp),
                     )
+                }
+                if (otherOnline.isNotEmpty()) {
+                    item(key = "miyo-online-title") {
+                        Column(Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp)) {
+                            Text(
+                                text = "MIYO 在线 · ${otherOnline.size}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = c.text,
+                            )
+                            Text(
+                                text = "好友优先展示；点用户展开个人主页，可看头像、封面、简介和动态",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.textDim,
+                            )
+                        }
+                    }
+                    items(otherOnline.take(12), key = { "online-${it.id}" }) { user ->
+                        val isFriend = remember(user.id, socialUid, friendRevision) {
+                            MiyoSocialStore.isFriend(context, socialUid, user.id)
+                        }
+                        val status = remember(user.id, user.bot) { miyoOtherStatus(user) }
+                        MiyoOnlineUserRow(
+                            user = user,
+                            statusText = status,
+                            isFriend = isFriend,
+                            onOpenProfile = { profileUser = user },
+                            onChat = { chatUser = user },
+                            onAddFriend = { addFriend(user) },
+                        )
+                    }
+                }
+                if (state.users.isNotEmpty()) {
+                    item(key = "search-users-title") {
+                        Text(
+                            text = "搜索结果 · ${state.users.size}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = c.text,
+                            modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 2.dp),
+                        )
+                    }
+                    items(state.users, key = { "user-${it.id}" }) { user ->
+                        val isFriend = remember(user.id, socialUid, friendRevision) {
+                            MiyoSocialStore.isFriend(context, socialUid, user.id)
+                        }
+                        UserResultRow(
+                            user = user,
+                            isFriend = isFriend,
+                            onOpenProfile = { profileUser = user },
+                            onChat = { chatUser = user },
+                            onAddFriend = { addFriend(user) },
+                        )
+                    }
+                } else if (state.searched && !state.loading) {
+                    item(key = "search-users-empty") {
+                        Text(
+                            text = "没有匹配到这个昵称的用户，试试别的关键词",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.textDim,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+                        )
+                    }
                 }
             }
         } else if (searchTab != 0 && state.searched && !state.loading) {
@@ -466,10 +564,18 @@ fun SearchScreen(
             }
         }
         profileUser?.let { user ->
+            val isSelf = user.self || user.id == socialUid
+            val statusText = if (isSelf) {
+                miyoSelfStatus(privacyMode, currentSongTitle)
+            } else {
+                miyoOtherStatus(user)
+            }
             MiyoUserProfileDialog(
                 user = user,
                 myUid = myUid,
                 myNick = myNick,
+                statusText = statusText,
+                statusOnline = statusText != "离线",
                 onDismiss = { profileUser = null },
                 onChat = {
                     profileUser = null
@@ -477,6 +583,10 @@ fun SearchScreen(
                 },
                 onMessage = onMessage,
                 onFriendChanged = { friendRevision++ },
+                onOpenSquare = {
+                    profileUser = null
+                    runCatching { context.startActivity(Intent(context, MiyoActivity::class.java)) }
+                },
             )
         }
         chatUser?.let { user ->

@@ -14,6 +14,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -80,6 +81,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -416,6 +418,8 @@ fun PlayerScreen(
                         onToggleFavorite = onToggleFavorite,
                         onShare = { shareTarget = ShareContent.SongItem(song) },
                         onOpenLyrics = { showFullLyrics = true },
+                        onSwipeNext = onNext,
+                        onSwipePrevious = onPrevious,
                         split = wide,
                         compact = tight,
                         modifier = modifier,
@@ -749,10 +753,16 @@ private fun Vinyl(
     playing: Boolean,
     size: androidx.compose.ui.unit.Dp,
     onCoverClick: (() -> Unit)? = null,
+    onSwipeNext: () -> Unit = {},
+    onSwipePrevious: () -> Unit = {},
 ) {
     val c = yumiColors
     val tint = seedTint(song.name + song.artist, c.isDark)
+    val swipeNext by rememberUpdatedState(onSwipeNext)
+    val swipePrevious by rememberUpdatedState(onSwipePrevious)
+    val swipeThreshold = with(LocalDensity.current) { 56.dp.toPx() }
     var angle by remember { mutableFloatStateOf(0f) }
+    var swipeTotal by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(playing) {
         if (!playing) return@LaunchedEffect
         var last = withFrameNanos { it }
@@ -767,6 +777,23 @@ private fun Vinyl(
     Box(
         modifier = Modifier
             .size(size)
+            .pointerInput(song.id) {
+                detectHorizontalDragGestures(
+                    onDragStart = { swipeTotal = 0f },
+                    onHorizontalDrag = { change, dragAmount ->
+                        swipeTotal += dragAmount
+                        change.consume()
+                    },
+                    onDragEnd = {
+                        when {
+                            swipeTotal <= -swipeThreshold -> swipeNext()
+                            swipeTotal >= swipeThreshold -> swipePrevious()
+                        }
+                        swipeTotal = 0f
+                    },
+                    onDragCancel = { swipeTotal = 0f },
+                )
+            }
             .then(
                 if (onCoverClick != null) {
                     Modifier.clickable(
@@ -875,6 +902,8 @@ private fun AlbumPane(
     onToggleFavorite: () -> Unit,
     onShare: () -> Unit,
     onOpenLyrics: () -> Unit,
+    onSwipeNext: () -> Unit = {},
+    onSwipePrevious: () -> Unit = {},
     split: Boolean,
     compact: Boolean,
     modifier: Modifier,
@@ -894,7 +923,14 @@ private fun AlbumPane(
             val side = if (split) minOf(maxWidth, maxHeight, 350.dp)
                        else minOf(maxWidth * 0.68f, maxHeight, 300.dp)
             if (side >= 48.dp) {
-                Vinyl(song, playing, size = side, onCoverClick = onOpenLyrics)
+                Vinyl(
+                    song = song,
+                    playing = playing,
+                    size = side,
+                    onCoverClick = onOpenLyrics,
+                    onSwipeNext = onSwipeNext,
+                    onSwipePrevious = onSwipePrevious,
+                )
             }
         }
         Box(Modifier.fillMaxWidth()) {

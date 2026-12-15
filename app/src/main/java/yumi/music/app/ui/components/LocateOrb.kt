@@ -32,7 +32,7 @@ import yumi.music.app.design.yumiPanel
 /**
  * 全局歌曲定位按钮：
  * - 点按：定位当前播放歌曲（各页面自己响应）
- * - 长按满 3 秒：弹出底栏样式预览选择
+ * - 长按满 1.5 秒：弹出底栏样式预览选择
  * - 按钮本体只保留纯图标，不显示任何边角文字
  */
 @Composable
@@ -60,7 +60,7 @@ fun LocateOrb(
                         awaitFirstDown(requireUnconsumed = false)
                         pressed = true
                         var cancelled = false
-                        val up = withTimeoutOrNull(3000L) {
+                        val up = withTimeoutOrNull(1500L) {
                             val r = waitForUpOrCancellation()
                             if (r == null) cancelled = true
                             r
@@ -78,7 +78,7 @@ fun LocateOrb(
         ) {
             Icon(
                 Icons.Rounded.MyLocation,
-                contentDescription = "定位当前歌曲，长按 3 秒切换底栏样式",
+                contentDescription = "定位当前歌曲，长按 1.5 秒切换底栏样式",
                 tint = c.accent,
                 modifier = Modifier.size(21.dp),
             )

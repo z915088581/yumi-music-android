@@ -74,6 +74,53 @@ public class MiyoDirectory {
         return out;
     }
 
+    /** MIYO 在线列表：当前用户 + 已加好友 + 本地同好，按 ID 去重。 */
+    public static List<MiyoUser> onlineUsers(Context c, String uid) {
+        List<MiyoUser> out = new ArrayList<MiyoUser>();
+        List<String> seen = new ArrayList<String>();
+        JSONObject me = selfProfile(c, uid);
+        if (me != null) {
+            MiyoUser u = fromJson(me, true);
+            if (u != null) { seen.add(u.id); out.add(u); }
+        }
+        List<MiyoUser> saved = MiyoSocialStore.friends(c, uid);
+        for (int i = 0; i < saved.size(); i++) {
+            MiyoUser u = saved.get(i);
+            if (u != null && !seen.contains(u.id)) { seen.add(u.id); out.add(u); }
+        }
+        List<JSONObject> bots = MiyoActivity.localBots();
+        for (int i = 0; i < bots.size(); i++) {
+            MiyoUser u = fromJson(bots.get(i), false);
+            if (u != null && !seen.contains(u.id)) { seen.add(u.id); out.add(u); }
+        }
+        return out;
+    }
+
+    private static MiyoUser fromJson(JSONObject o, boolean self) {
+        if (o == null) return null;
+        String id = o.optString("id", "");
+        if (id.length() == 0) return null;
+        String prefs = "";
+        JSONArray pa = o.optJSONArray("prefs");
+        if (pa != null) {
+            StringBuilder sb = new StringBuilder();
+            for (int j = 0; j < pa.length(); j++) {
+                if (sb.length() > 0) sb.append(" · ");
+                sb.append(pa.optString(j, ""));
+            }
+            prefs = sb.toString();
+        } else {
+            prefs = o.optString("prefs", "");
+        }
+        return new MiyoUser(
+                id,
+                o.optString("nick", "音乐好友"),
+                o.optString("bio", ""),
+                prefs,
+                o.optBoolean("seed", false) || o.optBoolean("bot", false),
+                self || o.optBoolean("self", false));
+    }
+
     private static JSONObject selfProfile(Context c, String uid) {
         try {
             String id = uid == null ? "" : uid.trim();
