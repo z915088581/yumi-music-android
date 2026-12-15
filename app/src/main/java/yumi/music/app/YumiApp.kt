@@ -549,34 +549,45 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, legacyDock: Legacy
         val dockWidth = (maxWidth * 0.84f).coerceIn(240.dp, 600.dp).coerceAtMost(maxWidth)
         val slotWidth = (dockWidth - inset * 2).coerceAtLeast(0.dp) / tabItems.size
         val clearSurface = if (glass) yumi.music.app.design.clearDockSurface(c.isDark, dockHeight / 2, legacyDock) else null
-        val capsule = clearSurface ?: if (glass) {
-            // The frosted style keeps its original finish.
-            Modifier
-                .shadow(5.dp, CircleShape, clip = false)
-                .liquidGlass(c.isDark, dockHeight / 2, strength = 0.85f)
+        // 底栏的填充在三种页面里必须一模一样：通透玻璃原来几乎不填充，换到背景平一点的页面
+        // （搜索、我的）就跟没做玻璃一样。这里统一加一层可读的填充，再把透度压下来。
+        val rim = Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = if (c.isDark) 0.34f else 0.82f),
+                Color.White.copy(alpha = if (c.isDark) 0.06f else 0.20f),
+                c.text.copy(alpha = 0.16f),
+            ),
+        )
+        val capsule = when {
+            clearSurface != null -> {
+                // 通透样式：折射照旧，但底压到 8 成以上。以前 6 成太透，
+                // 换到搜索/我的这种平背景页面就跟没开玻璃一样，只剩一层灰。
+                val fill = Brush.verticalGradient(
+                    listOf(
+                        c.raised.copy(alpha = if (c.isDark) 0.86f else 0.92f),
+                        c.background.copy(alpha = if (c.isDark) 0.74f else 0.84f),
+                        c.accent.copy(alpha = if (c.isDark) 0.18f else 0.10f),
+                    ),
+                )
+                clearSurface
+                    .background(fill, CircleShape)
+                    .border(1.dp, rim, CircleShape)
+            }
+            glass -> Modifier
+                .shadow(6.dp, CircleShape, clip = false)
+                .liquidGlass(c.isDark, dockHeight / 2, strength = 1f)
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            c.raised.copy(alpha = if (c.isDark) 0.48f else 0.30f),
-                            c.background.copy(alpha = if (c.isDark) 0.38f else 0.16f),
-                            if (c.isDark) c.background.copy(alpha = 0.42f)
-                            else c.accent.copy(alpha = 0.10f),
-                        ),
-                    ),
-                )
-                .border(
-                    1.dp,
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = if (c.isDark) 0.36f else 0.85f),
-                            Color.Transparent,
-                            c.text.copy(alpha = 0.16f),
+                            c.raised.copy(alpha = if (c.isDark) 0.86f else 0.92f),
+                            c.background.copy(alpha = if (c.isDark) 0.78f else 0.84f),
+                            c.accent.copy(alpha = if (c.isDark) 0.12f else 0.07f),
                         ),
                     ),
                     CircleShape,
                 )
-        } else {
-            Modifier.background(c.raised, CircleShape)
+                .border(1.dp, rim, CircleShape)
+            else -> Modifier.background(c.raised, CircleShape)
         }
         Box(
             Modifier
@@ -585,6 +596,22 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, legacyDock: Legacy
                 .then(capsule)
                 .padding(inset),
         ) {
+            // 胶囊自己的高光：没有花哨背景的页面（搜索、我的）也要看得出是玻璃，
+            // 顶部一道白高光 + 底部一点强调色，跟折射叠在一起才像一块材质。
+            if (clearSurface != null) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .clip(CircleShape)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = if (c.isDark) 0.16f else 0.36f),
+                                0.42f to Color.Transparent,
+                                1f to c.accent.copy(alpha = if (c.isDark) 0.10f else 0.06f),
+                            ),
+                        ),
+                )
+            }
             // Only the outer capsule samples the backdrop. Tint and a fine rim give
             // the inner lens depth without blurring the icons or adding another pass.
             val lens = if (clearSurface != null) {

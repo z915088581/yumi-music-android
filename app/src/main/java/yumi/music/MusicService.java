@@ -1299,17 +1299,27 @@ public class MusicService extends Service {
             // 构建或系统拒绝 RemoteViews 时回退到 MediaStyle 原生条。
             // 2.10.31：先在本进程把布局真跑一遍，跑不过就直接用原生媒体条。
             // 这样以后 RemoteViews 里多了系统不认的控件，最多是通知变朴素，不会再闪退。
-            if (canInflateNotification(R.layout.notification_status_hero)) {
+            // 折叠态和大卡分开：折叠态只用一条 58dp 的窄行，系统不会再把它裁成半截，
+            // 展开后才换成完整大卡。以前两个槽位塞同一张高卡，系统按折叠高度裁切，
+            // 看起来就是「通知栏被折叠」。
+            boolean compactOk = canInflateNotification(R.layout.notification_status_compact);
+            boolean heroOk = canInflateNotification(R.layout.notification_status_hero);
+            if (compactOk) {
                 try {
-                    android.widget.RemoteViews hero =
-                            buildStatusRemoteViews(ac, s, title, artist, 3, true);
-                    b.setCustomContentView(hero);
-                    b.setCustomBigContentView(hero);
+                    b.setCustomContentView(buildCompactRemoteViews(ac, s, title, artist));
+                } catch (Throwable t) {
+                    YLog.log("notification compact: " + t);
+                }
+            }
+            if (heroOk) {
+                try {
+                    b.setCustomBigContentView(buildStatusRemoteViews(ac, s, title, artist, 3, true));
                 } catch (Throwable t) {
                     YLog.log("notification hero: " + t);
                 }
-            } else {
-                YLog.log("notification hero: 布局无法解析，回退原生媒体条");
+            }
+            if (!compactOk && !heroOk) {
+                YLog.log("notification: 两张布局都无法解析，回退原生媒体条");
             }
             if (android.os.Build.VERSION.SDK_INT >= 31) {
                 try {
@@ -1425,6 +1435,38 @@ public class MusicService extends Service {
                 rv.setViewVisibility(R.id.nsProgress, android.view.View.GONE);
             }
         }
+        return rv;
+    }
+
+    /** 折叠态：封面 + 歌名/歌手 + 上一首/播放/下一首，不带底板。 */
+    private android.widget.RemoteViews buildCompactRemoteViews(int ac, Song s,
+                                                               String title, String artist) {
+        android.widget.RemoteViews rv = new android.widget.RemoteViews(
+                getPackageName(), R.layout.notification_status_compact);
+        boolean light = isNightMode();
+        rv.setTextColor(R.id.nsTitle, light ? 0xF2FFFFFF : 0xF2111620);
+        rv.setTextColor(R.id.nsArtist, light ? 0xB3FFFFFF : 0x8A111620);
+        rv.setTextViewText(R.id.nsTitle, title);
+        rv.setTextViewText(R.id.nsArtist, artist);
+        int iconColor = light ? 0xCCFFFFFF : readableOnLight(ac);
+        int density = (int) getResources().getDisplayMetrics().density;
+        int coverSize = 42 * density;
+        String url = s == null || s.picUrl == null ? "" : s.picUrl;
+        loadNotificationCover(url, ac, coverSize);
+        android.graphics.Bitmap cb = notifCoverBitmap;
+        if (cb == null) cb = IconFactory.defaultCover(ac, coverSize);
+        rv.setImageViewBitmap(R.id.nsCover, cb);
+        rv.setImageViewBitmap(R.id.nsPrev,
+                IconFactory.icon(IconFactory.PREV, iconColor, 18 * density));
+        rv.setImageViewBitmap(R.id.nsNext,
+                IconFactory.icon(IconFactory.NEXT, iconColor, 18 * density));
+        rv.setImageViewBitmap(R.id.nsPlay,
+                IconFactory.icon(isPlayRequested() ? IconFactory.PAUSE : IconFactory.PLAY,
+                        iconColor, 20 * density));
+        rv.setOnClickPendingIntent(R.id.nsPrev, servicePendingIntent(101, CMD_PREV));
+        rv.setOnClickPendingIntent(R.id.nsPlay, servicePendingIntent(102, CMD_TOGGLE));
+        rv.setOnClickPendingIntent(R.id.nsNext, servicePendingIntent(103, CMD_NEXT));
+        rv.setOnClickPendingIntent(R.id.nsRoot, openAppPendingIntent());
         return rv;
     }
 
