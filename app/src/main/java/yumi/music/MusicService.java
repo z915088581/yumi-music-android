@@ -1287,7 +1287,7 @@ public class MusicService extends Service {
             // 收起态只留中间的播放/暂停；部分 ROM 忽略这个设置时，
             // 因为前三颗已经是上一首/播放/下一首，点击顺序也不会串。
             Notification.MediaStyle style = new Notification.MediaStyle()
-                    .setShowActionsInCompactView(0, 1, 2);
+                    .setShowActionsInCompactView(0, 1, 2, 3);
             if (mediaSession instanceof MediaSession) {
                 try {
                     style.setMediaSession(((MediaSession) mediaSession).getSessionToken());

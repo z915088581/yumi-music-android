@@ -10,12 +10,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,140 +29,143 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import yumi.music.app.design.LiquidSheen
 import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
 
-private data class GuideStep(val title: String, val body: String)
+private data class GuideStep(val title: String, val body: String, val hint: String)
 
 private val guideSteps = listOf(
     GuideStep(
-        "新增 · 全局歌曲定位按钮",
-        "聆听 / 我的 / 歌单详情 / 设置页右下角固定显示定位按钮（搜索、播放页和歌词页不显示）：点一下定位当前播放歌曲；长按满 1.5 秒弹出底栏样式选择。按钮只显示纯图标，不再显示边角文字。",
+        "先试试悬浮定位键",
+        "在聆听 / 我的 / 歌单详情页右下角点一下定位按钮，看它跳到当前歌曲；长按 1.5 秒可以重新选择底栏样式。",
+        "可操作 · 搜索、播放页和歌词页不会显示它",
     ),
     GuideStep(
-        "重新做过的底栏样式",
-        "保留 7 个选项：原版胶囊、J 双胶囊、T 全圆按钮组、25 唱片盘、33 轮播切换条、43 悬浮球展开，以及「无底栏」。弹窗里被选中的方案左上角会显示「已选」，选中结果只在弹窗里展示。",
+        "播放页左右滑切歌",
+        "打开播放页，在唱片上向左滑切下一曲，向右滑切上一曲，切歌会带横向过渡动画；轻点唱片打开完整歌词。",
+        "可操作 · 顶部迷你播放条也能左右滑切歌",
     ),
     GuideStep(
-        "新增 · 回收站",
-        "「我的」右上角进入回收站：删除的歌单会连同曲目一起保留，从歌单移除的歌曲也会先放进来；支持找回和彻底删除，并跟随云账号多端同步。",
+        "去 MIYO 广场看看",
+        "搜索页顶部点「MIYO 广场」直接进入，不用先搜用户：设置在线 / 在听 / 隐私 / 离线，查看在线好友、发私信和动态。",
+        "可操作 · 好友、隐私状态和对话会跟随云账号同步",
     ),
     GuideStep(
-        "导入歌单 · 不限曲目 · 多端同步",
-        "已取消导入歌单 60 首上限及提示；导入的歌单、删除歌单、移除歌曲现在和收藏共用同一套云同步逻辑，换设备登录会自动合并。",
+        "底栏与通知栏的新手感",
+        "除带播放键的 J / T 外，其他底栏上方的悬浮播放条只保留播放暂停键，左右滑动切歌；通知栏只留上一曲 / 播放暂停 / 下一曲 / 收藏。",
+        "可操作 · 现在就能在底部试一下",
     ),
     GuideStep(
-        "通知栏按钮精简",
-        "状态栏媒体插件只保留上一曲、播放暂停、下一曲、收藏四个按钮；图标尺寸与中心已统一，四个按钮排齐。",
-    ),
-    GuideStep(
-        "新增 · 搜索结果里找同好",
-        "搜索「用户」标签会显示 MIYO 在线好友列表：可以设置隐私状态为在线 / 在听（显示当前歌曲名）/ 离线；支持主页、私信、加好友。点击用户展开个人主页，可看头像、封面、简介和动态。",
-    ),
-    GuideStep(
-        "全软件沉浸状态栏",
-        "聆听、搜索、我的、设置、歌单详情、回收站和播放页都采用透明状态栏：背景铺到顶，列表滚动时内容会滑到状态栏后面。",
-    ),
-    GuideStep(
-        "播放页唱片手势",
-        "播放页在唱片上向左滑切下一曲，向右滑切上一曲；搜索页、播放页和歌词页不再显示悬浮定位键，定位按钮长按改为 1.5 秒。",
-    ),
-    GuideStep(
-        "歌曲优先解灰",
-        "官方直链不可用的 VIP / 灰度歌曲会优先走解灰源拿完整原曲，再考虑跨源回退，减少灰歌变翻唱或无法播放。",
+        "回收站、云同步和更新",
+        "「我的」右上角是回收站，删除的歌单和歌曲都能找回或彻底删除；登录云账号后多端自动同步；设置页可检查在线更新。",
+        "可操作 · 引导不会挡住页面，随时可以自己体验",
     ),
 )
 
+/**
+ * 2.10.39 体验式引导：不再用全屏遮罩 Dialog 挡住操作，只在上方悬浮一张玻璃提示卡，
+ * 用户可以一边看提示一边直接操作页面；右上角「跳过全部」一步结束。
+ */
 @Composable
 fun GuideOverlay(onFinish: () -> Unit) {
     val c = yumiColors
     var index by remember { mutableIntStateOf(0) }
     val step = guideSteps[index.coerceIn(0, guideSteps.size - 1)]
     val last = index >= guideSteps.size - 1
-    Dialog(
-        onDismissRequest = onFinish,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
+
+    Box(Modifier.fillMaxSize()) {
+        // 空白区域不消费触摸事件，底下的页面、底栏、定位按钮都可以直接操作。
         Box(
             Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.62f))
-                .padding(horizontal = 22.dp),
-            contentAlignment = Alignment.Center,
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .fillMaxWidth()
+                .yumiPanel(24.dp, strength = 1.12f)
+                .border(1.dp, c.hairline, RoundedCornerShape(24.dp)),
         ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .yumiPanel(28.dp, solid = c.surface)
-                    .border(1.dp, c.hairline, RoundedCornerShape(28.dp))
-                    .padding(22.dp),
-            ) {
+            LiquidSheen(Modifier.matchParentSize(), 24.dp)
+            Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.sizeDot(),
+                    )
+                    Spacer(Modifier.width(7.dp))
                     Text(
-                        "新功能引导",
+                        "上手体验 · ${index + 1}/${guideSteps.size}",
                         style = MaterialTheme.typography.labelLarge,
                         color = c.accent,
                     )
                     Spacer(Modifier.weight(1f))
-                    Text(
-                        "${index + 1} / ${guideSteps.size}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = c.textDim,
-                    )
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .border(1.dp, c.hairline, RoundedCornerShape(50))
+                            .liquidClickable(onClick = onFinish, pressedScale = 0.93f, glow = 0.05f, radius = 50.dp)
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                    ) {
+                        Text("跳过全部", style = MaterialTheme.typography.labelMedium, color = c.textDim)
+                    }
                 }
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    step.title,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    color = c.text,
-                )
                 Spacer(Modifier.height(10.dp))
                 Text(
+                    step.title,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = c.text,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
                     step.body,
-                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp),
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
                     color = c.textDim,
                 )
-                Spacer(Modifier.height(18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    guideSteps.indices.forEach { i ->
-                        Box(
-                            Modifier
-                                .height(5.dp)
-                                .width(if (i == index) 20.dp else 6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(if (i == index) c.accent else c.hairline),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    step.hint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.accent,
+                )
+                Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .border(1.dp, c.hairline, RoundedCornerShape(14.dp))
-                            .liquidClickable(onClick = onFinish, pressedScale = 0.95f, glow = 0.05f, radius = 14.dp)
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
-                    ) {
-                        Text("跳过", style = MaterialTheme.typography.labelLarge, color = c.textDim)
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        guideSteps.indices.forEach { i ->
+                            Box(
+                                Modifier
+                                    .height(5.dp)
+                                    .width(if (i == index) 18.dp else 6.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(if (i == index) c.accent else c.hairline),
+                            )
+                        }
                     }
                     Spacer(Modifier.weight(1f))
+                    if (index > 0) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .liquidClickable(onClick = { index-- }, pressedScale = 0.93f, glow = 0.04f, radius = 50.dp)
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                        ) {
+                            Text("上一步", style = MaterialTheme.typography.labelMedium, color = c.textDim)
+                        }
+                        Spacer(Modifier.width(4.dp))
+                    }
                     Box(
                         Modifier
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(c.accent)
                             .liquidClickable(
                                 onClick = { if (last) onFinish() else index++ },
-                                pressedScale = 0.95f,
-                                glow = 0.12f,
-                                radius = 14.dp,
+                                pressedScale = 0.94f,
+                                glow = 0.10f,
+                                radius = 50.dp,
                             )
-                            .padding(horizontal = 22.dp, vertical = 11.dp),
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
                     ) {
                         Text(
-                            if (last) "开始使用" else "下一步",
+                            if (last) "完成，开始用" else "下一步",
                             style = MaterialTheme.typography.labelLarge,
                             color = c.accentInk,
                         )
@@ -173,3 +175,12 @@ fun GuideOverlay(onFinish: () -> Unit) {
         }
     }
 }
+
+private fun Modifier.sizeDot(): Modifier =
+    this.then(Modifier.padding(0.dp)).then(
+        Modifier
+            .width(8.dp)
+            .height(8.dp)
+            .clip(RoundedCornerShape(50))
+            .background(Color(0xFF35B98A)),
+    )

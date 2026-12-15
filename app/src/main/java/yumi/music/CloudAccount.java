@@ -1215,6 +1215,10 @@ public class CloudAccount {
             out.put("plSongsDeleted", songDeleted.toString());
             out.put("trash", yumi.music.store.TrashStore.merge(
                     l.optString("trash", ""), r.optString("trash", "")));
+            // 2.10.39：MIYO 好友名片、隐私状态与好友私信全部并入加密云快照，按消息内容去重合并。
+            String social = yumi.music.MiyoSocialStore.mergeSnapshots(
+                    l.optString("social", ""), r.optString("social", ""));
+            if (social.length() > 0) out.put("social", social);
 
             String rn = r.optString("nick", "");
             String an = l.optString("nick", "");
@@ -2033,6 +2037,7 @@ public class CloudAccount {
                 data.put("plSongsDeleted", merged.optString("plSongsDeleted", "{}"));
             }
             if (merged.has("trash")) data.put("trash", merged.optString("trash", ""));
+            if (merged.has("social")) data.put("social", merged.optString("social", ""));
 
             // 资料以云端已有值为准；云端为空时才用本机兜底，避免旧设备覆盖新昵称/头像。
             if (data.optString("nick", "").length() == 0) {

@@ -119,6 +119,7 @@ internal fun miyoMomentsFor(user: MiyoUser): List<MiyoMoment> {
 internal fun miyoSelfStatus(mode: String, songTitle: String): String = when (mode) {
     "listening" -> "在听 · ${songTitle.ifBlank { "暂未播放" }}"
     "offline" -> "离线"
+    "private" -> "隐私"
     else -> "在线"
 }
 
@@ -159,6 +160,7 @@ fun MiyoMyStatusCard(
                     text = when (privacyMode) {
                         "listening" -> "隐私状态：在听，好友可以看到当前歌曲名"
                         "offline" -> "隐私状态：离线，不出现在在线好友列表"
+                        "private" -> "隐私状态：隐私，隐藏在线与听歌动态"
                         else -> "隐私状态：在线，不公开正在听的歌"
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -171,6 +173,7 @@ fun MiyoMyStatusCard(
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             PrivacyChip("在线", privacyMode == "online") { onPrivacyChange("online") }
             PrivacyChip("在听", privacyMode == "listening") { onPrivacyChange("listening") }
+            PrivacyChip("隐私", privacyMode == "private") { onPrivacyChange("private") }
             PrivacyChip("离线", privacyMode == "offline") { onPrivacyChange("offline") }
         }
     }

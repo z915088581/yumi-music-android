@@ -1,8 +1,12 @@
 package yumi.music.app
 
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +32,7 @@ import yumi.music.CloudSession
 import yumi.music.EffectPresets
 import yumi.music.LatestRequest
 import yumi.music.MiyoDirectory
+import yumi.music.MiyoSocialStore
 import yumi.music.PlaylistImporter
 import yumi.music.SongDownloadManager
 import yumi.music.app.data.HomeFeed
@@ -231,6 +236,14 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     private var searchJob: Job? = null
+    private val socialReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == MiyoSocialStore.ACTION_SOCIAL_CHANGED) {
+                scheduleCloudSync(300L)
+            }
+        }
+    }
+    private var socialReceiverRegistered = false
     private var searchSeq: Int = 0
     private var lyricJob: Job? = null
     private var lastRecordedKey: String? = null
@@ -239,6 +252,15 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         CloudAccount.attach(app)
         cloudSessionPwd = CloudSession.load(app)
         downloadManager.setListener(downloadListener)
+        runCatching {
+            val filter = IntentFilter(MiyoSocialStore.ACTION_SOCIAL_CHANGED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                app.registerReceiver(socialReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                app.registerReceiver(socialReceiver, filter)
+            }
+            socialReceiverRegistered = true
+        }
         refreshDownloads()
         _account.value = readAccountState()
         _showGuide.value = prefs.getString("guide_seen", "") != appVersionName()
@@ -1184,6 +1206,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        if (socialReceiverRegistered) runCatching { getApplication<Application>().unregisterReceiver(socialReceiver) }
         downloadManager.clearListener(downloadListener)
         player.stopBinding()
         super.onCleared()

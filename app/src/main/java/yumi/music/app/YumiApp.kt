@@ -424,7 +424,7 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
 
             // 歌曲定位按钮：搜索页、播放页和歌词页不显示；长按 1.5 秒打开底栏样式选择。
             val hideLocate = showPlayer || (tab == Tab.Search && detail == null && !showTrash)
-            if (!imeVisible && !hideLocate && actionSong == null && shareTarget == null && !showDockPicker && !showGuide) {
+            if (!imeVisible && !hideLocate && actionSong == null && shareTarget == null && !showDockPicker) {
                 val locateBottom = when {
                     showPlayer && !showTrash -> 112.dp
                     showTrash -> 26.dp

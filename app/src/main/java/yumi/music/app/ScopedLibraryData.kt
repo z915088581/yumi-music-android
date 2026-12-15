@@ -35,6 +35,7 @@ internal object ScopedLibraryData {
             .put("plData", songs.toString())
             .put("plCovers", covers.toString())
             .put("trash", TrashStore(context, owner).exportJson())
+            .put("social", yumi.music.MiyoSocialStore.exportSnapshot(context, owner).toString())
     }
 
     fun apply(context: Context, owner: String, snapshot: JSONObject) {
@@ -48,6 +49,10 @@ internal object ScopedLibraryData {
         if (snapshot.has("plAddedAt")) playlists.setAddedAtJson(snapshot.optString("plAddedAt"))
         if (snapshot.has("plSongsDeleted")) playlists.setSongsDeletedJson(snapshot.optString("plSongsDeleted"))
         if (snapshot.has("trash")) TrashStore(context, owner).importJson(snapshot.optString("trash"))
+        if (snapshot.has("social")) {
+            val social = runCatching { JSONObject(snapshot.optString("social", "")) }.getOrNull()
+            if (social != null) yumi.music.MiyoSocialStore.importSnapshot(context, owner, social)
+        }
         val gone = playlists.deleted().toSet()
         val names = snapshot.optString("playlists").split('\u0001')
             .filter { it.isNotBlank() && it !in gone }.distinct()

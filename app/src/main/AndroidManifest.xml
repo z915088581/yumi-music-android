@@ -167,8 +167,8 @@
             android:theme="@style/YumiTheme" />
 
         <activity
-            android:name=".MiyoActivity"
-            android:label="MIYO 音乐交友"
+            android:name=".app.MiyoSquareActivity"
+            android:label="MIYO 广场"
             android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:screenOrientation="behind"

@@ -3,13 +3,17 @@ package yumi.music.app.ui.screens
 import android.os.Build
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -78,6 +82,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -171,6 +176,7 @@ fun PlayerScreen(
     var showEffects by remember { mutableStateOf(false) }
     var showFullLyrics by remember { mutableStateOf(false) }
     var pageDrag by remember { mutableFloatStateOf(0f) }
+    var trackDir by remember { mutableIntStateOf(1) }
     val dragScope = rememberCoroutineScope()
     val song = state.song
     val pageTint = song?.let { seedTint(it.name + it.artist, c.isDark) } ?: c.accent
@@ -178,6 +184,8 @@ fun PlayerScreen(
     val playerBackdrop = rememberYumiBackdrop()
     val ambientBackdrop = LocalPlayerBackdrop.current ?: LocalGlassBackdrop.current
     val dragThreshold = with(LocalDensity.current) { 118.dp.toPx() }
+    val animatedNext: () -> Unit = { trackDir = 1; onNext() }
+    val animatedPrevious: () -> Unit = { trackDir = -1; onPrevious() }
     BackHandler(enabled = showFullLyrics) { showFullLyrics = false }
     // 播放页本身就是一整块盖在应用上的毛玻璃：直接采样 Ambient 的虚化封面，重度模糊后铺满全屏
     val glassPane = LocalGlassEnabled.current &&
@@ -410,69 +418,83 @@ fun PlayerScreen(
                     wide -> 32.dp
                     else -> 22.dp
                 }
-                val album: @Composable (Modifier) -> Unit = { modifier ->
-                    AlbumPane(
-                        song = song,
-                        playing = state.playing,
-                        isFavorite = isFavorite,
-                        onToggleFavorite = onToggleFavorite,
-                        onShare = { shareTarget = ShareContent.SongItem(song) },
-                        onOpenLyrics = { showFullLyrics = true },
-                        onSwipeNext = onNext,
-                        onSwipePrevious = onPrevious,
-                        split = wide,
-                        compact = tight,
-                        modifier = modifier,
-                    )
-                }
-                Row(
-                    Modifier.fillMaxSize()
-                        .padding(horizontal = margin)
-                        .padding(bottom = if (tight) 4.dp else 8.dp),
-                ) {
-                    if (wide) {
-                        album(Modifier.weight(if (tight) 0.4f else 0.44f).fillMaxHeight())
-                        Spacer(Modifier.width(if (tight) 12.dp else 32.dp))
-                    }
-                    // 控制区先按实际高度测量，剩余空间才分给封面和歌词。
-                    Column(Modifier.weight(if (tight) 0.6f else 0.56f).fillMaxHeight()) {
-                        if (!wide) {
-                            album(Modifier.weight(if (tight) 3f else 1.8f).fillMaxWidth())
-                        }
-                        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                            if (maxHeight < 160.dp) {
-                                // 低矮窗口只显示当前一句；点歌名或唱片仍能打开完整歌词。
-                                val line = lyrics.lastOrNull { it.time <= state.positionMs } ?: lyrics.firstOrNull()
-                                Text(
-                                    text = line?.text?.ifBlank { "· · ·" } ?: "纯音乐，请欣赏",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (line == null) c.textFaint else c.accent,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.align(Alignment.Center)
-                                        .clickable { showFullLyrics = true },
-                                )
-                            } else {
-                                LyricsPane(
-                                    lyrics = lyrics,
-                                    positionMs = state.positionMs,
-                                    modifier = Modifier.fillMaxSize(),
-                                    alignCenter = !wide,
-                                    onSeekLine = { onSeek(it.toInt()) },
-                                )
-                            }
-                        }
-                        Transport(
-                            state = state,
-                            onToggle = onToggle,
-                            onNext = onNext,
-                            onPrevious = onPrevious,
-                            onSeek = onSeek,
-                            onAddToPlaylist = { onAddToPlaylist(song) },
-                            compact = !wide || tight,
-                            effectMode = effectMode,
-                            onEffectClick = { showEffects = true },
+                // 横切歌曲过渡：左滑下一曲从右侧滑入，右滑上一曲从左侧滑入。
+                AnimatedContent(
+                    targetState = song,
+                    contentKey = { it.id },
+                    transitionSpec = {
+                        val dir = if (trackDir >= 0) 1 else -1
+                        (slideInHorizontally(tween(300)) { full -> full * dir } +
+                            fadeIn(tween(220))) togetherWith
+                            (slideOutHorizontally(tween(260)) { full -> -full * dir / 2 } +
+                                fadeOut(tween(180)))
+                    },
+                    label = "player-track-swipe",
+                ) { currentSong ->
+                    val album: @Composable (Modifier) -> Unit = { modifier ->
+                        AlbumPane(
+                            song = currentSong,
+                            playing = state.playing,
+                            isFavorite = isFavorite,
+                            onToggleFavorite = onToggleFavorite,
+                            onShare = { shareTarget = ShareContent.SongItem(currentSong) },
+                            onOpenLyrics = { showFullLyrics = true },
+                            onSwipeNext = animatedNext,
+                            onSwipePrevious = animatedPrevious,
+                            split = wide,
+                            compact = tight,
+                            modifier = modifier,
                         )
+                    }
+                    Row(
+                        Modifier.fillMaxSize()
+                            .padding(horizontal = margin)
+                            .padding(bottom = if (tight) 4.dp else 8.dp),
+                    ) {
+                        if (wide) {
+                            album(Modifier.weight(if (tight) 0.4f else 0.44f).fillMaxHeight())
+                            Spacer(Modifier.width(if (tight) 12.dp else 32.dp))
+                        }
+                        // 控制区先按实际高度测量，剩余空间才分给封面和歌词。
+                        Column(Modifier.weight(if (tight) 0.6f else 0.56f).fillMaxHeight()) {
+                            if (!wide) {
+                                album(Modifier.weight(if (tight) 3f else 1.8f).fillMaxWidth())
+                            }
+                            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                                if (maxHeight < 160.dp) {
+                                    // 低矮窗口只显示当前一句；点歌名或唱片仍能打开完整歌词。
+                                    val line = lyrics.lastOrNull { it.time <= state.positionMs } ?: lyrics.firstOrNull()
+                                    Text(
+                                        text = line?.text?.ifBlank { "· · ·" } ?: "纯音乐，请欣赏",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = if (line == null) c.textFaint else c.accent,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.align(Alignment.Center)
+                                            .clickable { showFullLyrics = true },
+                                    )
+                                } else {
+                                    LyricsPane(
+                                        lyrics = lyrics,
+                                        positionMs = state.positionMs,
+                                        modifier = Modifier.fillMaxSize(),
+                                        alignCenter = !wide,
+                                        onSeekLine = { onSeek(it.toInt()) },
+                                    )
+                                }
+                            }
+                            Transport(
+                                state = state,
+                                onToggle = onToggle,
+                                onNext = animatedNext,
+                                onPrevious = animatedPrevious,
+                                onSeek = onSeek,
+                                onAddToPlaylist = { onAddToPlaylist(currentSong) },
+                                compact = !wide || tight,
+                                effectMode = effectMode,
+                                onEffectClick = { showEffects = true },
+                            )
+                        }
                     }
                 }
             }
@@ -497,8 +519,8 @@ fun PlayerScreen(
                     isFavorite = isFavorite,
                     onSeek = onSeek,
                     onToggle = onToggle,
-                    onNext = onNext,
-                    onPrevious = onPrevious,
+                    onNext = animatedNext,
+                    onPrevious = animatedPrevious,
                     onToggleFavorite = onToggleFavorite,
                     onClose = { showFullLyrics = false },
                 )

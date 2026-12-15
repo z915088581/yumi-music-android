@@ -43,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -76,7 +77,7 @@ import yumi.music.app.ui.components.MiyoUserChatDialog
 import yumi.music.app.ui.components.MiyoUserProfileDialog
 import yumi.music.app.ui.components.miyoOtherStatus
 import yumi.music.app.ui.components.miyoSelfStatus
-import yumi.music.MiyoActivity
+import yumi.music.app.MiyoSquareActivity
 import yumi.music.MiyoDirectory
 import yumi.music.MiyoSocialStore
 import yumi.music.model.MiyoUser
@@ -86,6 +87,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -134,6 +138,18 @@ fun SearchScreen(
         mutableStateOf(MiyoSocialStore.getPrivacy(context, socialUid))
     }
     var privacyRevision by remember { mutableStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                privacyMode = MiyoSocialStore.getPrivacy(context, socialUid)
+                privacyRevision++
+                friendRevision++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
     val onlineUsers = remember(socialUid, friendRevision, privacyRevision) {
         MiyoDirectory.onlineUsers(context, socialUid)
     }
@@ -311,27 +327,40 @@ fun SearchScreen(
                 )
             }
 
-            if (state.searched) {
-                if (!compact) Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val tabs = listOf(
-                        "歌曲" to state.results.size,
-                        "歌手" to if (state.artists.isNotEmpty()) state.artists.size else artistGroups.size,
-                        "用户" to state.users.size,
-                    )
-                    tabs.forEachIndexed { index, (label, count) ->
-                        YumiPill(
-                            text = if (count > 0) "$label $count" else label,
-                            selected = searchTab == index,
-                            onClick = { searchTab = index },
-                        )
+            Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+            MiyoQuickEntryCard(
+                privacyMode = privacyMode,
+                songTitle = currentSongTitle,
+                onClick = {
+                    runCatching {
+                        context.startActivity(Intent(context, MiyoSquareActivity::class.java))
                     }
+                },
+            )
+            Spacer(Modifier.height(if (compact) 8.dp else 14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val tabs = listOf(
+                    "歌曲" to if (state.searched) state.results.size else 0,
+                    "歌手" to if (state.searched) {
+                        if (state.artists.isNotEmpty()) state.artists.size else artistGroups.size
+                    } else 0,
+                    "用户" to if (state.searched) state.users.size else otherOnline.size,
+                )
+                tabs.forEachIndexed { index, (label, count) ->
+                    YumiPill(
+                        text = if (count > 0) "$label $count" else label,
+                        selected = searchTab == index,
+                        onClick = { searchTab = index },
+                    )
                 }
-                Spacer(Modifier.height(if (compact) 4.dp else 12.dp))
+            }
+            Spacer(Modifier.height(if (compact) 4.dp else 12.dp))
+            if (state.searched || searchTab == 2) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Label(
                         when {
                             state.loading -> "搜索中…"
+                            !state.searched -> "MIYO 在线好友 ${otherOnline.size} 位"
                             searchTab == 0 -> "找到 ${state.results.size} 首"
                             searchTab == 1 -> "歌手 ${artistGroups.size} 位"
                             else -> "用户 ${state.users.size} 位"
@@ -410,6 +439,7 @@ fun SearchScreen(
                             onMessage(
                                 when (mode) {
                                     "listening" -> "隐私状态已设为：在听（显示当前歌曲名）"
+                                    "private" -> "隐私状态已设为：隐私"
                                     "offline" -> "隐私状态已设为：离线"
                                     else -> "隐私状态已设为：在线"
                                 },
@@ -575,7 +605,7 @@ fun SearchScreen(
                 myUid = myUid,
                 myNick = myNick,
                 statusText = statusText,
-                statusOnline = statusText != "离线",
+                statusOnline = statusText != "离线" && statusText != "隐私",
                 onDismiss = { profileUser = null },
                 onChat = {
                     profileUser = null
@@ -585,7 +615,7 @@ fun SearchScreen(
                 onFriendChanged = { friendRevision++ },
                 onOpenSquare = {
                     profileUser = null
-                    runCatching { context.startActivity(Intent(context, MiyoActivity::class.java)) }
+                    runCatching { context.startActivity(Intent(context, MiyoSquareActivity::class.java)) }
                 },
             )
         }
@@ -598,6 +628,51 @@ fun SearchScreen(
             )
         }
     }
+}
+
+@Composable
+private fun MiyoQuickEntryCard(
+    privacyMode: String,
+    songTitle: String,
+    onClick: () -> Unit,
+) {
+    val c = yumiColors
+    val status = miyoSelfStatusLabel(privacyMode, songTitle)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .yumiPanel(20.dp)
+            .border(1.dp, c.hairline, RoundedCornerShape(20.dp))
+            .liquidClickable(onClick = onClick, pressedScale = 0.985f, glow = 0.05f, radius = 20.dp)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(38.dp).clip(CircleShape)
+                .background(c.accent.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("M", style = MaterialTheme.typography.titleMedium, color = c.accent)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("MIYO 广场 · 好友与状态", style = MaterialTheme.typography.titleSmall, color = c.text)
+            Text(status, style = MaterialTheme.typography.bodySmall, color = c.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(
+            "进入",
+            style = MaterialTheme.typography.labelLarge,
+            color = c.accent,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+    }
+}
+
+private fun miyoSelfStatusLabel(mode: String, songTitle: String): String = when (mode) {
+    "listening" -> "在听 · ${songTitle.ifBlank { "暂未播放" }}"
+    "private" -> "隐私状态 · 仅自己可见"
+    "offline" -> "离线"
+    else -> "在线 · 点此查看好友列表与隐私设置"
 }
 
 @Composable

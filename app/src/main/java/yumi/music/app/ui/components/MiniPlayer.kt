@@ -8,6 +8,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,10 +32,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import yumi.music.app.design.LiquidSheen
@@ -46,8 +54,9 @@ import yumi.music.app.design.yumiColors
 import yumi.music.app.playback.PlaybackUiState
 
 /**
- * 悬浮迷你播放器：半透明玻璃 + 顶部 1px 进度线。
- * 点击封面区域进入全屏播放；右侧只保留播放/下一首，避免车机误触。
+ * 悬浮迷你播放器：半透明玻璃 + 顶部进度线。
+ * 点击卡片进入全屏播放；左右滑动切歌（左滑下一曲、右滑上一曲）；
+ * 卡片上只保留播放/暂停一个按钮，避免车机误触。
  */
 @Composable
 fun MiniPlayer(
@@ -70,9 +79,30 @@ fun MiniPlayer(
         val song = state.song ?: return@AnimatedVisibility
         val glass = LocalGlassEnabled.current
         val tint = seedTint(song.name + song.artist, c.isDark)
+        val swipeNext by rememberUpdatedState(onNext)
+        val swipePrevious by rememberUpdatedState(onPrevious)
+        val swipeThreshold = with(LocalDensity.current) { 52.dp.toPx() }
+        var swipeTotal by remember { mutableFloatStateOf(0f) }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .pointerInput(song.id) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { swipeTotal = 0f },
+                        onHorizontalDrag = { change, dragAmount ->
+                            swipeTotal += dragAmount
+                            change.consume()
+                        },
+                        onDragEnd = {
+                            when {
+                                swipeTotal <= -swipeThreshold -> swipeNext()
+                                swipeTotal >= swipeThreshold && swipePrevious != null -> swipePrevious?.invoke()
+                            }
+                            swipeTotal = 0f
+                        },
+                        onDragCancel = { swipeTotal = 0f },
+                    )
+                }
                 .then(
                     if (glass) {
                         Modifier.liquidGlass(c.isDark, 22.dp, 1f, tint)
@@ -146,40 +176,21 @@ fun MiniPlayer(
                         )
                     }
                 }
-                if (onPrevious != null) {
-                    RoundIconButton(
-                        icon = Icons.Rounded.SkipPrevious,
-                        contentDescription = "上一首",
-                        size = 34.dp,
-                        tint = c.textDim,
-                        onClick = onPrevious,
-                    )
-                }
+                Text(
+                    "左滑下一曲 · 右滑上一曲",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.textFaint,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
                 RoundIconButton(
                     icon = if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (state.playing) "暂停" else "播放",
-                    size = 38.dp,
+                    size = 40.dp,
                     tint = c.accentInk,
                     background = c.accent,
                     onClick = onToggle,
                 )
-                RoundIconButton(
-                    icon = Icons.Rounded.SkipNext,
-                    contentDescription = "下一首",
-                    size = 34.dp,
-                    tint = c.textDim,
-                    onClick = onNext,
-                )
-                if (onFavorite != null) {
-                    RoundIconButton(
-                        icon = if (isFavorite) Icons.Rounded.Favorite
-                        else Icons.Rounded.FavoriteBorder,
-                        contentDescription = if (isFavorite) "取消收藏" else "收藏",
-                        size = 34.dp,
-                        tint = if (isFavorite) c.ember else c.textDim,
-                        onClick = onFavorite,
-                    )
-                }
             }
         }
     }

@@ -7053,7 +7053,7 @@ public class MainActivity extends Activity {
             body.put("name", song.name == null ? "" : song.name);
             body.put("artist", song.artist == null ? "" : song.artist);
             body.put("pic", song.picUrl == null ? "" : song.picUrl);
-            Intent i = new Intent(this, MiyoActivity.class);
+            Intent i = new Intent(this, yumi.music.app.MiyoSquareActivity.class);
             i.putExtra("compose_song", body.toString());
             startActivity(i);
         } catch (Throwable t) {
@@ -23247,7 +23247,7 @@ public class MainActivity extends Activity {
             return;
         }
         try {
-            startActivity(new android.content.Intent(this, MiyoActivity.class));
+            startActivity(new android.content.Intent(this, yumi.music.app.MiyoSquareActivity.class));
         } catch (Throwable t) {
             toast("MIYO 打开失败: " + t);
         }

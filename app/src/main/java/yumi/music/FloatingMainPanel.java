@@ -547,7 +547,7 @@ public class FloatingMainPanel {
             body.put("name", song.name == null ? "" : song.name);
             body.put("artist", song.artist == null ? "" : song.artist);
             body.put("pic", song.picUrl == null ? "" : song.picUrl);
-            Intent i = new Intent(ctx, MiyoActivity.class);
+            Intent i = new Intent(ctx, yumi.music.app.MiyoSquareActivity.class);
             i.putExtra("compose_song", body.toString());
             if (!(ctx instanceof Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(i);
