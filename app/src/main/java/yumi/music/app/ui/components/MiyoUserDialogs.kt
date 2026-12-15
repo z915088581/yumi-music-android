@@ -207,10 +207,13 @@ fun MiyoOnlineUserRow(
     onOpenProfile: () -> Unit,
     onChat: () -> Unit,
     onAddFriend: () -> Unit,
+    onPlaySong: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val c = yumiColors
     val online = statusText != "离线"
+    val listeningSong = statusText.removePrefix("在听 · ").trim()
+        .takeIf { statusText.startsWith("在听") && it.isNotBlank() }
     Column(
         modifier
             .fillMaxWidth()
@@ -251,12 +254,24 @@ fun MiyoOnlineUserRow(
                         Text("同好", style = MaterialTheme.typography.labelSmall, color = c.textFaint)
                     }
                 }
+                val playable = listeningSong != null && onPlaySong != null
                 Text(
-                    text = statusText,
+                    text = if (playable) "$statusText  ▷" else statusText,
                     style = MaterialTheme.typography.bodySmall,
                     color = if (online) c.accent else c.textDim,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = if (playable) {
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .liquidClickable(
+                                onClick = { onPlaySong?.invoke(listeningSong!!) },
+                                pressedScale = 0.95f,
+                                glow = 0.06f,
+                                radius = 50.dp,
+                            )
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    } else Modifier,
                 )
                 if (user.bio.isNotBlank()) {
                     Text(
@@ -341,6 +356,7 @@ fun MiyoUserProfileDialog(
     onMessage: (String) -> Unit,
     onFriendChanged: () -> Unit = {},
     onOpenSquare: (() -> Unit)? = null,
+    onPlaySong: ((String) -> Unit)? = null,
 ) {
     val c = yumiColors
     val context = LocalContext.current
@@ -427,12 +443,23 @@ fun MiyoUserProfileDialog(
                         ) {
                             MiyoAvatar(user, 68)
                         }
+                        val profileListeningSong = statusText.removePrefix("在听 · ").trim()
+                            .takeIf { statusText.startsWith("在听") && it.isNotBlank() }
+                        val profilePlayable = profileListeningSong != null && onPlaySong != null
                         Row(
                             Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(end = 14.dp, bottom = 12.dp)
                                 .clip(RoundedCornerShape(50))
                                 .background(Color.Black.copy(alpha = 0.32f))
+                                .then(
+                                    if (profilePlayable) Modifier.liquidClickable(
+                                        onClick = { onPlaySong?.invoke(profileListeningSong!!) },
+                                        pressedScale = 0.95f,
+                                        glow = 0.05f,
+                                        radius = 50.dp,
+                                    ) else Modifier,
+                                )
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -444,7 +471,7 @@ fun MiyoUserProfileDialog(
                             )
                             Spacer(Modifier.width(5.dp))
                             Text(
-                                text = statusText,
+                                text = if (profilePlayable) "$statusText  ▷" else statusText,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White,
                                 maxLines = 1,

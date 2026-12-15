@@ -38,6 +38,8 @@ import yumi.music.SongDownloadManager
 import yumi.music.app.data.HomeFeed
 import yumi.music.app.data.MusicRepository
 import yumi.music.app.design.GlassStyle
+import yumi.music.app.design.ThemeAccent
+import yumi.music.app.design.themeAccentById
 import yumi.music.app.data.PlaylistInfo
 import yumi.music.app.data.TrashPlaylistInfo
 import yumi.music.app.data.TrashSongInfo
@@ -213,6 +215,9 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     private val _glassStyle = MutableStateFlow(GlassStyle.Clear)
     val glassStyle: StateFlow<GlassStyle> = _glassStyle.asStateFlow()
 
+    private val _themeAccent = MutableStateFlow(themeAccentById(prefs.getString("theme_accent", "moss")))
+    val themeAccent: StateFlow<ThemeAccent> = _themeAccent.asStateFlow()
+
     private val _dockStyle = MutableStateFlow(DockStyle.fromId(prefs.getString("dock_style", "")))
     val dockStyle: StateFlow<DockStyle> = _dockStyle.asStateFlow()
 
@@ -230,6 +235,9 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _showGuide = MutableStateFlow(false)
     val showGuide: StateFlow<Boolean> = _showGuide.asStateFlow()
+
+    private val _guideActions = MutableStateFlow<Set<String>>(emptySet())
+    val guideActions: StateFlow<Set<String>> = _guideActions.asStateFlow()
     private var cloudSyncJob: Job? = null
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -315,7 +323,13 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         _dockStyle.value = style
         prefs.edit().putString("dock_style", style.id).apply()
         _showDockPicker.value = false
+        noteGuideAction("dock")
         _messages.tryEmit("底栏样式已切换为「${style.label}」")
+    }
+
+    fun noteGuideAction(action: String) {
+        if (_guideActions.value.contains(action)) return
+        _guideActions.value = _guideActions.value + action
     }
 
     fun openDockPicker() { _showDockPicker.value = true }
@@ -326,6 +340,8 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     fun openTrash() {
         refreshTrash()
         _showTrash.value = true
+        // 打开回收站先拉一次云端快照并合并，保证另一台设备的删除/找回记录能看到
+        pullCloudIfPossible()
     }
 
     fun closeTrash() { _showTrash.value = false }
@@ -377,6 +393,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
 
     fun finishGuide() {
         prefs.edit().putString("guide_seen", appVersionName()).apply()
+        _guideActions.value = emptySet()
         _showGuide.value = false
     }
 
@@ -1191,6 +1208,39 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         _glassStyle.value = style
         prefs.edit().putInt("glass_style", if (style == GlassStyle.Frosted) 0 else 1).apply()
         _messages.tryEmit("玻璃质感：${style.label}")
+    }
+
+    fun setThemeAccent(id: String) {
+        val next = themeAccentById(id)
+        noteGuideAction("accent")
+        if (_themeAccent.value.id == next.id) return
+        _themeAccent.value = next
+        prefs.edit().putString("theme_accent", next.id).apply()
+        _messages.tryEmit("主题色：${next.label}")
+    }
+
+    /** 点击 MIYO「在听 · 歌名」时按歌名/歌手搜索并直接播放第一首。 */
+    fun playByText(raw: String) {
+        val query = raw.trim()
+            .removePrefix("在听 · ")
+            .removePrefix("在听·")
+            .trim()
+        if (query.isBlank()) return
+        viewModelScope.launch {
+            val songs = withContext(Dispatchers.IO) {
+                runCatching { repository.search(query) }.getOrDefault(emptyList())
+            }
+            if (songs.isNotEmpty()) {
+                selectTab(Tab.Listen)
+                player.play(songs.take(50), 0)
+                _messages.tryEmit("正在播放：${songs.first().name}")
+            } else {
+                _tab.value = Tab.Search
+                _search.value = _search.value.copy(query = query)
+                submitSearch()
+                _messages.tryEmit("没找到「$query」，已在搜索页查找")
+            }
+        }
     }
 
     fun showMessage(text: String) {

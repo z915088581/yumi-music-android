@@ -124,6 +124,7 @@ fun MineScreen(
     onDownloadSongs: (List<Song>) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenTrash: () -> Unit = {},
+    onOpenMiyo: () -> Unit = {},
 ) {
     val c = yumiColors
     val listState = rememberLazyListState()
@@ -634,6 +635,7 @@ private fun ProfileCard(
     onRegister: () -> Unit,
     onLogout: () -> Unit,
     onEdit: () -> Unit,
+    onOpenMiyo: () -> Unit = {},
 ) {
     val c = yumiColors
     Box(
@@ -740,7 +742,11 @@ private fun ProfileCard(
             }
             Spacer(Modifier.width(10.dp))
             if (account.loggedIn) {
-                AccountPill("退出", filled = false, onClick = onLogout)
+                Column(horizontalAlignment = Alignment.End) {
+                    AccountPill("MIYO", filled = true, onClick = onOpenMiyo)
+                    Spacer(Modifier.height(6.dp))
+                    AccountPill("退出", filled = false, onClick = onLogout)
+                }
             } else {
                 Column(horizontalAlignment = Alignment.End) {
                     AccountPill("登录", filled = true, onClick = onLogin)

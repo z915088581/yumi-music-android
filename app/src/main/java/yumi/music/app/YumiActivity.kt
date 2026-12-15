@@ -4,6 +4,7 @@ import android.Manifest
 import android.media.AudioManager
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.os.Build
@@ -68,6 +69,10 @@ import yumi.music.app.input.SwcRuntime
  */
 class YumiActivity : ComponentActivity() {
 
+    companion object {
+        const val EXTRA_PLAY_QUERY = "yumi.play_query"
+    }
+
     private val vm: YumiViewModel by viewModels()
 
     private val notifyPermission = registerForActivityResult(
@@ -80,11 +85,13 @@ class YumiActivity : ComponentActivity() {
         requestNotificationPermissionIfNeeded()
         SwcRuntime.init(this)
         SwcRuntime.dispatch = ::performSwcAction
+        handlePlayIntent(intent)
 
         setContent {
             val dark by vm.darkTheme.collectAsStateWithLifecycle()
             val glass by vm.glassTheme.collectAsStateWithLifecycle()
             val glassStyle by vm.glassStyle.collectAsStateWithLifecycle()
+            val accent by vm.themeAccent.collectAsStateWithLifecycle()
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val baseDensity = LocalDensity.current
                 val direction = LocalLayoutDirection.current
@@ -101,7 +108,7 @@ class YumiActivity : ComponentActivity() {
                         fontScale = baseDensity.fontScale,
                     ),
                 ) {
-                    YumiTheme(darkTheme = false, glass = true, glassStyle = GlassStyle.Clear) {
+                    YumiTheme(darkTheme = false, glass = true, glassStyle = GlassStyle.Clear, accent = accent) {
                         ApplySystemBars(dark = dark)
                         var showSplash by remember { mutableStateOf(true) }
                         LaunchedEffect(Unit) {
@@ -167,6 +174,20 @@ class YumiActivity : ComponentActivity() {
                 direction,
                 AudioManager.FLAG_SHOW_UI,
             )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handlePlayIntent(intent)
+    }
+
+    private fun handlePlayIntent(intent: Intent?) {
+        val query = intent?.getStringExtra(EXTRA_PLAY_QUERY).orEmpty()
+        if (query.isNotBlank()) {
+            vm.playByText(query)
+            intent?.removeExtra(EXTRA_PLAY_QUERY)
         }
     }
 

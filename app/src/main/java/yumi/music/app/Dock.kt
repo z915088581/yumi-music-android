@@ -148,11 +148,11 @@ internal fun DockPickerDialog(
             }
             Spacer(Modifier.height(12.dp))
             DockStyle.entries
-                .chunked(3)
+                .chunked(4)
                 .forEach { row ->
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         row.forEach { style ->
                             val selected = style == current
@@ -176,8 +176,8 @@ internal fun DockPickerDialog(
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(148.dp)
-                                            .clip(RoundedCornerShape(9.dp)),
+                                            .height(96.dp)
+                                            .clip(RoundedCornerShape(8.dp)),
                                     )
                                     if (selected) {
                                         Text(
@@ -206,7 +206,7 @@ internal fun DockPickerDialog(
                                 )
                             }
                         }
-                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                     Spacer(Modifier.height(8.dp))
                 }

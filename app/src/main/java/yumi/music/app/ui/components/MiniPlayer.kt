@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -40,7 +42,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,9 +60,9 @@ import yumi.music.app.design.yumiColors
 import yumi.music.app.playback.PlaybackUiState
 
 /**
- * 悬浮迷你播放器：半透明玻璃 + 顶部进度线。
+ * 悬浮迷你播放器：半透明玻璃；播放进度以播放/暂停按钮外圈圆环呈现。
  * 点击卡片进入全屏播放；左右滑动切歌（左滑下一曲、右滑上一曲）；
- * 卡片上只保留播放/暂停一个按钮，避免车机误触。
+ * 卡片上只保留播放/暂停一个按钮，不再显示滑动手势文字。
  */
 @Composable
 fun MiniPlayer(
@@ -117,19 +123,6 @@ fun MiniPlayer(
             if (glass) {
                 LiquidSheen(Modifier.matchParentSize(), 22.dp)
             }
-            // 顶部进度
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(2.dp),
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(state.progress)
-                        .height(2.dp)
-                        .background(c.accent),
-                )
-            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -176,21 +169,57 @@ fun MiniPlayer(
                         )
                     }
                 }
-                Text(
-                    "左滑下一曲 · 右滑上一曲",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.textFaint,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                )
-                RoundIconButton(
-                    icon = if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (state.playing) "暂停" else "播放",
-                    size = 40.dp,
-                    tint = c.accentInk,
-                    background = c.accent,
-                    onClick = onToggle,
-                )
+                Box(
+                    Modifier.size(48.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val stroke = 3.dp.toPx()
+                        val inset = stroke / 2f
+                        val arcSize = Size(size.width - stroke, size.height - stroke)
+                        drawArc(
+                            color = c.hairline.copy(alpha = 0.75f),
+                            startAngle = -90f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = arcSize,
+                            style = Stroke(stroke),
+                        )
+                        val p = state.progress.coerceIn(0f, 1f)
+                        if (p > 0f) {
+                            drawArc(
+                                color = c.accent,
+                                startAngle = -90f,
+                                sweepAngle = 360f * p,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = Stroke(stroke, cap = StrokeCap.Round),
+                            )
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(c.accent)
+                            .liquidClickable(
+                                onClick = onToggle,
+                                pressedScale = 0.92f,
+                                glow = 0.08f,
+                                radius = 50.dp,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (state.playing) "暂停" else "播放",
+                            tint = c.accentInk,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
             }
         }
     }

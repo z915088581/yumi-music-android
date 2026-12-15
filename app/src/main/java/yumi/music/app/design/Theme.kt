@@ -46,6 +46,27 @@ val PaperInk = Color(0xFF191612)
 val PaperDim = Color(0xFF6E655B)
 val Moss = Color(0xFF3E5B2A)
 
+/** 设置里的主题色选项：默认森林绿，其余用于强调色换肤。 */
+data class ThemeAccent(
+    val id: String,
+    val label: String,
+    val color: Color,
+    val ink: Color,
+)
+
+val themeAccents = listOf(
+    ThemeAccent("moss", "森林绿", Moss, PaperRaised),
+    ThemeAccent("ocean", "海盐蓝", Color(0xFF2E6E9E), Color.White),
+    ThemeAccent("ember", "余烬橙", Color(0xFFB8562F), Color.White),
+    ThemeAccent("plum", "葡萄紫", Color(0xFF6B4A93), Color.White),
+    ThemeAccent("rose", "玫瑰红", Color(0xFFB04A64), Color.White),
+    ThemeAccent("amber", "琥珀金", Color(0xFF936713), Color.White),
+    ThemeAccent("teal", "松石青", Color(0xFF1F6F6B), Color.White),
+)
+
+fun themeAccentById(id: String?): ThemeAccent =
+    themeAccents.firstOrNull { it.id == id } ?: themeAccents.first()
+
 data class YumiPalette(
     val background: Color,
     val surface: Color,
@@ -241,9 +262,10 @@ fun YumiTheme(
     darkTheme: Boolean = true,
     glass: Boolean = false,
     glassStyle: GlassStyle = GlassStyle.Frosted,
+    accent: ThemeAccent? = null,
     content: @Composable () -> Unit,
 ) {
-    val palette = if (glass) {
+    val basePalette = if (glass) {
         // 毛玻璃主题：面板换成半透明白，正文色与强调色沿用 Afterglow，
         // 让「玻璃」只是材质变化，不是另一套配色。
         if (darkTheme) {
@@ -308,6 +330,10 @@ fun YumiTheme(
             isDark = false,
         )
     }
+
+    val palette = if (accent != null) {
+        basePalette.copy(accent = accent.color, accentInk = accent.ink)
+    } else basePalette
 
     androidx.compose.runtime.CompositionLocalProvider(
         LocalYumiPalette provides palette,

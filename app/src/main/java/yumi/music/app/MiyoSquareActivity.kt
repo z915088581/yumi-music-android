@@ -2,6 +2,7 @@ package yumi.music.app
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.ContextWrapper
 import android.os.Build
 import android.os.Bundle
@@ -90,6 +91,7 @@ import yumi.music.app.design.LiquidSheen
 import yumi.music.app.design.YumiTheme
 import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.seedTint
+import yumi.music.app.design.themeAccentById
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
 import yumi.music.app.ui.components.MiyoAvatar
@@ -126,7 +128,16 @@ class MiyoSquareActivity : ComponentActivity() {
                 lifecycleOwner.lifecycle.addObserver(obs)
                 onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
             }
-            YumiTheme(darkTheme = false, glass = true, glassStyle = GlassStyle.Clear) {
+            val accentId = remember {
+                ctx.getSharedPreferences("yumi_modern", Context.MODE_PRIVATE)
+                    .getString("theme_accent", "moss")
+            }
+            YumiTheme(
+                darkTheme = false,
+                glass = true,
+                glassStyle = GlassStyle.Clear,
+                accent = themeAccentById(accentId),
+            ) {
                 SquareSystemBars()
                 AmbientBackdrop(
                     modifier = Modifier.fillMaxSize(),
@@ -138,10 +149,20 @@ class MiyoSquareActivity : ComponentActivity() {
                         nick = nick,
                         songTitle = songTitle,
                         onBack = { finish() },
+                        onPlaySong = { song -> playSongAndOpenYumi(song) },
                     )
                 }
             }
         }
+    }
+
+    private fun playSongAndOpenYumi(song: String) {
+        val intent = Intent(this, YumiActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra(YumiActivity.EXTRA_PLAY_QUERY, song)
+        }
+        startActivity(intent)
+        finish()
     }
 }
 
@@ -253,6 +274,7 @@ private fun MiyoSquareScreen(
     nick: String,
     songTitle: String,
     onBack: () -> Unit,
+    onPlaySong: (String) -> Unit = {},
 ) {
     val c = yumiColors
     val context = LocalContext.current
@@ -367,6 +389,7 @@ private fun MiyoSquareScreen(
                     onProfile = { profileUser = it },
                     onChat = { chatUser = it },
                     onAddFriend = { addFriend(it) },
+                    onPlaySong = onPlaySong,
                     onClose = { query = ""; searching = false },
                     modifier = Modifier.weight(1f),
                 )
@@ -384,6 +407,7 @@ private fun MiyoSquareScreen(
                             songTitle = songTitle,
                             onPrivacyChange = { setPrivacy(it) },
                             onProfile = { profileUser = selfUser },
+                            onPlaySong = onPlaySong,
                         )
                     }
                     item(key = "tabs") {
@@ -393,7 +417,7 @@ private fun MiyoSquareScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             SquareTab("广场", tab == 0) { tab = 0 }
-                            SquareTab("好友 ${otherOnline.size}", tab == 1) { tab = 1 }
+                            SquareTab("好友 ${friends.size}", tab == 1) { tab = 1 }
                             SquareTab("消息 ${friends.size}", tab == 2) { tab = 2 }
                             Spacer(Modifier.weight(1f))
                             if (tab == 0) {
@@ -451,6 +475,7 @@ private fun MiyoSquareScreen(
                                         onOpenProfile = { profileUser = user },
                                         onChat = { chatUser = user },
                                         onAddFriend = { addFriend(user) },
+                                        onPlaySong = onPlaySong,
                                     )
                                 }
                             }
@@ -498,6 +523,7 @@ private fun MiyoSquareScreen(
                 onMessage = {},
                 onFriendChanged = { revision++ },
                 onOpenSquare = { profileUser = null },
+                onPlaySong = onPlaySong,
             )
         }
         chatUser?.let { user ->
@@ -571,6 +597,7 @@ private fun MiyoHeroCard(
     songTitle: String,
     onPrivacyChange: (String) -> Unit,
     onProfile: () -> Unit,
+    onPlaySong: (String) -> Unit = {},
 ) {
     val c = yumiColors
     val user = MiyoUser(uid, nick, "", "", false, true)
@@ -586,7 +613,25 @@ private fun MiyoHeroCard(
                 Column(Modifier.weight(1f)) {
                     Text(nick, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = c.text)
                     Text("MIYO ID · $uid", style = MaterialTheme.typography.bodySmall, color = c.textDim)
-                    Text(miyoSelfStatus(privacyMode, songTitle.ifBlank { "暂未播放" }), style = MaterialTheme.typography.bodySmall, color = c.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val selfPlayable = privacyMode == "listening" && songTitle.isNotBlank()
+                    Text(
+                        text = miyoSelfStatus(privacyMode, songTitle.ifBlank { "暂未播放" }) + if (selfPlayable) "  ▷" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (selfPlayable) {
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .liquidClickable(
+                                    onClick = { onPlaySong(songTitle) },
+                                    pressedScale = 0.95f,
+                                    glow = 0.05f,
+                                    radius = 50.dp,
+                                )
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        } else Modifier,
+                    )
                 }
                 Box(
                     Modifier.clip(RoundedCornerShape(50)).background(c.accent.copy(alpha = 0.16f))
@@ -616,7 +661,7 @@ private fun MiyoHeroCard(
             Spacer(Modifier.height(8.dp))
             Text(
                 when (privacyMode) {
-                    "listening" -> "好友能看到你正在听：${songTitle.ifBlank { "暂未播放" }}"
+                    "listening" -> "好友能看到你正在听：${songTitle.ifBlank { "暂未播放" }}（点击上方歌名可直接播放）"
                     "private" -> "隐私：隐藏在线状态与听歌动态，仅自己可见"
                     "offline" -> "离线：不出现在在线好友列表"
                     else -> "在线：好友能看到你在线，不公开正在听的歌"
@@ -778,6 +823,7 @@ private fun SearchUserPanel(
     onProfile: (MiyoUser) -> Unit,
     onChat: (MiyoUser) -> Unit,
     onAddFriend: (MiyoUser) -> Unit,
+    onPlaySong: (String) -> Unit = {},
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -839,6 +885,7 @@ private fun SearchUserPanel(
                     onOpenProfile = { onProfile(user) },
                     onChat = { onChat(user) },
                     onAddFriend = { onAddFriend(user) },
+                    onPlaySong = onPlaySong,
                 )
             }
         }

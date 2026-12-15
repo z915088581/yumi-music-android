@@ -34,46 +34,63 @@ import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
 
-private data class GuideStep(val title: String, val body: String, val hint: String)
+private data class GuideStep(
+    val action: String,
+    val title: String,
+    val body: String,
+    val hint: String,
+)
 
 private val guideSteps = listOf(
     GuideStep(
-        "先试试悬浮定位键",
-        "在聆听 / 我的 / 歌单详情页右下角点一下定位按钮，看它跳到当前歌曲；长按 1.5 秒可以重新选择底栏样式。",
-        "可操作 · 搜索、播放页和歌词页不会显示它",
+        "locate",
+        "点一下悬浮定位键",
+        "在聆听 / 我的 / 歌单详情页右下角点一下定位按钮，它会跳到当前播放歌曲。",
+        "完成后自动解锁下一步 · 搜索页、播放页和歌词页不显示它",
     ),
     GuideStep(
+        "dock",
+        "长按定位键换底栏",
+        "长按定位按钮 1.5 秒，弹出底栏样式预览，点选任意一个样式即可完成。",
+        "选中后按钮左上角会显示「已选」",
+    ),
+    GuideStep(
+        "mini",
+        "试试悬浮播放条",
+        "在底部悬浮播放条上点播放 / 暂停，或左右滑动切歌；进度已经改到播放按钮外圈圆环。",
+        "左滑下一曲 · 右滑上一曲（不再显示文字提示）",
+    ),
+    GuideStep(
+        "player_swipe",
         "播放页左右滑切歌",
-        "打开播放页，在唱片上向左滑切下一曲，向右滑切上一曲，切歌会带横向过渡动画；轻点唱片打开完整歌词。",
-        "可操作 · 顶部迷你播放条也能左右滑切歌",
+        "打开播放页，在唱片上向左滑切下一曲，向右滑切上一曲，切换会带横向过渡动画。",
+        "点上一曲 / 下一曲按钮也会算完成",
     ),
     GuideStep(
-        "去 MIYO 广场看看",
-        "搜索页顶部点「MIYO 广场」直接进入，不用先搜用户：设置在线 / 在听 / 隐私 / 离线，查看在线好友、发私信和动态。",
-        "可操作 · 好友、隐私状态和对话会跟随云账号同步",
+        "miyo",
+        "从「我的」进入 MIYO",
+        "切到「我的」页，点账户卡片里的 MIYO 按钮进入 MIYO 广场：设置在线 / 在听 / 隐私 / 离线，查看好友、动态和私信。",
+        "在听歌曲可以直接点歌名播放",
     ),
     GuideStep(
-        "底栏与通知栏的新手感",
-        "除带播放键的 J / T 外，其他底栏上方的悬浮播放条只保留播放暂停键，左右滑动切歌；通知栏只留上一曲 / 播放暂停 / 下一曲 / 收藏。",
-        "可操作 · 现在就能在底部试一下",
-    ),
-    GuideStep(
-        "回收站、云同步和更新",
-        "「我的」右上角是回收站，删除的歌单和歌曲都能找回或彻底删除；登录云账号后多端自动同步；设置页可检查在线更新。",
-        "可操作 · 引导不会挡住页面，随时可以自己体验",
+        "accent",
+        "换一个主题色",
+        "进入「设置」→「主题色」，点选任意一个颜色，界面按钮、进度环和高亮会同步换色。",
+        "主题色会保存在本机，下次打开仍然生效",
     ),
 )
 
 /**
- * 2.10.39 体验式引导：不再用全屏遮罩 Dialog 挡住操作，只在上方悬浮一张玻璃提示卡，
- * 用户可以一边看提示一边直接操作页面；右上角「跳过全部」一步结束。
+ * 2.10.40 操作驱动引导：上方悬浮一张玻璃提示卡，不遮挡操作；
+ * 只有用户真的完成当前步骤对应的功能操作后才能点「下一步」，右上角可「跳过全部」。
  */
 @Composable
-fun GuideOverlay(onFinish: () -> Unit) {
+fun GuideOverlay(actions: Set<String>, onFinish: () -> Unit) {
     val c = yumiColors
     var index by remember { mutableIntStateOf(0) }
     val step = guideSteps[index.coerceIn(0, guideSteps.size - 1)]
     val last = index >= guideSteps.size - 1
+    val done = step.action in actions
 
     Box(Modifier.fillMaxSize()) {
         // 空白区域不消费触摸事件，底下的页面、底栏、定位按钮都可以直接操作。
@@ -123,9 +140,9 @@ fun GuideOverlay(onFinish: () -> Unit) {
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    step.hint,
+                    if (done) "✓ 已完成，可进入下一步" else step.hint,
                     style = MaterialTheme.typography.labelSmall,
-                    color = c.accent,
+                    color = if (done) c.accent else c.textDim,
                 )
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -155,19 +172,23 @@ fun GuideOverlay(onFinish: () -> Unit) {
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(c.accent)
+                            .background(if (done) c.accent else c.hairline)
                             .liquidClickable(
-                                onClick = { if (last) onFinish() else index++ },
+                                onClick = { if (done) { if (last) onFinish() else index++ } },
                                 pressedScale = 0.94f,
-                                glow = 0.10f,
+                                glow = if (done) 0.10f else 0.02f,
                                 radius = 50.dp,
                             )
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                     ) {
                         Text(
-                            if (last) "完成，开始用" else "下一步",
+                            when {
+                                !done -> "完成后继续"
+                                last -> "完成，开始用"
+                                else -> "下一步"
+                            },
                             style = MaterialTheme.typography.labelLarge,
-                            color = c.accentInk,
+                            color = if (done) c.accentInk else c.textFaint,
                         )
                     }
                 }

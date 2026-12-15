@@ -2036,7 +2036,8 @@ public class CloudAccount {
                 data.put("plAddedAt", merged.optString("plAddedAt", "{}"));
                 data.put("plSongsDeleted", merged.optString("plSongsDeleted", "{}"));
             }
-            if (merged.has("trash")) data.put("trash", merged.optString("trash", ""));
+            // 回收站与云端始终做并集：一端删除/找回，另一端打开回收站或同步后都能看到一致结果。
+            data.put("trash", merged.optString("trash", local.optString("trash", "")));
             if (merged.has("social")) data.put("social", merged.optString("social", ""));
 
             // 资料以云端已有值为准；云端为空时才用本机兜底，避免旧设备覆盖新昵称/头像。

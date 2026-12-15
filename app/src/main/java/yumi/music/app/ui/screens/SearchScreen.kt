@@ -150,22 +150,6 @@ fun SearchScreen(
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
-    val onlineUsers = remember(socialUid, friendRevision, privacyRevision) {
-        MiyoDirectory.onlineUsers(context, socialUid)
-    }
-    val otherOnline = remember(onlineUsers, socialUid, friendRevision) {
-        onlineUsers
-            .filter { it.id != socialUid }
-            .sortedWith(
-                compareByDescending<MiyoUser> {
-                    MiyoSocialStore.isFriend(context, socialUid, it.id)
-                }.thenBy { it.nick },
-            )
-    }
-    val selfUser = remember(onlineUsers, socialUid, myNick) {
-        onlineUsers.firstOrNull { it.id == socialUid }
-            ?: MiyoUser(socialUid, myNick.ifBlank { "我" }, "", "", false, true)
-    }
     val currentSongTitle = player.song?.name.orEmpty()
     fun addFriend(user: MiyoUser) {
         if (user.self || user.id == socialUid) {
@@ -327,43 +311,30 @@ fun SearchScreen(
                 )
             }
 
-            Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
-            MiyoQuickEntryCard(
-                privacyMode = privacyMode,
-                songTitle = currentSongTitle,
-                onClick = {
-                    runCatching {
-                        context.startActivity(Intent(context, MiyoSquareActivity::class.java))
-                    }
-                },
-            )
-            Spacer(Modifier.height(if (compact) 8.dp else 14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val tabs = listOf(
-                    "歌曲" to if (state.searched) state.results.size else 0,
-                    "歌手" to if (state.searched) {
-                        if (state.artists.isNotEmpty()) state.artists.size else artistGroups.size
-                    } else 0,
-                    "用户" to if (state.searched) state.users.size else otherOnline.size,
-                )
-                tabs.forEachIndexed { index, (label, count) ->
-                    YumiPill(
-                        text = if (count > 0) "$label $count" else label,
-                        selected = searchTab == index,
-                        onClick = { searchTab = index },
+            if (state.searched) {
+                if (!compact) Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val tabs = listOf(
+                        "歌曲" to state.results.size,
+                        "歌手" to if (state.artists.isNotEmpty()) state.artists.size else artistGroups.size,
+                        "用户" to 0,
                     )
+                    tabs.forEachIndexed { index, (label, count) ->
+                        YumiPill(
+                            text = if (count > 0) "$label $count" else label,
+                            selected = searchTab == index,
+                            onClick = { searchTab = index },
+                        )
+                    }
                 }
-            }
-            Spacer(Modifier.height(if (compact) 4.dp else 12.dp))
-            if (state.searched || searchTab == 2) {
+                Spacer(Modifier.height(if (compact) 4.dp else 12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Label(
                         when {
                             state.loading -> "搜索中…"
-                            !state.searched -> "MIYO 在线好友 ${otherOnline.size} 位"
                             searchTab == 0 -> "找到 ${state.results.size} 首"
                             searchTab == 1 -> "歌手 ${artistGroups.size} 位"
-                            else -> "用户 ${state.users.size} 位"
+                            else -> "用户"
                         },
                     )
                     Spacer(Modifier.weight(1f))
@@ -423,71 +394,12 @@ fun SearchScreen(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
                     start = if (wide) 34.dp else 14.dp,
                     end = if (wide) 34.dp else 14.dp,
-                    top = 4.dp,
+                    top = 2.dp,
                     bottom = listBottom,
                 ),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                item(key = "miyo-my-status") {
-                    MiyoMyStatusCard(
-                        privacyMode = privacyMode,
-                        songTitle = currentSongTitle,
-                        onPrivacyChange = { mode ->
-                            privacyMode = mode
-                            MiyoSocialStore.setPrivacy(context, socialUid, mode)
-                            privacyRevision++
-                            onMessage(
-                                when (mode) {
-                                    "listening" -> "隐私状态已设为：在听（显示当前歌曲名）"
-                                    "private" -> "隐私状态已设为：隐私"
-                                    "offline" -> "隐私状态已设为：离线"
-                                    else -> "隐私状态已设为：在线"
-                                },
-                            )
-                        },
-                        onOpenProfile = { profileUser = selfUser },
-                        modifier = Modifier.padding(bottom = 4.dp),
-                    )
-                }
-                if (otherOnline.isNotEmpty()) {
-                    item(key = "miyo-online-title") {
-                        Column(Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp)) {
-                            Text(
-                                text = "MIYO 在线 · ${otherOnline.size}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = c.text,
-                            )
-                            Text(
-                                text = "好友优先展示；点用户展开个人主页，可看头像、封面、简介和动态",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.textDim,
-                            )
-                        }
-                    }
-                    items(otherOnline.take(12), key = { "online-${it.id}" }) { user ->
-                        val isFriend = remember(user.id, socialUid, friendRevision) {
-                            MiyoSocialStore.isFriend(context, socialUid, user.id)
-                        }
-                        val status = remember(user.id, user.bot) { miyoOtherStatus(user) }
-                        MiyoOnlineUserRow(
-                            user = user,
-                            statusText = status,
-                            isFriend = isFriend,
-                            onOpenProfile = { profileUser = user },
-                            onChat = { chatUser = user },
-                            onAddFriend = { addFriend(user) },
-                        )
-                    }
-                }
                 if (state.users.isNotEmpty()) {
-                    item(key = "search-users-title") {
-                        Text(
-                            text = "搜索结果 · ${state.users.size}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = c.text,
-                            modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 2.dp),
-                        )
-                    }
                     items(state.users, key = { "user-${it.id}" }) { user ->
                         val isFriend = remember(user.id, socialUid, friendRevision) {
                             MiyoSocialStore.isFriend(context, socialUid, user.id)
@@ -628,51 +540,6 @@ fun SearchScreen(
             )
         }
     }
-}
-
-@Composable
-private fun MiyoQuickEntryCard(
-    privacyMode: String,
-    songTitle: String,
-    onClick: () -> Unit,
-) {
-    val c = yumiColors
-    val status = miyoSelfStatusLabel(privacyMode, songTitle)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .yumiPanel(20.dp)
-            .border(1.dp, c.hairline, RoundedCornerShape(20.dp))
-            .liquidClickable(onClick = onClick, pressedScale = 0.985f, glow = 0.05f, radius = 20.dp)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(38.dp).clip(CircleShape)
-                .background(c.accent.copy(alpha = 0.18f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("M", style = MaterialTheme.typography.titleMedium, color = c.accent)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text("MIYO 广场 · 好友与状态", style = MaterialTheme.typography.titleSmall, color = c.text)
-            Text(status, style = MaterialTheme.typography.bodySmall, color = c.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Text(
-            "进入",
-            style = MaterialTheme.typography.labelLarge,
-            color = c.accent,
-            modifier = Modifier.padding(start = 8.dp),
-        )
-    }
-}
-
-private fun miyoSelfStatusLabel(mode: String, songTitle: String): String = when (mode) {
-    "listening" -> "在听 · ${songTitle.ifBlank { "暂未播放" }}"
-    "private" -> "隐私状态 · 仅自己可见"
-    "offline" -> "离线"
-    else -> "在线 · 点此查看好友列表与隐私设置"
 }
 
 @Composable

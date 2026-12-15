@@ -1,5 +1,7 @@
 package yumi.music.app
 
+import android.content.Intent
+
 import androidx.activity.compose.BackHandler
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.sp
@@ -176,6 +178,7 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
     val showTrash by vm.showTrash.collectAsStateWithLifecycle()
     val trashState by vm.trash.collectAsStateWithLifecycle()
     val showGuide by vm.showGuide.collectAsStateWithLifecycle()
+    val guideActions by vm.guideActions.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var actionSong by remember { mutableStateOf<Song?>(null) }
@@ -275,9 +278,9 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                                             Modifier.padding(horizontal = 24.dp).padding(bottom = 14.dp)
                                         } else Modifier.padding(horizontal = 12.dp),
                                         onOpen = vm::openPlayer,
-                                        onToggle = vm::togglePlay,
-                                        onNext = vm::next,
-                                        onPrevious = vm::previous,
+                                        onToggle = { vm.togglePlay(); vm.noteGuideAction("mini") },
+                                        onNext = { vm.next(); vm.noteGuideAction("mini") },
+                                        onPrevious = { vm.previous(); vm.noteGuideAction("mini") },
                                         isFavorite = library.isFavorite(player.song),
                                         onFavorite = { player.song?.let(vm::toggleFavorite) },
                                     )
@@ -385,8 +388,8 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                     showQueue = showQueue,
                     onClose = vm::closePlayer,
                     onToggle = vm::togglePlay,
-                    onNext = vm::next,
-                    onPrevious = vm::previous,
+                    onNext = { vm.next(); vm.noteGuideAction("player_swipe") },
+                    onPrevious = { vm.previous(); vm.noteGuideAction("player_swipe") },
                     onSeek = vm::seekTo,
                     onCycleMode = vm::cycleMode,
                     onToggleFavorite = {
@@ -436,6 +439,7 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                 }
                 LocateOrb(
                     onClick = {
+                        vm.noteGuideAction("locate")
                         if (tab == Tab.Studio && detail == null && !showPlayer && !showTrash) {
                             vm.showMessage("正在播放：" + (player.song?.name ?: "暂无歌曲"))
                             vm.openPlayer()
@@ -445,7 +449,10 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                             vm.locateCurrent()
                         }
                     },
-                    onLongPress = vm::openDockPicker,
+                    onLongPress = {
+                        vm.noteGuideAction("dock")
+                        vm.openDockPicker()
+                    },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .navigationBarsPadding()
@@ -527,7 +534,7 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
     }
 
     if (showGuide) {
-        GuideOverlay(onFinish = vm::finishGuide)
+        GuideOverlay(actions = guideActions, onFinish = vm::finishGuide)
     }
 }
 
@@ -552,6 +559,8 @@ private fun AppContent(
     onLongPress: (Song) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val themeAccent by vm.themeAccent.collectAsStateWithLifecycle()
     when (tab) {
         Tab.Listen -> HomeScreen(
             home = home,
@@ -618,6 +627,10 @@ private fun AppContent(
             onDownloadSongs = vm::downloadSongs,
             onOpenSettings = onOpenSettings,
             onOpenTrash = vm::openTrash,
+            onOpenMiyo = {
+                vm.noteGuideAction("miyo")
+                runCatching { context.startActivity(Intent(context, MiyoSquareActivity::class.java)) }
+            },
         )
         Tab.Studio -> StudioScreen(
             qualityLabels = vm.repository.qualityLabels,
@@ -627,6 +640,11 @@ private fun AppContent(
             onQuality = vm::setQuality,
             onEffect = vm::setEffect,
             onBack = { vm.selectTab(Tab.Library) },
+            themeAccentId = themeAccent.id,
+            onThemeAccent = { id ->
+                vm.setThemeAccent(id)
+                vm.noteGuideAction("accent")
+            },
         )
     }
 }

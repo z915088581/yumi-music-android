@@ -7,6 +7,8 @@ import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Wifi
@@ -59,6 +62,7 @@ import yumi.music.BuildConfig
 import yumi.music.EffectPresets
 import yumi.music.app.data.SourceOption
 import yumi.music.app.design.liquidClickable
+import yumi.music.app.design.themeAccents
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
 import yumi.music.app.update.UpdateCheck
@@ -100,6 +104,8 @@ fun StudioScreen(
     onQuality: (Int) -> Unit,
     onEffect: (Int) -> Unit,
     onBack: () -> Unit = {},
+    themeAccentId: String = "moss",
+    onThemeAccent: (String) -> Unit = {},
 ) {
     val c = yumiColors
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -198,9 +204,66 @@ fun StudioScreen(
             }
         }
 
+        item {
+            SettingCard(
+                number = "02",
+                title = "主题色",
+                desc = "选择界面强调色，按钮、进度环与高亮会同步换色。",
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    themeAccents.forEach { opt ->
+                        val selected = opt.id == themeAccentId
+                        Column(
+                            Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .border(
+                                    1.5.dp,
+                                    if (selected) opt.color else c.hairline,
+                                    RoundedCornerShape(16.dp),
+                                )
+                                .liquidClickable(
+                                    onClick = { onThemeAccent(opt.id) },
+                                    pressedScale = 0.94f,
+                                    glow = 0.06f,
+                                    radius = 16.dp,
+                                )
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(opt.color),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        Icons.Rounded.Check,
+                                        contentDescription = "已选",
+                                        tint = opt.ink,
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                opt.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) c.text else c.textDim,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         item { SteeringPanel() }
 
-        item { UpdateCard(number = "03") }
+        item { UpdateCard(number = "04") }
 
     }
 
