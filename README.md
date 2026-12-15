@@ -1,6 +1,6 @@
-# YUMI MUSIC · Android 2.10.30
+# YUMI MUSIC · Android 2.10.31
 
-> 当前版本 **2.10.30** · [下载 APK](https://github.com/z915088581/yumi-music-android/releases/tag/v2.10.30)
+> 当前版本 **2.10.31** · [下载 APK](https://github.com/z915088581/yumi-music-android/releases/tag/v2.10.31)
 
 <p align="center">
   <img src="docs/preview/home.png" width="235" alt="首页" />
@@ -13,6 +13,12 @@
 </p>
 
 > 预览图按当前 Compose 主题与真实排版 1:1 绘制，用于展示界面结构；实际字体、玻璃折射与封面会因设备与歌曲不同。
+
+## 2.10.31 闪退修复与 Dock 折射（2026-12-15）
+
+- **闪退修复**：2.10.30 通知卡里的自定义进度条系统解析不了，前台服务通知失败会带走进程；进度条改回原生 `ProgressBar`，并新增布局自检，跑不过就用原生媒体条
+- **Dock 折射（PR #10）**：修掉底栏泛白，Android 7–11 补上实时折射
+- **崩溃可读**：崩溃页独立进程上报堆栈
 
 ## 2.10.30 悬浮定位与通知栏去底板（2026-12-15）
 

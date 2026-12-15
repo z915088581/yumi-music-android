@@ -1297,13 +1297,19 @@ public class MusicService extends Service {
             // 默认展开的大媒体卡：compact / big 都挂同一张 RemoteViews。
             // 2.10.20 的闪退来自多余 nsBg 绑定和 192dp 封面，这里已去掉；
             // 构建或系统拒绝 RemoteViews 时回退到 MediaStyle 原生条。
-            try {
-                android.widget.RemoteViews hero =
-                        buildStatusRemoteViews(ac, s, title, artist, 3, true);
-                b.setCustomContentView(hero);
-                b.setCustomBigContentView(hero);
-            } catch (Throwable t) {
-                YLog.log("notification hero: " + t);
+            // 2.10.31：先在本进程把布局真跑一遍，跑不过就直接用原生媒体条。
+            // 这样以后 RemoteViews 里多了系统不认的控件，最多是通知变朴素，不会再闪退。
+            if (canInflateNotification(R.layout.notification_status_hero)) {
+                try {
+                    android.widget.RemoteViews hero =
+                            buildStatusRemoteViews(ac, s, title, artist, 3, true);
+                    b.setCustomContentView(hero);
+                    b.setCustomBigContentView(hero);
+                } catch (Throwable t) {
+                    YLog.log("notification hero: " + t);
+                }
+            } else {
+                YLog.log("notification hero: 布局无法解析，回退原生媒体条");
             }
             if (android.os.Build.VERSION.SDK_INT >= 31) {
                 try {
@@ -1407,7 +1413,6 @@ public class MusicService extends Service {
             int subtle = lightText ? 0xB3FFFFFF : 0x8A111620;
             rv.setTextColor(R.id.nsElapsed, subtle);
             rv.setTextColor(R.id.nsDuration, subtle);
-            rv.setInt(R.id.nsProgress, "setTintColor", lightText ? 0xCCFFFFFF : 0xB3111620);
         }
         if (style == 0 || style == 3) {
             int duration = getDuration();
@@ -1421,6 +1426,27 @@ public class MusicService extends Service {
             }
         }
         return rv;
+    }
+
+    private long notificationBlock;   // 布局自检结果缓存：0 未测，1 通过，-1 不通过
+    private int notificationCheckedLayout;
+
+    /** 用本进程的 LayoutInflater 试跑一次通知布局，失败就把整张卡让给原生样式。 */
+    private boolean canInflateNotification(int layout) {
+        if (notificationCheckedLayout == layout && notificationBlock != 0) {
+            return notificationBlock == 1;
+        }
+        boolean ok;
+        try {
+            android.view.LayoutInflater.from(this).inflate(layout, null);
+            ok = true;
+        } catch (Throwable t) {
+            YLog.log("notification inflate check: " + t);
+            ok = false;
+        }
+        notificationCheckedLayout = layout;
+        notificationBlock = ok ? 1 : -1;
+        return ok;
     }
 
     private String formatNotificationTime(int ms) {

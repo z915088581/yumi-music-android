@@ -75,7 +75,7 @@
                 android:textColor="#B3FFFFFF"
                 android:textSize="10sp" />
 
-            <yumi.music.TintProgressBar
+            <ProgressBar
                 android:id="@+id/nsProgress"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="0dp"
@@ -84,7 +84,9 @@
                 android:layout_marginEnd="4dp"
                 android:layout_weight="1"
                 android:max="1000"
-                android:progress="0" />
+                android:progress="0"
+                android:progressBackgroundTint="#33808080"
+                android:progressTint="#99808080" />
 
             <TextView
                 android:id="@+id/nsDuration"

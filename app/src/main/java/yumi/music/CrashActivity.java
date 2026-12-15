@@ -37,6 +37,19 @@ public class CrashActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // 崩溃页是独立进程，比主进程活得久：在这里把堆栈推到开发侧可读的固定位置，
+        // 这样启动即闪退时也能拿到具体是哪一行，不用让用户手动导日志。
+        try {
+            final String crash = CrashHandler.readCrash(this);
+            if (crash != null && crash.length() > 0) {
+                new Thread(new Runnable() {
+                    public void run() {
+                        try { CrashLog.pushCloud(CrashActivity.this, crash); } catch (Throwable ignored) { }
+                    }
+                }, "yumi-crash-push").start();
+            }
+        } catch (Throwable ignored) {
+        }
         try {
             applyWindow();
             setContentView(buildRoot());
