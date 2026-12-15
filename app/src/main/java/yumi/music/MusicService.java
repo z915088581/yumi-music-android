@@ -1287,40 +1287,18 @@ public class MusicService extends Service {
             // 收起态只留中间的播放/暂停；部分 ROM 忽略这个设置时，
             // 因为前三颗已经是上一首/播放/下一首，点击顺序也不会串。
             Notification.MediaStyle style = new Notification.MediaStyle()
-                    .setShowActionsInCompactView(1);
+                    .setShowActionsInCompactView(0, 1, 2);
             if (mediaSession instanceof MediaSession) {
                 try {
                     style.setMediaSession(((MediaSession) mediaSession).getSessionToken());
                 } catch (Throwable ignored) { }
             }
             b.setStyle(style);
-            // 默认展开的大媒体卡：compact / big 都挂同一张 RemoteViews。
-            // 2.10.20 的闪退来自多余 nsBg 绑定和 192dp 封面，这里已去掉；
-            // 构建或系统拒绝 RemoteViews 时回退到 MediaStyle 原生条。
-            // 2.10.31：先在本进程把布局真跑一遍，跑不过就直接用原生媒体条。
-            // 这样以后 RemoteViews 里多了系统不认的控件，最多是通知变朴素，不会再闪退。
-            // 折叠态和大卡分开：折叠态只用一条 58dp 的窄行，系统不会再把它裁成半截，
-            // 展开后才换成完整大卡。以前两个槽位塞同一张高卡，系统按折叠高度裁切，
-            // 看起来就是「通知栏被折叠」。
-            boolean compactOk = canInflateNotification(R.layout.notification_status_compact);
-            boolean heroOk = canInflateNotification(R.layout.notification_status_hero);
-            if (compactOk) {
-                try {
-                    b.setCustomContentView(buildCompactRemoteViews(ac, s, title, artist));
-                } catch (Throwable t) {
-                    YLog.log("notification compact: " + t);
-                }
-            }
-            if (heroOk) {
-                try {
-                    b.setCustomBigContentView(buildStatusRemoteViews(ac, s, title, artist, 3, true));
-                } catch (Throwable t) {
-                    YLog.log("notification hero: " + t);
-                }
-            }
-            if (!compactOk && !heroOk) {
-                YLog.log("notification: 两张布局都无法解析，回退原生媒体条");
-            }
+            // 2.10.33：不再挂自定义 RemoteViews。
+            // 系统对 MediaStyle 通知有自己的大卡模板（封面 + 标题 + 进度 + 媒体键），
+            // 和我们塞进去的自定义布局是两套东西；自定义布局只能拿到折叠高度，
+            // 每次动它还可能整条通知解析失败把进程带走。交给系统模板后，
+            // 通知栏里就是和汽水音乐、网易云一样的大媒体卡，并且能跟随播放状态显示进度。
             if (android.os.Build.VERSION.SDK_INT >= 31) {
                 try {
                     java.lang.reflect.Method m = Notification.Builder.class
@@ -1345,176 +1323,6 @@ public class MusicService extends Service {
             try { b.setSound(null); } catch (Throwable ignored) { }
         }
         return b.build();
-    }
-
-    private android.widget.RemoteViews buildStatusRemoteViews(int ac, Song s,
-                                                              String title, String artist,
-                                                              int style, boolean expanded) {
-        int layout = style == 3 ? R.layout.notification_status_hero
-                : style == 1 ? R.layout.notification_status_vinyl
-                : style == 2 ? R.layout.notification_status_min
-                : expanded ? R.layout.notification_status_expanded
-                : R.layout.notification_status_bar;
-        android.widget.RemoteViews rv = new android.widget.RemoteViews(getPackageName(), layout);
-        boolean night = isNightMode();
-        // style 3 不再自带深色底板，文字与图标跟随系统深浅色，不能一律压成白色。
-        boolean lightText = style == 1 || night;
-        int titleColor = lightText ? 0xF2FFFFFF : 0xF2111620;
-        int artistColor = lightText ? 0xB3FFFFFF : 0x8A111620;
-        int iconColor = lightText ? 0xCCFFFFFF : readableOnLight(ac);
-        rv.setTextColor(R.id.nsTitle, titleColor);
-        rv.setTextColor(R.id.nsArtist, artistColor);
-        rv.setTextViewText(R.id.nsTitle, title);
-        rv.setTextViewText(R.id.nsArtist, artist);
-        String lyric = currentLyricLine();
-        if (style != 3) {
-            rv.setTextViewText(R.id.nsLyric, lyric);
-            rv.setViewVisibility(R.id.nsLyric,
-                    (style != 2 && lyric.length() > 0)
-                            ? android.view.View.VISIBLE : android.view.View.GONE);
-        }
-        try {
-            rv.setTextColor(R.id.nsLyric, lightText ? 0x99FFFFFF : readableOnLight(ac));
-        } catch (Throwable t) {
-        }
-        int coverDp = style == 3 ? 64 : (style == 1 ? 56 : (expanded ? 64 : 48));
-        int coverSize = (int) (coverDp * getResources().getDisplayMetrics().density);
-        String url = s == null || s.picUrl == null ? "" : s.picUrl;
-        loadNotificationCover(url, ac, coverSize);
-        android.graphics.Bitmap cb = notifCoverBitmap;
-        if (cb == null) cb = IconFactory.defaultCover(ac, coverSize);
-        rv.setImageViewBitmap(R.id.nsCover, cb);
-        int prevDp = style == 3 ? 30 : (style == 1 ? 34 : (expanded ? 36 : 32));
-        int playDp = style == 3 ? 40 : (style == 1 ? 40 : (expanded ? 44 : 40));
-        int prevSize = (int) (prevDp * getResources().getDisplayMetrics().density);
-        int playSize = (int) (playDp * getResources().getDisplayMetrics().density);
-        rv.setImageViewBitmap(R.id.nsPrev,
-                style == 3
-                        ? IconFactory.icon(IconFactory.PREV, iconColor, prevSize)
-                        : IconFactory.iconGhost(IconFactory.PREV, iconColor, prevSize));
-        rv.setImageViewBitmap(R.id.nsNext,
-                style == 3
-                        ? IconFactory.icon(IconFactory.NEXT, iconColor, prevSize)
-                        : IconFactory.iconGhost(IconFactory.NEXT, iconColor, prevSize));
-        rv.setImageViewBitmap(R.id.nsPlay,
-                style == 3
-                        ? IconFactory.icon(isPlayRequested() ? IconFactory.PAUSE : IconFactory.PLAY,
-                        iconColor, playSize)
-                        : IconFactory.iconRound(isPlayRequested() ? IconFactory.PAUSE : IconFactory.PLAY,
-                        ac, playSize));
-        rv.setOnClickPendingIntent(R.id.nsPrev, servicePendingIntent(101, CMD_PREV));
-        rv.setOnClickPendingIntent(R.id.nsPlay, servicePendingIntent(102, CMD_TOGGLE));
-        rv.setOnClickPendingIntent(R.id.nsNext, servicePendingIntent(103, CMD_NEXT));
-        rv.setOnClickPendingIntent(R.id.nsRoot, openAppPendingIntent());
-        if (style == 3) {
-            int qSize = (int) (30 * getResources().getDisplayMetrics().density);
-            rv.setImageViewBitmap(R.id.nsQueue,
-                    IconFactory.icon(IconFactory.PLAYLIST, iconColor, qSize));
-            boolean fav = s != null && favStore != null && favStore.isFav(s.id);
-            rv.setImageViewBitmap(R.id.nsFav,
-                    IconFactory.heart(iconColor, qSize, fav));
-            rv.setOnClickPendingIntent(R.id.nsQueue, openAppPendingIntent());
-            rv.setOnClickPendingIntent(R.id.nsFav,
-                    servicePendingIntent(104, CMD_FAVORITE));
-            int duration = getDuration();
-            int position = Math.max(0, getPosition());
-            rv.setTextViewText(R.id.nsElapsed, formatNotificationTime(position));
-            rv.setTextViewText(R.id.nsDuration, formatNotificationTime(duration));
-            int subtle = lightText ? 0xB3FFFFFF : 0x8A111620;
-            rv.setTextColor(R.id.nsElapsed, subtle);
-            rv.setTextColor(R.id.nsDuration, subtle);
-        }
-        if (style == 0 || style == 3) {
-            int duration = getDuration();
-            if (duration > 0) {
-                int progress = (int) Math.min(1000L,
-                        Math.max(0L, (long) getPosition() * 1000L / duration));
-                rv.setViewVisibility(R.id.nsProgress, android.view.View.VISIBLE);
-                rv.setProgressBar(R.id.nsProgress, 1000, progress, false);
-            } else {
-                rv.setViewVisibility(R.id.nsProgress, android.view.View.GONE);
-            }
-        }
-        return rv;
-    }
-
-    /** 折叠态：封面 + 歌名/歌手 + 上一首/播放/下一首，不带底板。 */
-    private android.widget.RemoteViews buildCompactRemoteViews(int ac, Song s,
-                                                               String title, String artist) {
-        android.widget.RemoteViews rv = new android.widget.RemoteViews(
-                getPackageName(), R.layout.notification_status_compact);
-        boolean light = isNightMode();
-        rv.setTextColor(R.id.nsTitle, light ? 0xF2FFFFFF : 0xF2111620);
-        rv.setTextColor(R.id.nsArtist, light ? 0xB3FFFFFF : 0x8A111620);
-        rv.setTextViewText(R.id.nsTitle, title);
-        rv.setTextViewText(R.id.nsArtist, artist);
-        int iconColor = light ? 0xCCFFFFFF : readableOnLight(ac);
-        int density = (int) getResources().getDisplayMetrics().density;
-        int coverSize = 42 * density;
-        String url = s == null || s.picUrl == null ? "" : s.picUrl;
-        loadNotificationCover(url, ac, coverSize);
-        android.graphics.Bitmap cb = notifCoverBitmap;
-        if (cb == null) cb = IconFactory.defaultCover(ac, coverSize);
-        rv.setImageViewBitmap(R.id.nsCover, cb);
-        rv.setImageViewBitmap(R.id.nsPrev,
-                IconFactory.icon(IconFactory.PREV, iconColor, 18 * density));
-        rv.setImageViewBitmap(R.id.nsNext,
-                IconFactory.icon(IconFactory.NEXT, iconColor, 18 * density));
-        rv.setImageViewBitmap(R.id.nsPlay,
-                IconFactory.icon(isPlayRequested() ? IconFactory.PAUSE : IconFactory.PLAY,
-                        iconColor, 20 * density));
-        rv.setOnClickPendingIntent(R.id.nsPrev, servicePendingIntent(101, CMD_PREV));
-        rv.setOnClickPendingIntent(R.id.nsPlay, servicePendingIntent(102, CMD_TOGGLE));
-        rv.setOnClickPendingIntent(R.id.nsNext, servicePendingIntent(103, CMD_NEXT));
-        rv.setOnClickPendingIntent(R.id.nsRoot, openAppPendingIntent());
-        return rv;
-    }
-
-    private long notificationBlock;   // 布局自检结果缓存：0 未测，1 通过，-1 不通过
-    private int notificationCheckedLayout;
-
-    /** 用本进程的 LayoutInflater 试跑一次通知布局，失败就把整张卡让给原生样式。 */
-    private boolean canInflateNotification(int layout) {
-        if (notificationCheckedLayout == layout && notificationBlock != 0) {
-            return notificationBlock == 1;
-        }
-        boolean ok;
-        try {
-            android.view.LayoutInflater.from(this).inflate(layout, null);
-            ok = true;
-        } catch (Throwable t) {
-            YLog.log("notification inflate check: " + t);
-            ok = false;
-        }
-        notificationCheckedLayout = layout;
-        notificationBlock = ok ? 1 : -1;
-        return ok;
-    }
-
-    private String formatNotificationTime(int ms) {
-        int total = Math.max(0, ms / 1000);
-        return String.format(java.util.Locale.US, "%02d:%02d",
-                total / 60, total % 60);
-    }
-
-    private boolean isNightMode() {
-        try {
-            int mode = getResources().getConfiguration().uiMode
-                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
-            return mode == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    /** 把强调色压到在浅色玻璃上仍然清晰可读的亮度。 */
-    private static int readableOnLight(int color) {
-        int r = (color >> 16) & 0xFF, g = (color >> 8) & 0xFF, b = color & 0xFF;
-        double lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
-        if (lum <= 0.52) return color;
-        double k = 0.52 / lum;
-        r = (int) (r * k); g = (int) (g * k); b = (int) (b * k);
-        return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
     private PendingIntent servicePendingIntent(int request, String action) {
