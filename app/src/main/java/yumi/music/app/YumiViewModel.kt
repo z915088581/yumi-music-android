@@ -427,11 +427,9 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             val merged = withContext(Dispatchers.IO) {
                 CloudAccount.mergeSnapshots(ScopedLibraryData.read(ctx, id), result.account)
             }
-            val needPushProfile = merged.optLong("profileUpdated", 0L) >
-                result.account.optLong("profileUpdated", 0L) &&
-                listOf("nick", "avatar", "phone", "bio", "region", "prefs").any {
-                    merged.optString(it, "") != result.account.optString(it, "")
-                }
+            val needPushProfile = listOf("nick", "avatar", "phone", "bio", "region", "prefs").any {
+                merged.optString(it, "") != result.account.optString(it, "")
+            }
             if (generation != libraryGeneration) return@launch
             withContext(Dispatchers.IO) { ScopedLibraryData.apply(ctx, id, merged) }
             refreshLibrary()
