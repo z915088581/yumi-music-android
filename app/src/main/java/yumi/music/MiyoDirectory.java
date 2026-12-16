@@ -42,7 +42,7 @@ public class MiyoDirectory {
         } catch (Throwable ignored) {
         }
         // 本地同好不依赖服务器，未登录/断网也能搜到；与云端 profile 按 ID 去重。
-        List<JSONObject> bots = MiyoActivity.localBots();
+        List<JSONObject> bots = MiyoBots.localBots();
         for (int i = 0; i < bots.size(); i++) raw.add(bots.get(i));
 
         List<String> seen = new ArrayList<String>();
@@ -88,7 +88,7 @@ public class MiyoDirectory {
             MiyoUser u = saved.get(i);
             if (u != null && !seen.contains(u.id)) { seen.add(u.id); out.add(u); }
         }
-        List<JSONObject> bots = MiyoActivity.localBots();
+        List<JSONObject> bots = MiyoBots.localBots();
         for (int i = 0; i < bots.size(); i++) {
             MiyoUser u = fromJson(bots.get(i), false);
             if (u != null && !seen.contains(u.id)) { seen.add(u.id); out.add(u); }

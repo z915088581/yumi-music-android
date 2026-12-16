@@ -23,7 +23,7 @@ import android.widget.TextView;
  * v421：崩溃恢复弹窗。
  *
  * 运行在 AndroidManifest 中声明的 :crash 独立进程，所有界面用代码创建，
- * 不加载皮肤、不读取播放器状态、不依赖 MainActivity，尽量保证主程序崩溃时它仍然可用。
+ * 不加载皮肤、不读取播放器状态、不依赖主界面，尽量保证主程序崩溃时它仍然可用。
  */
 public class CrashActivity extends Activity {
 
@@ -205,7 +205,7 @@ public class CrashActivity extends Activity {
         restart.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 try {
-                    Intent i = new Intent(CrashActivity.this, SplashActivity.class);
+                    Intent i = new Intent(CrashActivity.this, yumi.music.app.YumiActivity.class);
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
                     startActivity(i);
                     finish();

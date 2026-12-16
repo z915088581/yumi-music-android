@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 沉浸风格：大圆角封面底 -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#FF222B34" />
-    <corners android:radius="26dp" />
-</shape>

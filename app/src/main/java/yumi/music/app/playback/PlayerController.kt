@@ -70,8 +70,6 @@ class PlayerController(context: Context) {
             binding = false
             bound = true
             runCatching { svc.setAppUiVisible(true) }
-            runCatching { svc.hideFloatWindow() }
-            runCatching { svc.hideFloatingWindow() }
             pendingEffect?.let { index ->
                 pendingEffect = null
                 runCatching { svc.applyEffect(index) }

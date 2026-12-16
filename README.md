@@ -1,6 +1,6 @@
-# YUMI MUSIC · Android 2.10.41
+# YUMI MUSIC · Android 2.10.42
 
-> 当前版本 **2.10.41** · [下载 APK](https://github.com/z915088581/yumi-music-android/releases/tag/v2.10.41)
+> 当前版本 **2.10.42** · [下载 APK](https://github.com/z915088581/yumi-music-android/releases/tag/v2.10.42)
 
 <p align="center">
   <img src="docs/preview/home.png" width="235" alt="首页" />
@@ -13,6 +13,13 @@
 </p>
 
 > 预览图按当前 Compose 主题与真实排版 1:1 绘制，用于展示界面结构；实际字体、玻璃折射与封面会因设备与歌曲不同。
+
+## 2.10.42 移除经典版旧界面（2026-12-16）
+
+- **彻底移除旧版经典界面**：删除旧版车机 `MainActivity`、WebView 主界面、旧悬浮主面板、旧主题/皮肤商店、旧播放页与所有旧版 Activity 入口
+- **清理旧版资源**：移除旧 layout、旧主题图、旧字体与 WebView / 贴纸 / 壁纸资产，仅保留 2.0 Compose 前端、共享播放后端与必要通知栏资源
+- **减小安装包**：去掉旧版 2.6 万行界面代码与冗余资源，APK 从约 44.6 MB 降至约 16.5 MB
+- **保留全部现有功能**：界面、播放、音源解灰、搜索、歌单、MIYO 广场与云同步逻辑不变
 
 ## 2.10.41 引导不挡操作、底栏动画与歌曲排序批量（2026-12-16）
 
@@ -181,7 +188,7 @@
 | 动效 | View 动画 | Compose 转场、列表增删动画、唱片匀速旋转、氛围光晕 |
 | 兼容性 | minSdk 17 / targetSdk 24 | minSdk 24 / targetSdk 35，按系统版本处理媒体服务与存储 |
 
-旧界面文件仍保留在仓库中（作为内部历史入口），但启动器、通知栏入口、开机自启全部指向新的 `app.YumiActivity`。
+旧版经典界面、WebView 资源与旧皮肤商店已在 2.10.42 中移除，启动器、通知栏入口、开机自启全部指向新的 `app.YumiActivity`。
 
 ## 紧凑布局（2.4.1，来自 PR #2）
 

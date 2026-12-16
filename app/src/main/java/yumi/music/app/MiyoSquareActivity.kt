@@ -82,7 +82,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import yumi.music.MiyoActivity
+import yumi.music.MiyoBots
 import yumi.music.MiyoDirectory
 import yumi.music.MiyoSocialStore
 import yumi.music.app.design.AmbientBackdrop
@@ -237,7 +237,7 @@ private val feedTexts = listOf(
 )
 
 private fun buildFeed(uid: String, nick: String, myPosts: List<FeedPost>): List<FeedPost> {
-    val bots = runCatching { MiyoActivity.localBots() }.getOrDefault(emptyList())
+    val bots = runCatching { MiyoBots.localBots() }.getOrDefault(emptyList())
     val out = ArrayList<FeedPost>()
     out.addAll(myPosts)
     for (i in bots.indices) {

@@ -121,51 +121,6 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- 旧版车机界面保留为内部历史入口，不再作为启动页 -->
-        <activity
-            android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
-            android:screenOrientation="unspecified"
-            android:launchMode="standard"
-            android:resizeableActivity="true"
-            android:supportsPictureInPicture="true"
-            android:exported="false" />
-
-        <activity
-            android:name=".SplashActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden"
-            android:screenOrientation="unspecified"
-            android:resizeableActivity="true"
-            android:supportsPictureInPicture="true"
-            android:theme="@style/YumiTheme"
-            android:exported="false" />
-
-        <activity
-            android:name=".AccountCenterActivity"
-            android:label="账号中心"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|keyboardHidden"
-            android:screenOrientation="unspecified"
-            android:resizeableActivity="true"
-            android:theme="@style/YumiTheme" />
-
-        <activity
-            android:name=".SkinMarketActivity"
-            android:label="在线皮肤商店"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|keyboardHidden"
-            android:screenOrientation="unspecified"
-            android:resizeableActivity="true"
-            android:theme="@style/YumiTheme" />
-
-        <activity
-            android:name=".YumiGalleryActivity"
-            android:label="全界面组件库"
-            android:exported="false"
-            android:screenOrientation="unspecified"
-            android:resizeableActivity="true"
-            android:theme="@style/YumiTheme" />
-
         <activity
             android:name=".app.MiyoSquareActivity"
             android:label="MIYO 广场"

@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 悬浮窗进度条填充 -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <gradient android:angle="0" android:startColor="#4FD9D9" android:endColor="#2FC6C6"/>
-    <corners android:radius="2dp"/>
-</shape>
