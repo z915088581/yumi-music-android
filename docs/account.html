@@ -110,9 +110,7 @@ button:disabled{opacity:.62;cursor:default;transform:none}
 
 <script>
 (function(){
-  var RELAY_BASE = "https://yumi-cloud.pages.dev";
-  var RELAY_USER = "yumi_qr_relay";
-  var RELAY_PASS = "YumiQrRelay#2026-9f4c2a7b";
+  var RELAY_BASE = "https://ntfy.sh";
 
   var params = new URLSearchParams(location.search || location.hash.replace(/^#/, ""));
   var sid = (params.get("sid") || "").trim();
@@ -227,33 +225,14 @@ button:disabled{opacity:.62;cursor:default;transform:none}
     return b64(concatBytes(concatBytes(iv, new Uint8Array(tagBuf)), ct));
   }
 
-  async function getToken(){
-    var r = await fetch(RELAY_BASE + "/api/auth/login", {
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({username:RELAY_USER, password:RELAY_PASS})
-    });
-    var data = await r.json().catch(function(){ return {}; });
-    if (!r.ok || !data.ok || !data.token) throw new Error("relay auth");
-    return data.token;
-  }
-
   async function upload(cipherText){
-    var token = await getToken();
-    var bodyStr = JSON.stringify({data:cipherText});
-    var bodyBytes = new TextEncoder().encode(bodyStr);
-    var path = encodeURIComponent("qr/" + sid + ".json");
-    var r = await fetch(RELAY_BASE + "/api/drive/file?path=" + path, {
-      method:"PUT",
-      headers:{
-        "Authorization":"Bearer " + token,
-        "Content-Type":"application/json; charset=utf-8",
-        "X-Total-Size":String(bodyBytes.length)
-      },
-      body:bodyBytes
+    var topic = "yumi-acc-" + encodeURIComponent(sid);
+    var r = await fetch(RELAY_BASE + "/" + topic, {
+      method:"POST",
+      headers:{"Content-Type":"text/plain; charset=UTF-8"},
+      body:cipherText
     });
-    var data = await r.json().catch(function(){ return {}; });
-    if (!r.ok || !data.ok) throw new Error(data.error || "relay upload");
+    if (!r.ok) throw new Error("relay upload " + r.status);
   }
 
   form.addEventListener("submit", async function(e){
