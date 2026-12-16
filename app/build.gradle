@@ -17,7 +17,7 @@ android {
         targetSdk 35
         // 历史版本包统一 999999，安装器才允许低版本覆盖；新旧由 versionName 判断
         versionCode 999999
-        versionName "2.10.49"
+        versionName "2.10.50"
     }
 
     // 开源仓库不提交签名文件：本地放置 yumi.keystore + keystore.properties 时走正式签名，
@@ -101,6 +101,10 @@ dependencies {
 
     // 分享海报上的下载二维码，纯本地生成，不依赖网络
     implementation 'com.google.zxing:core:3.5.3'
+    implementation 'androidx.camera:camera-core:1.4.1'
+    implementation 'androidx.camera:camera-camera2:1.4.1'
+    implementation 'androidx.camera:camera-lifecycle:1.4.1'
+    implementation 'androidx.camera:camera-view:1.4.1'
 
     debugImplementation 'androidx.compose.ui:ui-tooling'
 }

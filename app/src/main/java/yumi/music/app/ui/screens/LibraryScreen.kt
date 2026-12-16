@@ -1,6 +1,7 @@
 package yumi.music.app.ui.screens
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.CircularProgressIndicator
@@ -87,6 +89,7 @@ import yumi.music.app.design.glassClickable
 import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
+import yumi.music.app.scan.ScanActivity
 import yumi.music.app.playback.PlaybackUiState
 import yumi.music.app.ui.components.CoverArt
 import yumi.music.app.ui.components.EmptyState
@@ -969,6 +972,7 @@ private fun AuthDialog(
     onForgot: () -> Unit,
 ) {
     val c = yumiColors
+    val context = LocalContext.current
     var tab by remember(mode) { mutableIntStateOf(mode) }
     var identifier by remember { mutableStateOf("") }
     var nick by remember { mutableStateOf("") }
@@ -1116,6 +1120,40 @@ private fun AuthDialog(
                             radius = 10.dp,
                         )
                         .padding(horizontal = 2.dp, vertical = 4.dp),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(1.dp, c.hairline.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                    .liquidClickable(
+                        onClick = {
+                            onDismiss()
+                            context.startActivity(Intent(context, ScanActivity::class.java))
+                        },
+                        pressedScale = 0.96f,
+                        glow = 0.08f,
+                        radius = 14.dp,
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.QrCodeScanner,
+                    contentDescription = null,
+                    tint = c.accent,
+                    modifier = Modifier.size(19.dp),
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = "扫码连接：TV / 车机遥控器 · 车机账号登录码",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

@@ -664,7 +664,7 @@ fun SteeringPanel() {
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SectionCard(
-            "02",
+            "04",
             "方控",
             "协议、按键映射和调试提示合并在一张卡里；默认收起，点右侧展开。",
         ) {

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Wifi
 import yumi.music.app.ui.components.RoundIconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -65,6 +66,7 @@ import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.themeAccents
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
+import yumi.music.app.scan.ScanActivity
 import yumi.music.app.update.UpdateCheck
 import yumi.music.app.update.UpdateInfo
 import yumi.music.app.update.UpdateManager
@@ -261,9 +263,11 @@ fun StudioScreen(
             }
         }
 
+        item { ScanCard() }
+
         item { SteeringPanel() }
 
-        item { UpdateCard(number = "04") }
+        item { UpdateCard(number = "05") }
 
     }
 
@@ -649,6 +653,61 @@ private fun SettingCard(
         }
         Spacer(Modifier.height(14.dp))
         content()
+    }
+}
+
+@Composable
+private fun ScanCard() {
+    val c = yumiColors
+    val context = LocalContext.current
+    SettingCard(
+        number = "03",
+        title = "扫码连接",
+        desc = "扫描其他版本 YUMI 遥控器二维码，或账号中心的登录、注册、找回二维码。",
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(c.raised.copy(alpha = 0.55f))
+                .border(1.dp, c.hairline.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+                .liquidClickable(
+                    onClick = {
+                        context.startActivity(Intent(context, ScanActivity::class.java))
+                    },
+                    pressedScale = 0.97f,
+                    glow = 0.1f,
+                    radius = 18.dp,
+                )
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.QrCodeScanner,
+                contentDescription = null,
+                tint = c.accent,
+                modifier = Modifier.size(26.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "打开扫一扫",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = c.text,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "TV 遥控器 · 车机遥控器 · 车机账号登录码",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            YumiPill(text = "扫码", selected = true, onClick = {
+                context.startActivity(Intent(context, ScanActivity::class.java))
+            })
+        }
     }
 }
 
