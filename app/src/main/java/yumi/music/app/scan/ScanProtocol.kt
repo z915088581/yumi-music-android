@@ -1,6 +1,7 @@
 package yumi.music.app.scan
 
 import android.net.Uri
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -9,6 +10,12 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.Mac
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 /** 扫码后识别出的 YUMI 设备目标。 */
 sealed class ScanTarget {
@@ -25,7 +32,12 @@ sealed class ScanTarget {
         override val baseUrl: String,
         val action: String,
         val deviceCode: String,
-    ) : ScanTarget()
+        /** 云端中继会话：新版车机二维码会带 sid/s，跨网络时用加密中继授权。 */
+        val relayId: String = "",
+        val relaySecret: String = "",
+    ) : ScanTarget() {
+        val hasRelay: Boolean get() = relayId.isNotBlank() && relaySecret.isNotBlank()
+    }
 }
 
 data class HttpResult(val code: Int, val body: String)
@@ -102,7 +114,11 @@ object ScanProtocol {
                 else -> "login"
             }
             val deviceCode = uri.getQueryParameter("d").orEmpty()
-            return Result.success(ScanTarget.AccountBridge(origin, action, deviceCode))
+            val relayId = uri.getQueryParameter("sid").orEmpty().trim()
+            val relaySecret = uri.getQueryParameter("s").orEmpty().trim()
+            return Result.success(
+                ScanTarget.AccountBridge(origin, action, deviceCode, relayId, relaySecret),
+            )
         }
 
         // 2) 遥控码：逐个候选地址探测首页 HTML，兼容旧版根路径 / 新版 token 路径。
@@ -353,10 +369,10 @@ object ScanProtocol {
 
     // ---------------- 账号扫码桥 ----------------
 
-    fun submitAccount(base: String, params: Map<String, String>): AccountSubmitResult {
+    fun submitAccount(base: String, params: Map<String, String>, timeoutMs: Int = 22000): AccountSubmitResult {
         val body = params.entries.joinToString("&") { enc(it.key) + "=" + enc(it.value) }
         return try {
-            val res = httpRequest(base.trimEnd('/') + "/account/submit", "POST", body, 22000)
+            val res = httpRequest(base.trimEnd('/') + "/account/submit", "POST", body, timeoutMs)
             if (res.code !in 200..299) {
                 return AccountSubmitResult(false, "车机账号服务返回 HTTP ${res.code}，请重试")
             }
@@ -373,6 +389,127 @@ object ScanProtocol {
             }
         } catch (t: Throwable) {
             AccountSubmitResult(false, "连接车机失败：${t.message ?: "请检查是否在同一 Wi-Fi"}")
+        }
+    }
+
+    // ---------------- 跨网络云端中继 ----------------
+
+    private const val RELAY_BASE = "https://yumi-cloud.pages.dev"
+    private const val RELAY_USER = "yumi_qr_relay"
+    private const val RELAY_PASS = "YumiQrRelay#2026-9f4c2a7b"
+
+    @Volatile private var relayToken = ""
+    @Volatile private var relayTokenAt = 0L
+
+    private fun relayToken(force: Boolean): String {
+        val now = System.currentTimeMillis()
+        if (!force && relayToken.isNotEmpty() && now - relayTokenAt < 30 * 60 * 1000L) return relayToken
+        val payload = JSONObject().put("username", RELAY_USER).put("password", RELAY_PASS).toString()
+        val res = httpRaw(RELAY_BASE + "/api/auth/login", "POST", payload, emptyMap(), 9000)
+        if (res.code !in 200..299) throw IOException("云端服务返回 HTTP ${res.code}")
+        val obj = JSONObject(res.body)
+        if (!obj.optBoolean("ok")) {
+            throw IOException(obj.optString("error", "云端授权服务暂不可用"))
+        }
+        val token = obj.optString("token")
+        if (token.isBlank()) throw IOException("云端授权令牌为空")
+        relayToken = token
+        relayTokenAt = now
+        return token
+    }
+
+    private fun relayPut(path: String, json: String, token: String): HttpResult {
+        val encoded = URLEncoder.encode(path, "UTF-8")
+        val headers = mapOf(
+            "Authorization" to "Bearer $token",
+            "X-Total-Size" to json.toByteArray(Charsets.UTF_8).size.toString(),
+        )
+        return httpRaw(RELAY_BASE + "/api/drive/file?path=" + encoded, "PUT", json, headers, 12000)
+    }
+
+    private fun httpRaw(
+        url: String,
+        method: String,
+        body: String?,
+        headers: Map<String, String>,
+        timeoutMs: Int,
+    ): HttpResult {
+        val conn = (URL(url).openConnection() as HttpURLConnection)
+        try {
+            conn.requestMethod = method
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = timeoutMs
+            conn.instanceFollowRedirects = false
+            conn.useCaches = false
+            conn.setRequestProperty("User-Agent", UA)
+            conn.setRequestProperty("Accept", "application/json")
+            conn.setRequestProperty("Connection", "close")
+            for ((k, v) in headers) conn.setRequestProperty(k, v)
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                val bytes = body.toByteArray(Charsets.UTF_8)
+                conn.setFixedLengthStreamingMode(bytes.size)
+                conn.outputStream.use { it.write(bytes) }
+            }
+            val code = conn.responseCode
+            val stream: InputStream? = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.use { readLimited(it, 160 * 1024) }.orEmpty()
+            return HttpResult(code, text)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun encryptRelay(secret: String, plain: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(secret.toByteArray(Charsets.UTF_8))
+        val encKey = SecretKeySpec(digest.copyOfRange(0, 16), "AES")
+        val macKey = SecretKeySpec(digest.copyOfRange(16, 32), "HmacSHA256")
+        val iv = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+        cipher.init(Cipher.ENCRYPT_MODE, encKey, IvParameterSpec(iv))
+        val ct = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(macKey)
+        mac.update(iv)
+        mac.update(ct)
+        val tag = mac.doFinal()
+        return Base64.encodeToString(iv + tag + ct, Base64.NO_WRAP)
+    }
+
+    fun submitAccountRelay(
+        relayId: String,
+        relaySecret: String,
+        params: Map<String, String>,
+    ): AccountSubmitResult {
+        if (!Regex("[A-Za-z0-9_-]{4,40}").matches(relayId) || relaySecret.length < 8) {
+            return AccountSubmitResult(false, "二维码中继参数无效，请在车机上刷新二维码后重新扫描")
+        }
+        return try {
+            val payload = JSONObject().put("v", 1)
+            for ((k, v) in params) {
+                if (k == "act" || v.isNotBlank()) payload.put(k, v)
+            }
+            val cipherText = encryptRelay(relaySecret, payload.toString())
+            val envelope = JSONObject()
+                .put("v", 1)
+                .put("sid", relayId)
+                .put("data", cipherText)
+                .put("ts", System.currentTimeMillis() / 1000L)
+                .toString()
+            val filePath = "qr/$relayId.json"
+            var res = relayPut(filePath, envelope, relayToken(force = false))
+            if (res.code == 401) res = relayPut(filePath, envelope, relayToken(force = true))
+            if (res.code !in 200..299) {
+                return AccountSubmitResult(false, "云端授权失败（HTTP ${res.code}），请检查网络后重试")
+            }
+            val obj = runCatching { JSONObject(res.body) }.getOrNull()
+            if (obj != null && obj.has("ok") && !obj.optBoolean("ok")) {
+                return AccountSubmitResult(false, obj.optString("error", "云端授权失败，请重试"))
+            }
+            AccountSubmitResult(true, "授权已通过 YUMI 云加密发送，车机将在几秒内自动登录并同步账号。")
+        } catch (t: Throwable) {
+            AccountSubmitResult(false, "云端授权失败：${t.message ?: "请检查网络连接"}")
         }
     }
 

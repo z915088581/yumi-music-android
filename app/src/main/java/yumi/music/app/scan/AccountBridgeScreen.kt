@@ -74,6 +74,7 @@ internal fun AccountBridgeScreen(
     }
 
     val action = target.action
+    val relayMode = target.hasRelay
     var u by remember(target) { mutableStateOf(if (action == "login") activeId else "") }
     var n by remember(target) { mutableStateOf("") }
     var p by remember(target) { mutableStateOf(if (action == "login") savedPwd else "") }
@@ -131,7 +132,23 @@ internal fun AccountBridgeScreen(
         busy = true
         result = null
         scope.launch {
-            val res = withContext(Dispatchers.IO) { ScanProtocol.submitAccount(target.baseUrl, params) }
+            val res = withContext(Dispatchers.IO) {
+                if (relayMode) {
+                    val relayed = ScanProtocol.submitAccountRelay(target.relayId, target.relaySecret, params)
+                    if (relayed.ok) relayed else {
+                        val lanBase = target.baseUrl.trimEnd('/')
+                        if (lanBase.startsWith("http://") && !lanBase.contains("pages.dev")) {
+                            val lan = ScanProtocol.submitAccount(lanBase, params, 9000)
+                            if (lan.ok) lan else AccountSubmitResult(
+                                false,
+                                relayed.message + "；同一 Wi-Fi 直连车机也未成功。",
+                            )
+                        } else relayed
+                    }
+                } else {
+                    ScanProtocol.submitAccount(target.baseUrl, params)
+                }
+            }
             result = res
             busy = false
         }
@@ -149,7 +166,7 @@ internal fun AccountBridgeScreen(
             Spacer(Modifier.height(10.dp))
             ScanTopBar(
                 title = title,
-                subtitle = "YUMI 账号中心 · ${hostLabel(target.baseUrl)}",
+                subtitle = if (relayMode) "YUMI 云中继授权 · 跨网络可用" else "YUMI 账号中心 · ${hostLabel(target.baseUrl)}",
                 onBack = onBack,
                 onClose = onClose,
             )
@@ -178,7 +195,7 @@ internal fun AccountBridgeScreen(
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = if (action == "recover") "密码已重置，车机已登录" else "车机已成功登录",
+                            text = if (relayMode) "授权已发送" else if (action == "recover") "密码已重置，车机已登录" else "车机已成功登录",
                             style = MaterialTheme.typography.titleLarge,
                             color = c.text,
                             fontWeight = FontWeight.SemiBold,
@@ -193,7 +210,7 @@ internal fun AccountBridgeScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "现在可以关闭手机页面，直接到车机上操作。",
+                            text = if (relayMode) "车机收到加密授权后会自动登录并同步账号，现在可以关闭手机页面。" else "现在可以关闭手机页面，直接到车机上操作。",
                             style = MaterialTheme.typography.bodySmall,
                             color = c.textFaint,
                             textAlign = TextAlign.Center,
@@ -259,6 +276,31 @@ internal fun AccountBridgeScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = "已读取本机账号 ${savedNick.ifBlank { activeId }}（ID $activeId）的登录信息，确认后会同步登录车机。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = c.textDim,
+                                )
+                            }
+                        }
+                        if (relayMode) {
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(c.accent.copy(alpha = 0.10f))
+                                    .border(1.dp, c.accent.copy(alpha = 0.24f), RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(7.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(c.accent),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "已启用跨网络授权：账号内容会端到端加密后经 YUMI 云中继发给车机，不需要和车机在同一个 Wi-Fi。",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = c.textDim,
                                 )
@@ -386,7 +428,10 @@ internal fun AccountBridgeScreen(
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = "仅向同一 Wi-Fi / 热点下的 YUMI 设备发送账号信息；登录成功后车机会自动同步账号。",
+                            text = if (relayMode)
+                                "通过 YUMI 云端加密中继发送账号信息，跨网络也可完成授权；登录成功后车机会自动同步账号。"
+                            else
+                                "仅向同一 Wi-Fi / 热点下的 YUMI 设备发送账号信息；登录成功后车机会自动同步账号。",
                             style = MaterialTheme.typography.labelSmall,
                             color = c.textFaint,
                             textAlign = TextAlign.Center,
