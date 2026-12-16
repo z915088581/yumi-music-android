@@ -1247,7 +1247,8 @@ public class CloudAccount {
         long lt = local.optLong("profileUpdated", 0L);
         long rt = remote.optLong("profileUpdated", remote.optLong("updated", 0L));
         boolean localNewer = lt > 0 && lt >= rt;
-        String pick = localNewer ? (lv.length() > 0 ? lv : rv) : (rv.length() > 0 ? rv : lv);
+        // 较新的一端即使把字段清空（解绑手机号/清空简介/移除头像）也必须生效。
+        String pick = localNewer ? lv : (rv.length() > 0 ? rv : lv);
         try { out.put(key, pick); } catch (Throwable ignored) { }
     }
 
@@ -2220,32 +2221,44 @@ public class CloudAccount {
                 a.put("bioPub", bio);
             }
             // v357：绑定手机号后可用手机号登录；公开桶只存号码哈希和掩码。
-            if (rawPhone != null && rawPhone.trim().length() > 0) {
-                String phone = normalizePhone(rawPhone);
-                if (phone.length() == 0) {
+            // rawPhone 为 null 表示不改手机号，空字符串表示解绑清空。
+            if (rawPhone != null) {
+                String rawPhoneTrim = rawPhone.trim();
+                String phone = rawPhoneTrim.length() == 0 ? "" : normalizePhone(rawPhoneTrim);
+                if (rawPhoneTrim.length() > 0 && phone.length() == 0) {
                     r.status = INVALID_PHONE;
                     r.message = "请输入 11 位手机号";
                     return r;
                 }
-                String pkey = phoneKey(phone);
                 JSONObject phones = root.optJSONObject("phones");
                 if (phones == null) phones = new JSONObject();
                 String oldKey = a.optString("phoneHash", "");
-                String owner = phones.optString(pkey, "");
-                if (owner.length() > 0 && !owner.equals(uid)) {
-                    r.status = PHONE_TAKEN;
-                    r.message = "这个手机号已绑定其他云账号";
-                    return r;
+                if (phone.length() == 0) {
+                    if (oldKey.length() > 0 && uid.equals(phones.optString(oldKey, ""))) {
+                        phones.remove(oldKey);
+                    }
+                    a.remove("phoneHash");
+                    a.remove("phoneMask");
+                    root.put("phones", phones);
+                    data.put("phone", "");
+                } else {
+                    String pkey = phoneKey(phone);
+                    String owner = phones.optString(pkey, "");
+                    if (owner.length() > 0 && !owner.equals(uid)) {
+                        r.status = PHONE_TAKEN;
+                        r.message = "这个手机号已绑定其他云账号";
+                        return r;
+                    }
+                    if (oldKey.length() > 0 && !oldKey.equals(pkey)
+                            && uid.equals(phones.optString(oldKey, ""))) {
+                        phones.remove(oldKey);
+                    }
+                    phones.put(pkey, uid);
+                    a.put("phoneHash", pkey);
+                    a.put("phoneMask", maskPhone(phone));
+                    root.put("phones", phones);
+                    data.put("phone", phone);
                 }
-                if (oldKey.length() > 0 && !oldKey.equals(pkey)
-                        && uid.equals(phones.optString(oldKey, ""))) {
-                    phones.remove(oldKey);
-                }
-                phones.put(pkey, uid);
-                a.put("phoneHash", pkey);
-                a.put("phoneMask", maskPhone(phone));
-                root.put("phones", phones);
-                data.put("phone", phone);
             }
             data.put("id", uid);
             data.put("profileUpdated", System.currentTimeMillis());

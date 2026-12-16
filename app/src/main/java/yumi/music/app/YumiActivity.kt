@@ -134,6 +134,11 @@ class YumiActivity : ComponentActivity() {
         vm.player.refresh()
     }
 
+    override fun onResume() {
+        super.onResume()
+        vm.refreshCloudOnResume()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (SwcRuntime.onKeyEvent(event)) return true
         return super.dispatchKeyEvent(event)

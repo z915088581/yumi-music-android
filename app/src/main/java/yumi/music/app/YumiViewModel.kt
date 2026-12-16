@@ -240,6 +240,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     private val _guideActions = MutableStateFlow<Set<String>>(emptySet())
     val guideActions: StateFlow<Set<String>> = _guideActions.asStateFlow()
     private var cloudSyncJob: Job? = null
+    private var cloudPullJob: Job? = null
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
@@ -303,6 +304,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         if (next == Tab.Library) {
             refreshLibrary()
             if (!_account.value.busy) _account.value = readAccountState().copy(message = _account.value.message)
+            pullCloudIfPossible()
         }
     }
 
@@ -405,12 +407,18 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- 云端多端同步 ----------------
 
+    /** 回到前台或进入「我的」时拉一次云端，账号资料/歌单/收藏一起刷新。 */
+    fun refreshCloudOnResume() {
+        pullCloudIfPossible()
+    }
+
     private fun pullCloudIfPossible() {
         val id = _account.value.id
         if (!_account.value.loggedIn || id.isBlank() || cloudSessionPwd.isBlank()) return
         val pwd = cloudSessionPwd
         val generation = libraryGeneration
-        viewModelScope.launch {
+        cloudPullJob?.cancel()
+        cloudPullJob = viewModelScope.launch {
             val ctx = getApplication<Application>()
             val result = withContext(Dispatchers.IO) {
                 runCatching { CloudAccount.login(ctx, id, pwd) }.getOrNull()
@@ -423,6 +431,9 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) { ScopedLibraryData.apply(ctx, id, merged) }
             refreshLibrary()
             refreshTrash()
+            if (_account.value.id == id) {
+                _account.value = readAccountState().copy(message = _account.value.message)
+            }
         }
     }
 
@@ -704,7 +715,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                         newPwdOrEmpty,
                         n,
                         avatarValue,
-                        p.ifBlank { null },
+                        p,
                         bio.trim(),
                     )
                 }.getOrElse {
@@ -716,13 +727,14 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (!request.isCurrent) return@launch
             if (!result.isOk) {
-                // 云端桶满/网络失败时，至少把头像和资料落在本机，不能点了没反应。
-                saveLocalProfile(id, n, avatarValue, bio.trim(), _account.value.phone)
+                // 云端桶满/网络失败时，至少把头像和资料落在本机，并稍后自动重试推送。
+                saveLocalProfile(id, n, avatarValue, bio.trim(), p)
                 _account.value = readAccountState().copy(
                     busy = false,
                     message = "资料已保存到本机；云端同步失败：" +
                         result.message.ifBlank { "请稍后重试" },
                 )
+                scheduleCloudSync(3000L)
                 return@launch
             }
             // A profile reply contains the server's stale library; never replay it over local edits.
@@ -733,6 +745,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             ctx.getSharedPreferences("yumi_account", Context.MODE_PRIVATE).edit()
                 .putString("pwd", sha256(pwd)).apply()
             _account.value = readAccountState().copy(message = "个人资料已更新")
+            scheduleCloudSync(1200L)
             _messages.tryEmit(
                 if (newPwdOrEmpty.isNotEmpty()) "资料与密码已更新" else "个人资料已更新",
             )

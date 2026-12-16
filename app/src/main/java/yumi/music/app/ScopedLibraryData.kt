@@ -23,6 +23,12 @@ internal object ScopedLibraryData {
             val cover = playlists.coverOf(name)
             if (!cover.isNullOrEmpty()) covers.put(name, cover)
         }
+        val acct = context.getSharedPreferences("yumi_acct_$owner", Context.MODE_PRIVATE)
+        val session = context.getSharedPreferences("yumi_account", Context.MODE_PRIVATE)
+        val nick = session.getString("nick_$owner", "").orEmpty()
+            .ifBlank { acct.getString("nick", "").orEmpty() }
+        val avatar = session.getString("avatar_$owner", "").orEmpty()
+            .ifBlank { acct.getString("avatar", "").orEmpty() }
         return JSONObject()
             .put("fav", pref("yumi_favs"))
             .put("recent", pref("yumi_recent"))
@@ -36,6 +42,13 @@ internal object ScopedLibraryData {
             .put("plCovers", covers.toString())
             .put("trash", TrashStore(context, owner).exportJson())
             .put("social", yumi.music.MiyoSocialStore.exportSnapshot(context, owner).toString())
+            .put("nick", nick)
+            .put("avatar", avatar)
+            .put("phone", acct.getString("phone", "").orEmpty())
+            .put("bio", acct.getString("bio", "").orEmpty())
+            .put("region", acct.getString("region", "").orEmpty())
+            .put("prefs", acct.getString("prefs", "").orEmpty())
+            .put("profileUpdated", acct.getLong("profile_updated", 0L))
     }
 
     fun apply(context: Context, owner: String, snapshot: JSONObject) {
@@ -68,5 +81,37 @@ internal object ScopedLibraryData {
             if (covers.has(name)) ed.putString("cover_$name", covers.optString(name))
         }
         ed.apply()
+
+        // 账号资料与头像一起写入本地账号桶，另一端修改后拉取即可立即刷新「我的」页。
+        if (snapshot.has("nick") || snapshot.has("avatar") || snapshot.has("phone")
+            || snapshot.has("bio") || snapshot.has("region") || snapshot.has("prefs")
+            || snapshot.has("profileUpdated")
+        ) {
+            val nick = snapshot.optString("nick", "")
+            val avatar = snapshot.optString("avatar", "")
+            val phone = snapshot.optString("phone", "")
+            val bio = snapshot.optString("bio", "")
+            val region = snapshot.optString("region", "")
+            val prefsValue = snapshot.optString("prefs", "")
+            val ts = snapshot.optLong("profileUpdated", 0L)
+            val acctEditor = context.getSharedPreferences("yumi_acct_$owner", Context.MODE_PRIVATE).edit()
+            if (snapshot.has("nick")) acctEditor.putString("nick", nick)
+            if (snapshot.has("avatar")) acctEditor.putString("avatar", avatar)
+            if (snapshot.has("phone")) acctEditor.putString("phone", phone)
+            if (snapshot.has("bio")) acctEditor.putString("bio", bio)
+            if (snapshot.has("region")) acctEditor.putString("region", region)
+            if (snapshot.has("prefs")) acctEditor.putString("prefs", prefsValue)
+            if (ts > 0L) acctEditor.putLong("profile_updated", ts)
+            acctEditor.apply()
+
+            val sessionEditor = context.getSharedPreferences("yumi_account", Context.MODE_PRIVATE).edit()
+            if (snapshot.has("nick")) {
+                sessionEditor.putString("nick", nick)
+                sessionEditor.putString("nick_$owner", nick)
+            }
+            if (snapshot.has("avatar")) sessionEditor.putString("avatar_$owner", avatar)
+            if (ts > 0L) sessionEditor.putLong("profile_updated_$owner", ts)
+            sessionEditor.apply()
+        }
     }
 }
