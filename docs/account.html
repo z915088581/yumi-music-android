@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#eff7f6">
+<title>YUMI MUSIC CAR · 安全授权</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;min-height:100%}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;
+  color:#10261f;
+  background:
+    radial-gradient(900px 520px at 88% -8%,rgba(11,143,106,.17),transparent 62%),
+    radial-gradient(760px 520px at -12% 18%,rgba(49,132,255,.13),transparent 60%),
+    radial-gradient(620px 480px at 55% 108%,rgba(255,193,120,.14),transparent 64%),
+    #eff7f6;
+  min-height:100vh;min-height:100dvh;
+  padding:max(22px,env(safe-area-inset-top)) 16px max(26px,env(safe-area-inset-bottom));
+  display:flex;align-items:flex-start;justify-content:center;
+}
+.wrap{width:100%;max-width:430px}
+.brand{display:flex;align-items:center;justify-content:space-between;padding:2px 4px 14px}
+.brand-left{display:flex;align-items:center;gap:10px}
+.logo{width:34px;height:34px;border-radius:11px;background:linear-gradient(145deg,#12a57c,#08775a);
+  box-shadow:0 6px 16px rgba(11,143,106,.28);display:flex;align-items:center;justify-content:center}
+.logo i{display:block;width:13px;height:13px;border-radius:50%;border:3px solid rgba(255,255,255,.96);border-right-color:transparent;transform:rotate(-35deg)}
+.brand-name{font-size:13px;font-weight:800;letter-spacing:1.6px;color:#123c31}
+.brand-sub{font-size:10px;color:#6c8490;letter-spacing:.4px;margin-top:2px}
+.pill{font-size:10.5px;font-weight:700;color:#08775a;background:rgba(11,143,106,.1);border:1px solid rgba(11,143,106,.18);
+  padding:6px 10px;border-radius:999px;white-space:nowrap}
+.card{
+  width:100%;background:rgba(255,255,255,.78);
+  -webkit-backdrop-filter:blur(26px) saturate(165%);backdrop-filter:blur(26px) saturate(165%);
+  border:1px solid rgba(255,255,255,.9);border-radius:26px;
+  box-shadow:0 20px 50px rgba(16,38,31,.11),0 2px 8px rgba(16,38,31,.04);
+  padding:24px 20px 20px;
+}
+h1{font-size:24px;line-height:1.25;margin:0 0 7px;letter-spacing:-.3px;font-weight:800}
+.sub{font-size:13px;line-height:1.65;color:#52677a;margin:0 0 18px}
+.field{margin-top:14px}
+.field:first-of-type{margin-top:0}
+label{display:block;font-size:12px;font-weight:650;color:#52677a;margin:0 0 6px 2px}
+.input{
+  width:100%;height:50px;border:1px solid rgba(16,70,58,.12);border-radius:14px;
+  background:rgba(244,250,249,.9);padding:0 14px;font-size:16px;color:#10261f;outline:none;
+  transition:border-color .18s,background .18s,box-shadow .18s;font-family:inherit;
+}
+.input:focus{border-color:#0b8f6a;background:#fff;box-shadow:0 0 0 3px rgba(11,143,106,.1)}
+.input[readonly]{background:#edf5f4;color:#52677a}
+button{width:100%;height:52px;border:0;border-radius:15px;color:#fff;font-size:16.5px;font-weight:750;
+  margin-top:20px;cursor:pointer;font-family:inherit;
+  background:linear-gradient(135deg,#12a57c,#08735a);
+  box-shadow:0 10px 22px rgba(11,143,106,.25);transition:transform .12s,opacity .18s}
+button:active{transform:scale(.985)}
+button:disabled{opacity:.62;cursor:default;transform:none}
+.tip{font-size:11.5px;color:#748994;line-height:1.7;margin-top:16px;padding-top:14px;border-top:1px solid rgba(16,70,58,.08)}
+.tip b{color:#3b5a54;font-weight:650}
+.status{margin-top:14px;font-size:12.5px;line-height:1.6;border-radius:13px;padding:11px 13px;display:none}
+.status.show{display:block}
+.status.err{background:#fff1ef;border:1px solid #ffd4cf;color:#b3261e}
+.result{padding:6px 2px 2px;text-align:center}
+.result-icon{width:58px;height:58px;border-radius:50%;margin:0 auto 14px;display:flex;align-items:center;justify-content:center;background:rgba(11,143,106,.12)}
+.result-icon svg{width:28px;height:28px}
+.result h1{font-size:21px}
+.result .sub{margin-bottom:0}
+.bad{color:#b3261e}
+.hidden{display:none!important}
+@media (max-width:360px){.card{padding:20px 16px 17px}.brand-sub{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">
+    <div class="brand-left">
+      <div class="logo"><i></i></div>
+      <div>
+        <div class="brand-name">YUMI MUSIC CAR</div>
+        <div class="brand-sub">手机跨网络安全授权</div>
+      </div>
+    </div>
+    <div class="pill">端到端加密</div>
+  </div>
+
+  <div class="card" id="card">
+    <div id="loading"><h1>正在准备…</h1><p class="sub">正在校验二维码会话，请稍候。</p></div>
+
+    <form id="form" class="hidden" autocomplete="off">
+      <h1 id="title"></h1>
+      <p class="sub" id="desc"></p>
+      <div id="fields"></div>
+      <div class="status err" id="status"></div>
+      <button type="submit" id="submit"></button>
+      <div class="tip"><b>安全说明：</b>账号信息仅在本机加密，只有发起二维码的车机才能解密；任意网络均可使用，无需手机与车机连接同一 Wi-Fi。</div>
+    </form>
+
+    <div id="done" class="hidden result">
+      <div class="result-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#0b8f6a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.2 4.2L19 7"/></svg></div>
+      <h1>已安全提交到车机</h1>
+      <p class="sub">车机正在自动完成登录并同步收藏、歌单与播放记录。<br>请返回车机查看，本页面可以关闭。</p>
+    </div>
+
+    <div id="fatal" class="hidden">
+      <h1 class="bad">二维码无效或已过期</h1>
+      <p class="sub">请在车机上点击「刷新二维码」，再用手机重新扫码。</p>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  var RELAY_BASE = "https://yumi-cloud.pages.dev";
+  var RELAY_USER = "yumi_qr_relay";
+  var RELAY_PASS = "YumiQrRelay#2026-9f4c2a7b";
+
+  var params = new URLSearchParams(location.search || location.hash.replace(/^#/, ""));
+  var sid = (params.get("sid") || "").trim();
+  var secret = (params.get("s") || "").trim();
+  var act = (params.get("act") || "login").trim();
+  var deviceCode = (params.get("d") || "").trim();
+  if (act !== "register" && act !== "recover") act = "login";
+
+  var $ = function(id){ return document.getElementById(id); };
+  var form = $("form"), loading = $("loading"), done = $("done"), fatal = $("fatal");
+  var statusBox = $("status"), submitBtn = $("submit");
+
+  function failFatal(){
+    loading.classList.add("hidden");
+    form.classList.add("hidden");
+    done.classList.add("hidden");
+    fatal.classList.remove("hidden");
+  }
+
+  if (!/^[a-zA-Z0-9]{6,40}$/.test(sid) || secret.length < 8 || !window.crypto || !crypto.subtle) {
+    failFatal();
+    return;
+  }
+
+  var copy = {
+    login: {
+      title: "登录云账号",
+      desc: "输入 8 位云账号 ID 或已绑定的 11 位手机号，车机将自动登录并同步收藏、歌单与最近播放。",
+      button: "登录并同步到车机"
+    },
+    register: {
+      title: "创建云账号",
+      desc: "设置昵称与密码，车机将自动创建云账号、完成登录并开始云同步。",
+      button: "创建账号并登录"
+    },
+    recover: {
+      title: "扫码找回账号",
+      desc: "凭车机识别码重置密码，车机将自动用新密码重新登录。",
+      button: "重置密码并找回"
+    }
+  }[act];
+
+  $("title").textContent = copy.title;
+  $("desc").textContent = copy.desc;
+  submitBtn.textContent = copy.button;
+
+  function addField(labelText, attrs){
+    var wrap = document.createElement("div");
+    wrap.className = "field";
+    var label = document.createElement("label");
+    label.textContent = labelText;
+    var input = document.createElement("input");
+    input.className = "input";
+    for (var k in attrs) {
+      if (Object.prototype.hasOwnProperty.call(attrs, k)) input.setAttribute(k, attrs[k]);
+    }
+    wrap.appendChild(label);
+    wrap.appendChild(input);
+    $("fields").appendChild(wrap);
+    return input;
+  }
+
+  var uInput, nInput, pInput, p2Input, dInput;
+  if (act === "register") {
+    nInput = addField("昵称（最多 20 个字符）", {name:"n", maxlength:"20", placeholder:"输入昵称", autocomplete:"nickname"});
+    pInput = addField("设置密码（至少 4 位）", {name:"p", type:"password", placeholder:"输入密码", autocomplete:"new-password"});
+    p2Input = addField("确认密码", {name:"p2", type:"password", placeholder:"再次输入密码", autocomplete:"new-password"});
+  } else if (act === "recover") {
+    if (deviceCode) {
+      dInput = addField("车机识别码", {name:"d", value:deviceCode, readonly:"readonly"});
+    } else {
+      dInput = addField("车机识别码", {name:"d", placeholder:"输入车机上的识别码"});
+    }
+    pInput = addField("新密码（至少 4 位）", {name:"p", type:"password", placeholder:"输入新密码", autocomplete:"new-password"});
+    p2Input = addField("确认新密码", {name:"p2", type:"password", placeholder:"再次输入新密码", autocomplete:"new-password"});
+  } else {
+    uInput = addField("云账号 ID / 绑定手机号", {name:"u", inputmode:"numeric", maxlength:"11", placeholder:"8 位 ID 或 11 位手机号", autocomplete:"username"});
+    pInput = addField("登录密码", {name:"p", type:"password", placeholder:"输入登录密码", autocomplete:"current-password"});
+  }
+
+  function showError(msg){
+    statusBox.textContent = msg;
+    statusBox.classList.add("show");
+  }
+  function clearError(){
+    statusBox.classList.remove("show");
+    statusBox.textContent = "";
+  }
+
+  function b64(bytes){
+    var s = "";
+    for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    return btoa(s);
+  }
+  function concatBytes(a, b){
+    var out = new Uint8Array(a.length + b.length);
+    out.set(a, 0);
+    out.set(b, a.length);
+    return out;
+  }
+
+  async function encryptPayload(payload){
+    var enc = new TextEncoder();
+    var digest = await crypto.subtle.digest("SHA-256", enc.encode(secret));
+    var hash = new Uint8Array(digest);
+    var aesKey = await crypto.subtle.importKey("raw", hash.slice(0, 16), {name:"AES-CBC"}, false, ["encrypt"]);
+    var hmacKey = await crypto.subtle.importKey("raw", hash.slice(16, 32), {name:"HMAC", hash:"SHA-256"}, false, ["sign"]);
+    var iv = crypto.getRandomValues(new Uint8Array(16));
+    var ctBuf = await crypto.subtle.encrypt({name:"AES-CBC", iv:iv}, aesKey, enc.encode(JSON.stringify(payload)));
+    var ct = new Uint8Array(ctBuf);
+    var tagBuf = await crypto.subtle.sign("HMAC", hmacKey, concatBytes(iv, ct));
+    return b64(concatBytes(concatBytes(iv, new Uint8Array(tagBuf)), ct));
+  }
+
+  async function getToken(){
+    var r = await fetch(RELAY_BASE + "/api/auth/login", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({username:RELAY_USER, password:RELAY_PASS})
+    });
+    var data = await r.json().catch(function(){ return {}; });
+    if (!r.ok || !data.ok || !data.token) throw new Error("relay auth");
+    return data.token;
+  }
+
+  async function upload(cipherText){
+    var token = await getToken();
+    var bodyStr = JSON.stringify({data:cipherText});
+    var bodyBytes = new TextEncoder().encode(bodyStr);
+    var path = encodeURIComponent("qr/" + sid + ".json");
+    var r = await fetch(RELAY_BASE + "/api/drive/file?path=" + path, {
+      method:"PUT",
+      headers:{
+        "Authorization":"Bearer " + token,
+        "Content-Type":"application/json; charset=utf-8",
+        "X-Total-Size":String(bodyBytes.length)
+      },
+      body:bodyBytes
+    });
+    var data = await r.json().catch(function(){ return {}; });
+    if (!r.ok || !data.ok) throw new Error(data.error || "relay upload");
+  }
+
+  form.addEventListener("submit", async function(e){
+    e.preventDefault();
+    clearError();
+    var payload = {act:act};
+    if (act === "login") {
+      var u = (uInput.value || "").trim();
+      var p = pInput.value || "";
+      if (!/^\d{8}$/.test(u) && !/^\d{11}$/.test(u)) return showError("请输入 8 位云账号 ID，或已绑定的 11 位手机号");
+      if (p.length < 4) return showError("密码至少 4 位");
+      payload.u = u; payload.p = p;
+    } else if (act === "register") {
+      var n = (nInput.value || "").trim();
+      var p = pInput.value || "";
+      var p2 = p2Input.value || "";
+      if (!n) return showError("请输入昵称");
+      if (Array.from(n).length > 20) return showError("昵称最多 20 个字符");
+      if (p.length < 4) return showError("密码至少 4 位");
+      if (p !== p2) return showError("两次输入的密码不一致");
+      payload.n = n; payload.p = p; payload.p2 = p2;
+    } else {
+      var d = (dInput.value || "").trim();
+      var p = pInput.value || "";
+      var p2 = p2Input.value || "";
+      if (!d) return showError("缺少车机识别码，请回到车机刷新二维码");
+      if (p.length < 4) return showError("新密码至少 4 位");
+      if (p !== p2) return showError("两次输入的密码不一致");
+      payload.d = d; payload.p = p; payload.p2 = p2;
+    }
+
+    submitBtn.disabled = true;
+    var oldLabel = submitBtn.textContent;
+    submitBtn.textContent = "正在加密提交…";
+    try {
+      var cipher = await encryptPayload(payload);
+      await upload(cipher);
+      form.classList.add("hidden");
+      done.classList.remove("hidden");
+    } catch (err) {
+      showError("提交失败，请检查手机网络后重试。");
+      submitBtn.disabled = false;
+      submitBtn.textContent = oldLabel;
+    }
+  });
+
+  loading.classList.add("hidden");
+  form.classList.remove("hidden");
+})();
+</script>
+</body>
+</html>
