@@ -1,5 +1,6 @@
 package yumi.music.app.ui.screens
 
+import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -31,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowOutward
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,6 +60,7 @@ import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
 import yumi.music.app.playback.PlaybackUiState
+import yumi.music.app.scan.ScanActivity
 import yumi.music.app.ui.components.CoverArt
 import yumi.music.app.ui.components.EmptyState
 import yumi.music.app.ui.components.Label
@@ -139,29 +143,64 @@ fun HomeScreen(
             ) {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Label("YUMI MUSIC · 余烬电台", color = c.accent)
-                        Spacer(Modifier.weight(1f))
-                        Box(
-                            Modifier
-                                .yumiPanel(50.dp, solid = c.surface)
-                                .liquidClickable(
-                                    onClick = { onSelectTab(Tab.Search) },
-                                    pressedScale = 0.92f,
-                                    glow = 0.10f,
-                                    radius = 24.dp,
-                                )
-                                .border(1.dp, c.hairline, CircleShape)
-                                .padding(horizontal = 11.dp, vertical = 7.dp),
+                        Label("YUMI MUSIC · 余烬电台", color = c.accent, modifier = Modifier.weight(1f))
+                        val context = LocalContext.current
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Rounded.Search,
-                                    contentDescription = null,
-                                    tint = c.textDim,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text("搜索音乐", style = MaterialTheme.typography.labelMedium, color = c.textDim)
+                            Box(
+                                Modifier
+                                    .clip(CircleShape)
+                                    .yumiPanel(
+                                        50.dp,
+                                        tint = c.accent.copy(alpha = 0.16f),
+                                        solid = c.accent.copy(alpha = 0.13f),
+                                    )
+                                    .border(1.dp, c.accent.copy(alpha = 0.32f), CircleShape)
+                                    .liquidClickable(
+                                        onClick = {
+                                            context.startActivity(Intent(context, ScanActivity::class.java))
+                                        },
+                                        pressedScale = 0.92f,
+                                        glow = 0.10f,
+                                        radius = 50.dp,
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Rounded.QrCodeScanner,
+                                        contentDescription = null,
+                                        tint = c.accent,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("扫一扫", style = MaterialTheme.typography.labelMedium, color = c.accent)
+                                }
+                            }
+                            Box(
+                                Modifier
+                                    .yumiPanel(50.dp, solid = c.surface)
+                                    .liquidClickable(
+                                        onClick = { onSelectTab(Tab.Search) },
+                                        pressedScale = 0.92f,
+                                        glow = 0.10f,
+                                        radius = 24.dp,
+                                    )
+                                    .border(1.dp, c.hairline, CircleShape)
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        tint = c.textDim,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("搜索", style = MaterialTheme.typography.labelMedium, color = c.textDim)
+                                }
                             }
                         }
                     }

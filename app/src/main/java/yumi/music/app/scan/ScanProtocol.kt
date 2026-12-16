@@ -356,7 +356,7 @@ object ScanProtocol {
     fun submitAccount(base: String, params: Map<String, String>): AccountSubmitResult {
         val body = params.entries.joinToString("&") { enc(it.key) + "=" + enc(it.value) }
         return try {
-            val res = httpRequest(base + "account/submit", "POST", body, 22000)
+            val res = httpRequest(base.trimEnd('/') + "/account/submit", "POST", body, 22000)
             if (res.code !in 200..299) {
                 return AccountSubmitResult(false, "车机账号服务返回 HTTP ${res.code}，请重试")
             }

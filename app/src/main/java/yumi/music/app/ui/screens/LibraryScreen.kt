@@ -70,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -140,6 +141,7 @@ fun MineScreen(
     onAddSongsToPlaylist: (String, List<Song>) -> Unit = { _, _ -> },
 ) {
     val c = yumiColors
+    val pageContext = LocalContext.current
     val listState = rememberLazyListState()
     yumi.music.app.design.TrackLegacyDock(listState)
     val scope = rememberCoroutineScope()
@@ -234,62 +236,34 @@ fun MineScreen(
                         color = c.textDim,
                     )
                 }
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .yumiPanel(50.dp, solid = c.surface)
-                        .border(1.dp, c.hairline, RoundedCornerShape(50))
-                        .liquidClickable(
-                            onClick = onOpenTrash,
-                            pressedScale = 0.94f,
-                            glow = 0.08f,
-                            radius = 50.dp,
-                        )
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Rounded.DeleteOutline,
-                            contentDescription = "回收站",
-                            tint = c.textDim,
-                            modifier = Modifier.size(17.dp),
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = if (state.trashCount > 0) "回收站 ${state.trashCount}" else "回收站",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = c.textDim,
-                        )
-                    }
-                }
-                Spacer(Modifier.width(6.dp))
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .yumiPanel(50.dp, solid = c.surface)
-                        .border(1.dp, c.hairline, RoundedCornerShape(50))
-                        .liquidClickable(
-                            onClick = onOpenSettings,
-                            pressedScale = 0.94f,
-                            glow = 0.08f,
-                            radius = 50.dp,
-                        )
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Rounded.Settings,
-                        contentDescription = "设置",
-                        tint = c.textDim,
-                        modifier = Modifier.size(17.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "设置",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = c.textDim,
-                    )
-                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                QuickActionPill(
+                    text = "扫一扫",
+                    icon = Icons.Rounded.QrCodeScanner,
+                    accent = true,
+                    modifier = Modifier.weight(1.2f),
+                    onClick = {
+                        pageContext.startActivity(Intent(pageContext, ScanActivity::class.java))
+                    },
+                )
+                QuickActionPill(
+                    text = if (state.trashCount > 0) "回收站 ${state.trashCount}" else "回收站",
+                    icon = Icons.Rounded.DeleteOutline,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenTrash,
+                )
+                QuickActionPill(
+                    text = "设置",
+                    icon = Icons.Rounded.Settings,
+                    modifier = Modifier.weight(0.82f),
+                    onClick = onOpenSettings,
+                )
             }
             Spacer(Modifier.height(16.dp))
             ProfileCard(
@@ -957,6 +931,57 @@ private fun AccountPill(text: String, filled: Boolean, onClick: () -> Unit) {
             text = text,
             style = MaterialTheme.typography.labelLarge,
             color = if (filled) c.accentInk else c.textDim,
+        )
+    }
+}
+
+@Composable
+private fun QuickActionPill(
+    text: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    accent: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val c = yumiColors
+    Row(
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(50))
+            .yumiPanel(
+                radius = 50.dp,
+                strength = if (accent) 1f else 0.9f,
+                tint = if (accent) c.accent.copy(alpha = 0.16f) else Color.Transparent,
+                solid = if (accent) c.accent.copy(alpha = 0.13f) else c.surface,
+            )
+            .border(
+                1.dp,
+                if (accent) c.accent.copy(alpha = 0.34f) else c.hairline,
+                RoundedCornerShape(50),
+            )
+            .liquidClickable(
+                onClick = onClick,
+                pressedScale = 0.94f,
+                glow = if (accent) 0.12f else 0.08f,
+                radius = 50.dp,
+            )
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (accent) c.accent else c.textDim,
+            modifier = Modifier.size(17.dp),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (accent) c.accent else c.textDim,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
