@@ -18,9 +18,9 @@ import java.security.MessageDigest;
  * 云头像通道：复用 YUMI 云备份 (yumi-cloud) 的云账号资料接口，把头像单独存到
  * 它的服务端数据库，不再依赖写入很慢、经常 503 的 JSON 桶。
  *
- * <p>YUMI MUSIC 的 8 位云账号在云备份服务端映射为 {@code ymusic_<ID>}，密码由
- * 「账号 ID + 原密码」派生（服务端看不到原密码）。两台设备只要用同一云账号登录，
- * 就能得到同一份头像；头像修改后本地立即生效，后台再同步到云备份服务端。</p>
+ * <p>YUMI MUSIC 的 8 位云账号在云备份服务端映射为 {@code ymusic_<ID>}，占位账号
+ * 凭据只由账号 ID 派生，不包含也不依赖登录密码（修改密码不会中断头像同步，旧会话
+ * 密码缺失时也能拉取）。服务端只保存昵称与头像，不保存任何音乐数据或原密码。</p>
  */
 public final class CloudAvatar {
     private static final String BASE = "https://yumi-cloud.pages.dev";
@@ -64,8 +64,8 @@ public final class CloudAvatar {
         return "ymusic_" + uid;
     }
 
-    private static String derivedPwd(String uid, String pwd) {
-        return sha256Hex("yumi-music-avatar-v1|" + uid + "|" + pwd);
+    private static String derivedPwd(String uid) {
+        return sha256Hex("yumi-music-avatar-v2|" + uid);
     }
 
     private static String sha256Hex(String text) {
@@ -98,9 +98,8 @@ public final class CloudAvatar {
                 c.setRequestMethod(method);
                 c.setUseCaches(false);
                 c.setInstanceFollowRedirects(false);
-                c.setRequestProperty("User-Agent", "YumiMusic/2.10.48");
+                c.setRequestProperty("User-Agent", "YumiMusic/2.10.49");
                 c.setRequestProperty("Accept", "application/json");
-                c.setRequestProperty("Connection", "close");
                 if (token != null && token.length() > 0) {
                     c.setRequestProperty("Authorization", "Bearer " + token);
                 }
@@ -170,17 +169,16 @@ public final class CloudAvatar {
     }
 
     private static void clearToken(Context ctx, String uid) {
-        sp(ctx).edit().remove(TOKEN + uid).remove(CRED + uid).apply();
+        sp(ctx).edit().remove(TOKEN + uid).apply();
     }
 
     /** 返回已登录的 token；账号不存在且 create=false 时返回 null。 */
-    private static String ensureToken(Context ctx, String uid, String pwd, String nick,
+    private static String ensureToken(Context ctx, String uid, String nick,
                                       boolean create, boolean verifyCached, Result out) throws Exception {
-        String derived = derivedPwd(uid, pwd);
+        String derived = derivedPwd(uid);
         SharedPreferences p = sp(ctx);
         String cached = p.getString(TOKEN + uid, "");
-        String cachedCred = p.getString(CRED + uid, "");
-        if (cached.length() > 0 && sha256Hex(derived).equals(cachedCred)) {
+        if (cached.length() > 0) {
             if (!verifyCached) return cached;
             // 先验证缓存的 token 是否仍有效。
             Resp check = request("GET", "/api/profile", null, cached);
@@ -290,13 +288,13 @@ public final class CloudAvatar {
     }
 
     /** 只读取云端头像，不创建映射账号；账号不存在时 exists=false。 */
-    public static Result pull(Context ctx, String uid, String pwd) {
+    public static Result pull(Context ctx, String uid) {
         Result out = new Result();
-        if (ctx == null || uid == null || !uid.matches("\\d{8}") || pwd == null || pwd.length() == 0) {
+        if (ctx == null || uid == null || !uid.matches("\\d{8}")) {
             return out;
         }
         try {
-            String token = ensureToken(ctx, uid, pwd, "", false, true, out);
+            String token = ensureToken(ctx, uid, "", false, true, out);
             if (token == null) return out;
             if (out.ok && out.exists) {
                 // 缓存 token 的 GET 已带回 user；没有的话再读一次。
@@ -323,9 +321,9 @@ public final class CloudAvatar {
     }
 
     /** 把头像写入云备份服务端；账号不存在会自动创建。 */
-    public static Result push(Context ctx, String uid, String pwd, String nick, String avatar) {
+    public static Result push(Context ctx, String uid, String nick, String avatar) {
         Result out = new Result();
-        if (ctx == null || uid == null || !uid.matches("\\d{8}") || pwd == null || pwd.length() == 0) {
+        if (ctx == null || uid == null || !uid.matches("\\d{8}")) {
             return out;
         }
         String av = avatar == null ? "" : avatar.trim();
@@ -337,7 +335,7 @@ public final class CloudAvatar {
             }
         }
         try {
-            String token = ensureToken(ctx, uid, pwd, nick, true, false, out);
+            String token = ensureToken(ctx, uid, nick, true, false, out);
             if (token == null) return out;
             String safeNick = nick == null ? "" : nick.trim();
             if (safeNick.length() == 0) safeNick = uid;
@@ -348,7 +346,7 @@ public final class CloudAvatar {
             Resp r = request("POST", "/api/profile", body, token);
             if (r.code == 401) {
                 clearToken(ctx, uid);
-                token = ensureToken(ctx, uid, pwd, nick, true, false, null);
+                token = ensureToken(ctx, uid, nick, true, false, null);
                 if (token != null) r = request("POST", "/api/profile", body, token);
             }
             JSONObject u = userOf(r);

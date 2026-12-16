@@ -416,10 +416,11 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun pullCloudIfPossible() {
         val id = _account.value.id
-        if (!_account.value.loggedIn || id.isBlank() || cloudSessionPwd.isBlank()) return
+        if (!_account.value.loggedIn || id.isBlank()) return
+        // 头像走 YUMI 云备份的独立云资料通道，不等待慢速 JSON 桶，也不依赖会话密码。
+        syncCloudAvatar(id)
+        if (cloudSessionPwd.isBlank()) return
         val pwd = cloudSessionPwd
-        // 头像走 YUMI 云备份的独立云资料通道，不等待慢速 JSON 桶，先把头像拉下来。
-        syncCloudAvatar(id, pwd)
         val generation = libraryGeneration
         cloudPullJob?.cancel()
         cloudPullJob = viewModelScope.launch {
@@ -450,8 +451,8 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
      * 头像专用云通道（YUMI 云备份的云头像）：独立于慢速 JSON 快照桶。
      * 登录后或回到前台时执行：云端有更新的头像就落到本机；本机有未上传的新头像就补传。
      */
-    private fun syncCloudAvatar(id: String, pwd: String) {
-        if (id.length != 8 || pwd.isBlank() || cloudSessionPwd != pwd) return
+    private fun syncCloudAvatar(id: String) {
+        if (id.length != 8) return
         val generation = libraryGeneration
         cloudAvatarJob?.cancel()
         cloudAvatarJob = viewModelScope.launch {
@@ -462,7 +463,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             val synced = withContext(Dispatchers.IO) { CloudAvatar.syncedAvatar(ctx, id) }
             val hasSynced = withContext(Dispatchers.IO) { CloudAvatar.hasSynced(ctx, id) }
             val pulled = withContext(Dispatchers.IO) {
-                runCatching { CloudAvatar.pull(ctx, id, pwd) }.getOrNull()
+                runCatching { CloudAvatar.pull(ctx, id) }.getOrNull()
             }
             if (generation != libraryGeneration) return@launch
             val remote = pulled?.avatar?.trim().orEmpty()
@@ -471,14 +472,14 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                 !exists -> {
                     // 云端映射账号还没建立：首次升级后把本机头像上传建立云端头像。
                     if (localAvatar.isNotEmpty()) {
-                        pushCloudAvatar(ctx, id, pwd, snap.optString("nick", ""), localAvatar)
+                        pushCloudAvatar(ctx, id, snap.optString("nick", ""), localAvatar)
                     } else {
                         withContext(Dispatchers.IO) { CloudAvatar.setSyncedAvatar(ctx, id, "") }
                     }
                 }
                 // 本机头像改过但还没上传成功：保留本机新头像并补传，避免被旧云头像覆盖。
                 hasSynced && localAvatar != synced -> {
-                    pushCloudAvatar(ctx, id, pwd, snap.optString("nick", ""), localAvatar)
+                    pushCloudAvatar(ctx, id, snap.optString("nick", ""), localAvatar)
                 }
                 remote.isNotEmpty() && remote != localAvatar -> {
                     applyCloudAvatar(ctx, id, snap, remote)
@@ -489,7 +490,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 remote.isEmpty() && localAvatar.isNotEmpty() -> {
                     // 云端还没有头像：把本机头像上传。
-                    pushCloudAvatar(ctx, id, pwd, snap.optString("nick", ""), localAvatar)
+                    pushCloudAvatar(ctx, id, snap.optString("nick", ""), localAvatar)
                 }
                 else -> {
                     withContext(Dispatchers.IO) { CloudAvatar.setSyncedAvatar(ctx, id, remote) }
@@ -530,13 +531,12 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun pushCloudAvatar(
         ctx: Application,
         id: String,
-        pwd: String,
         nick: String,
         avatar: String,
     ): Boolean {
         val value = avatar.trim()
         val r = withContext(Dispatchers.IO) {
-            runCatching { CloudAvatar.push(ctx, id, pwd, nick, value) }.getOrNull()
+            runCatching { CloudAvatar.push(ctx, id, nick, value) }.getOrNull()
         }
         if (r != null && r.ok) {
             withContext(Dispatchers.IO) { CloudAvatar.setSyncedAvatar(ctx, id, value) }
@@ -564,7 +564,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             val hasSynced = withContext(Dispatchers.IO) { CloudAvatar.hasSynced(ctx, id) }
             val synced = withContext(Dispatchers.IO) { CloudAvatar.syncedAvatar(ctx, id) }
             if (hasSynced && localAvatar != synced) {
-                launch { pushCloudAvatar(ctx, id, pwd, snapshot.optString("nick", ""), localAvatar) }
+                launch { pushCloudAvatar(ctx, id, snapshot.optString("nick", ""), localAvatar) }
             }
             val result = withContext(Dispatchers.IO) {
                 runCatching { CloudAccount.push(id, pwd, snapshot, true, true, true) }.getOrNull()
@@ -825,7 +825,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             // 头像走 YUMI 云备份的云资料通道：改动后立即上传，不等慢速 JSON 桶。
             viewModelScope.launch {
                 val ctx = getApplication<Application>()
-                val avatarSynced = pushCloudAvatar(ctx, id, pwdForDecrypt, n, avatarValue)
+                val avatarSynced = pushCloudAvatar(ctx, id, n, avatarValue)
                 if (avatarSynced && request.isCurrent && _account.value.id == id && !_account.value.busy) {
                     _account.value = readAccountState().copy(message = "头像已同步到云端")
                 }
@@ -916,7 +916,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             _account.value = readAccountState().copy(message = "资料与密码已更新")
             _messages.tryEmit("资料与密码已更新")
             // 密码变化后映射账号的派生密码也会变化，后台用新密码重设云头像通道并同步头像。
-            viewModelScope.launch { pushCloudAvatar(ctx, id, pwd, n, avatarValue) }
+            viewModelScope.launch { pushCloudAvatar(ctx, id, n, avatarValue) }
         }
     }
 
@@ -972,7 +972,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         CloudSession.save(ctx, pwd)
         switchLibrary()
         // 登录完成立即从 YUMI 云备份云头像通道拉取头像（不依赖慢速快照桶）。
-        syncCloudAvatar(id, pwd)
+        syncCloudAvatar(id)
         scheduleCloudSync(1500L)
         return true
     }
