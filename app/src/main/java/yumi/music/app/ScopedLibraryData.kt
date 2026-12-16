@@ -49,6 +49,7 @@ internal object ScopedLibraryData {
             .put("region", acct.getString("region", "").orEmpty())
             .put("prefs", acct.getString("prefs", "").orEmpty())
             .put("profileUpdated", acct.getLong("profile_updated", 0L))
+            .put("profileTimes", acct.getString("profile_times", "").orEmpty())
     }
 
     fun apply(context: Context, owner: String, snapshot: JSONObject) {
@@ -85,7 +86,7 @@ internal object ScopedLibraryData {
         // 账号资料与头像一起写入本地账号桶，另一端修改后拉取即可立即刷新「我的」页。
         if (snapshot.has("nick") || snapshot.has("avatar") || snapshot.has("phone")
             || snapshot.has("bio") || snapshot.has("region") || snapshot.has("prefs")
-            || snapshot.has("profileUpdated")
+            || snapshot.has("profileUpdated") || snapshot.has("profileTimes")
         ) {
             val nick = snapshot.optString("nick", "")
             val avatar = snapshot.optString("avatar", "")
@@ -102,6 +103,7 @@ internal object ScopedLibraryData {
             if (snapshot.has("region")) acctEditor.putString("region", region)
             if (snapshot.has("prefs")) acctEditor.putString("prefs", prefsValue)
             if (ts > 0L) acctEditor.putLong("profile_updated", ts)
+            if (snapshot.has("profileTimes")) acctEditor.putString("profile_times", snapshot.optString("profileTimes", ""))
             acctEditor.apply()
 
             val sessionEditor = context.getSharedPreferences("yumi_account", Context.MODE_PRIVATE).edit()

@@ -49,11 +49,10 @@ public class CloudAccount {
     // 账号桶迁到 pandakit 的私有 JSONBin；bin 仍只放加密快照，key 仅用于读写该 bin。
     public static final String READ_URL = "https://jsonbin.pandakit.net/api/bins/Vgxg2HZVIFU?key=VQ08OggNIaOpxTesZgZ3JQ";
     public static final String WRITE_URL = READ_URL;
-    /** Extendsclass API 作为旧入口兜底。 */
-    public static final String READ_URL_ALT = "https://extendsclass.com/api/json-storage/bin/edacbca";
-    // v385：部分老车机无法和 Cloudflare 完成 TLS 握手；HTTPS 失败后走同一 JSON 桶的 HTTP 通道。
-    public static final String READ_URL_HTTP = "http://json.extendsclass.com/bin/edacbca";
-    public static final String WRITE_URL_HTTP = "http://json.extendsclass.com/bin/edacbca";
+    /** Extendsclass 桶容量比 pandakit 大，作为头像等资料的主存储。 */
+    public static final String READ_URL_ALT = "https://json.extendsclass.com/bin/edacbca";
+    /** Extendsclass 旧镜像入口，仅保留读取兜底。 */
+    public static final String READ_URL_ALT_OLD = "https://extendsclass.com/api/json-storage/bin/edacbca";
     private static boolean cloudHttpFallback = false;
 
     // v434：手机网络已经把 pandakit 的 Cloudflare 桶打成 404。账号快照改走
@@ -165,6 +164,15 @@ public class CloudAccount {
         root.remove("items");
         root.remove("name");
         root.remove("updated");
+        // 头像已完整存进加密快照，公开根对象不再重复保存明文副本。
+        JSONObject all = root.optJSONObject("accounts");
+        if (all != null) {
+            Iterator<String> it = all.keys();
+            while (it.hasNext()) {
+                JSONObject a = all.optJSONObject(it.next());
+                if (a != null) a.remove("avatarPub");
+            }
+        }
     }
 
     /** 只保存“有账号”的 root；账号被清空的坏状态永远不能覆盖好备份。 */
@@ -427,45 +435,30 @@ public class CloudAccount {
         } catch (Throwable ignored) { }
     }
 
-    /** 读取桶 root；优先 Pages MIYO，旧 pandakit/Extendsclass 入口只作兜底。 */
+    /** 读取桶 root：并行读取所有入口，选账号数据最新的一份，避免读到旧镜像。 */
     private static JSONObject readRoot() throws Exception {
         Exception httpError = null;
         JSONObject root = null;
         try {
-            root = readViaMiyo();
+            root = readRootParallel();
         } catch (Exception e) {
             httpError = e;
-            YLog.log("cloud miyo read failed: " + e.getClass().getSimpleName());
-        }
-        if (root == null) {
-            try {
-                String raw = Http.getString(withTs(READ_URL));
-                root = extractObject(raw);
-                if (root == null) httpError = new Exception("bad json root");
-            } catch (Exception e) {
-                if (httpError == null) httpError = e;
-                YLog.log("cloud https json read failed: " + e.getClass().getSimpleName());
-            }
-        }
-        if (root == null) {
-            try {
-                String raw = Http.getString(withTs(READ_URL_ALT));
-                root = extractObject(raw);
-            } catch (Exception e) {
-                if (httpError == null) httpError = e;
-                YLog.log("cloud api read failed: " + e.getClass().getSimpleName());
-            }
-        }
-        if (root == null) {
-            try {
-                String raw = Http.getString(withTs(READ_URL_HTTP));
-                root = extractObject(raw);
-            } catch (Exception e) {
-                if (httpError == null) httpError = e;
-                YLog.log("cloud http read failed: " + e.getClass().getSimpleName());
-            }
+            YLog.log("cloud read failed: " + e.getClass().getSimpleName());
         }
         return prepareRoot(root, httpError);
+    }
+
+    private static long rootUpdated(JSONObject root) {
+        long ts = 0L;
+        try {
+            JSONObject all = accounts(root);
+            Iterator<String> it = all.keys();
+            while (it.hasNext()) {
+                JSONObject a = all.optJSONObject(it.next());
+                if (a != null) ts = Math.max(ts, a.optLong("updated", 0L));
+            }
+        } catch (Throwable ignored) { }
+        return ts;
     }
 
     /**
@@ -491,16 +484,55 @@ public class CloudAccount {
         }
         tasks.add(() -> parseCloudRoot(Http.getStringFast(withTs(READ_URL), 7000),
                 "jsonbin"));
-        tasks.add(() -> parseCloudRoot(Http.getStringFast(withTs(READ_URL_ALT), 6000),
+        tasks.add(() -> parseCloudRoot(Http.getStringFast(withTs(READ_URL_ALT), 7000),
                 "extendsclass"));
-        tasks.add(() -> parseCloudRoot(Http.getStringFast(withTs(READ_URL_HTTP), 5000),
-                "extendsclass-http"));
+        tasks.add(() -> parseCloudRoot(Http.getStringFast(withTs(READ_URL_ALT_OLD), 6000),
+                "extendsclass-old"));
         java.util.concurrent.ExecutorService pool =
-                java.util.concurrent.Executors.newFixedThreadPool(tasks.size());
+                java.util.concurrent.Executors.newFixedThreadPool(Math.max(1, tasks.size()));
         try {
-            JSONObject root = pool.invokeAny(tasks, 8, java.util.concurrent.TimeUnit.SECONDS);
-            if (root == null || !hasAccounts(root)) throw new Exception("cloud root empty");
-            return root;
+            List<java.util.concurrent.Future<JSONObject>> futures = new ArrayList<>();
+            for (java.util.concurrent.Callable<JSONObject> t : tasks) futures.add(pool.submit(t));
+            JSONObject best = null;
+            long bestTs = Long.MIN_VALUE;
+            int bestCount = -1;
+            Exception lastError = null;
+            List<JSONObject> roots = new ArrayList<>();
+            for (java.util.concurrent.Future<JSONObject> f : futures) {
+                try {
+                    JSONObject r = f.get(8, java.util.concurrent.TimeUnit.SECONDS);
+                    if (r != null && hasAccounts(r)) {
+                        roots.add(r);
+                        long ts = rootUpdated(r);
+                        int count = accounts(r).length();
+                        if (best == null || ts > bestTs || (ts == bestTs && count > bestCount)) {
+                            best = r;
+                            bestTs = ts;
+                            bestCount = count;
+                        }
+                    }
+                } catch (Exception e) {
+                    lastError = e;
+                }
+            }
+            if (best == null || !hasAccounts(best)) {
+                throw lastError != null ? lastError : new Exception("cloud root empty");
+            }
+            // 多个桶版本不一致时，只补齐最新桶中缺失的账号/映射，不覆盖已有账号内容。
+            JSONObject dstAccounts = accounts(best);
+            for (JSONObject other : roots) {
+                if (other == best) continue;
+                JSONObject srcAccounts = accounts(other);
+                Iterator<String> keys = srcAccounts.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    if (!dstAccounts.has(k)) dstAccounts.put(k, srcAccounts.opt(k));
+                }
+                mergeMissing(best, other, "phones");
+                mergeMissing(best, other, "deviceCodes");
+            }
+            best.put("accounts", dstAccounts);
+            return best;
         } finally {
             pool.shutdownNow();
         }
@@ -560,37 +592,27 @@ public class CloudAccount {
         JSONObject safe = guardRootForWrite(root);
         saveLocalBackup(safe);
         Exception httpError = null;
-        try {
-            writeViaMiyo(safe);
-            saveLocalBackup(safe);
-            return;
-        } catch (Exception e) {
-            httpError = e;
-            YLog.log("cloud miyo write failed: " + e.getClass().getSimpleName());
+        if (MIYO_WRITE_URL.startsWith("http")) {
+            try {
+                writeViaMiyo(safe);
+                saveLocalBackup(safe);
+                return;
+            } catch (Exception e) {
+                httpError = e;
+                YLog.log("cloud miyo write failed: " + e.getClass().getSimpleName());
+            }
         }
-        try {
-            Http.putJson(WRITE_URL, safe.toString());
-            saveLocalBackup(safe);
-            return;
-        } catch (Exception e) {
-            if (httpError == null) httpError = e;
-            YLog.log("cloud https json write failed: " + e.getClass().getSimpleName());
-        }
-        try {
-            Http.putJson(READ_URL_ALT, safe.toString());
-            saveLocalBackup(safe);
-            return;
-        } catch (Exception e) {
-            if (httpError == null) httpError = e;
-            YLog.log("cloud api write failed: " + e.getClass().getSimpleName());
-        }
-        try {
-            Http.putJson(WRITE_URL_HTTP, safe.toString());
-            saveLocalBackup(safe);
-            return;
-        } catch (Exception e) {
-            if (httpError == null) httpError = e;
-            YLog.log("cloud http write failed: " + e.getClass().getSimpleName());
+        // 先写容量更大的 Extendsclass，再写 pandakit；两头都写成功时任意入口读取都不会落后。
+        String[] writeUrls = {READ_URL_ALT, WRITE_URL, READ_URL_ALT_OLD};
+        for (String url : writeUrls) {
+            try {
+                Http.putJson(url, safe.toString());
+                saveLocalBackup(safe);
+                return;
+            } catch (Exception e) {
+                if (httpError == null) httpError = e;
+                YLog.log("cloud json write failed: " + e.getClass().getSimpleName());
+            }
         }
         if (httpError != null) throw httpError;
     }
@@ -1033,6 +1055,7 @@ public class CloudAccount {
             o.put("prefs", acct.getString("prefs", ""));
             // 资料修改时间单独记录，避免 updated=now 让旧头像/etc 在拉取合并时压过云端新值。
             o.put("profileUpdated", acct.getLong("profile_updated", 0L));
+            o.put("profileTimes", acct.getString("profile_times", ""));
             o.put("plDeleted", new PlaylistStore(ctx).deletedString());
             o.put("updated", System.currentTimeMillis());
         } catch (Exception e) {
@@ -1223,14 +1246,29 @@ public class CloudAccount {
                     l.optString("social", ""), r.optString("social", ""));
             if (social.length() > 0) out.put("social", social);
 
-            putProfileText(out, l, r, "nick");
-            putProfileText(out, l, r, "avatar");
-            putProfileText(out, l, r, "phone");
-            putProfileText(out, l, r, "bio");
-            putProfileText(out, l, r, "region");
-            putProfileText(out, l, r, "prefs");
             long lp = l.optLong("profileUpdated", 0L);
             long rp = r.optLong("profileUpdated", r.optLong("updated", 0L));
+            JSONObject lt = profileTimes(l);
+            JSONObject rt = profileTimes(r);
+            JSONObject mt = new JSONObject();
+            String[] profileKeys = {"nick", "avatar", "phone", "bio", "region", "prefs"};
+            for (String key : profileKeys) {
+                long lfield = lt.has(key) ? lt.optLong(key, 0L) : lp;
+                long rfield = rt.has(key) ? rt.optLong(key, 0L) : rp;
+                String lv = l.optString(key, "");
+                String rv = r.optString(key, "");
+                String pick;
+                if (lfield <= 0L && rfield <= 0L) {
+                    pick = rv.length() > 0 ? rv : lv;
+                } else if (lfield > 0L && lfield >= rfield) {
+                    pick = lv;
+                } else {
+                    pick = rv;
+                }
+                out.put(key, pick);
+                mt.put(key, Math.max(lfield, rfield));
+            }
+            out.put("profileTimes", mt.toString());
             out.put("profileUpdated", Math.max(lp, rp));
             out.put("updated", System.currentTimeMillis());
         } catch (Throwable t) {
@@ -1238,18 +1276,24 @@ public class CloudAccount {
         return out;
     }
 
-    private static void putProfileText(JSONObject out, JSONObject local, JSONObject remote,
-                                       String key) {
-        String rv = remote.optString(key, "");
-        String lv = local.optString(key, "");
-        // 用资料自身的修改时间比较：本机刚改过（profile_updated 更新）才以本机为准；
-        // 旧版没有 profileUpdated 时视为旧数据，云端新值优先，避免旧设备头像覆盖新头像。
-        long lt = local.optLong("profileUpdated", 0L);
-        long rt = remote.optLong("profileUpdated", remote.optLong("updated", 0L));
-        boolean localNewer = lt > 0 && lt >= rt;
-        // 较新的一端即使把字段清空（解绑手机号/清空简介/移除头像）也必须生效。
-        String pick = localNewer ? lv : (rv.length() > 0 ? rv : lv);
-        try { out.put(key, pick); } catch (Throwable ignored) { }
+    private static JSONObject profileTimes(JSONObject snapshot) {
+        JSONObject t = new JSONObject();
+        try {
+            String raw = snapshot == null ? "" : snapshot.optString("profileTimes", "");
+            if (raw.length() > 0) t = new JSONObject(raw);
+        } catch (Throwable ignored) { }
+        return t;
+    }
+
+    private static JSONObject ensureProfileTimes(JSONObject snapshot, long fallback) {
+        JSONObject t = profileTimes(snapshot);
+        String[] keys = {"nick", "avatar", "phone", "bio", "region", "prefs"};
+        for (String key : keys) {
+            if (!t.has(key)) {
+                try { t.put(key, fallback); } catch (Throwable ignored) { }
+            }
+        }
+        return t;
     }
 
     private static String mergeDeletedNames(String local, String remote) {
@@ -2056,6 +2100,7 @@ public class CloudAccount {
             data.put("phone", mergedPhone);
             data.put("bio", merged.optString("bio", data.optString("bio", "")));
             data.put("profileUpdated", merged.optLong("profileUpdated", 0L));
+            data.put("profileTimes", merged.optString("profileTimes", ""));
             if (mergedNick.length() > 0) a.put("nickPub", mergedNick);
 
             data.put("id", uid);
@@ -2208,21 +2253,27 @@ public class CloudAccount {
                 r.message = "云端数据校验失败";
                 return r;
             }
+            long oldProfileUpdated = data.optLong("profileUpdated", 0L);
+            long profileNow = System.currentTimeMillis();
+            JSONObject profileTimes = ensureProfileTimes(data, oldProfileUpdated);
             if (nick != null) {
+                if (!nick.equals(data.optString("nick", ""))) profileTimes.put("nick", profileNow);
                 data.put("nick", nick);
                 a.put("nickPub", nick);
             }
             if (avatar != null) {
+                if (!avatar.equals(data.optString("avatar", ""))) profileTimes.put("avatar", profileNow);
                 data.put("avatar", avatar);
-                if (avatar.length() > 0) a.put("avatarPub", avatar);
             }
             if (bio != null) {
+                if (!bio.equals(data.optString("bio", ""))) profileTimes.put("bio", profileNow);
                 data.put("bio", bio);
                 a.put("bioPub", bio);
             }
             // v357：绑定手机号后可用手机号登录；公开桶只存号码哈希和掩码。
             // rawPhone 为 null 表示不改手机号，空字符串表示解绑清空。
             if (rawPhone != null) {
+                String oldPhone = data.optString("phone", "");
                 String rawPhoneTrim = rawPhone.trim();
                 String phone = rawPhoneTrim.length() == 0 ? "" : normalizePhone(rawPhoneTrim);
                 if (rawPhoneTrim.length() > 0 && phone.length() == 0) {
@@ -2240,6 +2291,7 @@ public class CloudAccount {
                     a.remove("phoneHash");
                     a.remove("phoneMask");
                     root.put("phones", phones);
+                    if (!oldPhone.isEmpty()) profileTimes.put("phone", profileNow);
                     data.put("phone", "");
                 } else {
                     String pkey = phoneKey(phone);
@@ -2257,11 +2309,13 @@ public class CloudAccount {
                     a.put("phoneHash", pkey);
                     a.put("phoneMask", maskPhone(phone));
                     root.put("phones", phones);
+                    if (!phone.equals(oldPhone)) profileTimes.put("phone", profileNow);
                     data.put("phone", phone);
                 }
             }
+            data.put("profileTimes", profileTimes.toString());
             data.put("id", uid);
-            data.put("profileUpdated", System.currentTimeMillis());
+            data.put("profileUpdated", profileNow);
             data.put("updated", System.currentTimeMillis());
             if (newPwd != null && newPwd.length() > 0) {
                 String newSalt = newSalt();

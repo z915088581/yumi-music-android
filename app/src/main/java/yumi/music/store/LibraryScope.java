@@ -40,12 +40,42 @@ public final class LibraryScope {
     public static void saveProfile(Context ctx, String id, String nick, String avatar,
                                    String bio, String phone) {
         if (id.isEmpty() || !id.equals(active(ctx))) return;
-        ctx.getSharedPreferences("yumi_acct_" + id, Context.MODE_PRIVATE).edit()
+        SharedPreferences acct = ctx.getSharedPreferences("yumi_acct_" + id, Context.MODE_PRIVATE);
+        SharedPreferences session = ctx.getSharedPreferences("yumi_account", Context.MODE_PRIVATE);
+        long now = System.currentTimeMillis();
+        long oldUpdated = acct.getLong("profile_updated", 0L);
+        org.json.JSONObject times = new org.json.JSONObject();
+        try {
+            String raw = acct.getString("profile_times", "");
+            if (raw != null && raw.length() > 0) times = new org.json.JSONObject(raw);
+        } catch (Throwable ignored) { }
+        java.util.Map<String, String> old = new java.util.HashMap<>();
+        old.put("nick", acct.getString("nick", session.getString("nick_" + id, "")));
+        old.put("avatar", acct.getString("avatar", session.getString("avatar_" + id, "")));
+        old.put("bio", acct.getString("bio", ""));
+        old.put("phone", acct.getString("phone", ""));
+        java.util.Map<String, String> nowValues = new java.util.HashMap<>();
+        nowValues.put("nick", nick == null ? "" : nick);
+        nowValues.put("avatar", avatar == null ? "" : avatar);
+        nowValues.put("bio", bio == null ? "" : bio);
+        nowValues.put("phone", phone == null ? "" : phone);
+        try {
+            for (String key : new String[]{"nick", "avatar", "phone", "bio", "region", "prefs"}) {
+                if (!times.has(key)) times.put(key, oldUpdated);
+                if (nowValues.containsKey(key) && !nowValues.get(key).equals(old.get(key))) {
+                    times.put(key, now);
+                }
+            }
+        } catch (Throwable ignored) { }
+        acct.edit()
                 .putString("nick", nick).putString("avatar", avatar)
                 .putString("bio", bio).putString("phone", phone)
-                .putLong("profile_updated", System.currentTimeMillis()).apply();
+                .putLong("profile_updated", now)
+                .putString("profile_times", times.toString()).apply();
         editSession(ctx).putString("nick", nick).putString("nick_" + id, nick)
-                .putString("avatar_" + id, avatar).remove("bio").remove("phone").apply();
+                .putString("avatar_" + id, avatar)
+                .putLong("profile_updated_" + id, now)
+                .remove("bio").remove("phone").apply();
     }
 
     public static void logout(Context ctx) {

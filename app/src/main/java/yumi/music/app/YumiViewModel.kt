@@ -427,6 +427,11 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             val merged = withContext(Dispatchers.IO) {
                 CloudAccount.mergeSnapshots(ScopedLibraryData.read(ctx, id), result.account)
             }
+            val needPushProfile = merged.optLong("profileUpdated", 0L) >
+                result.account.optLong("profileUpdated", 0L) &&
+                listOf("nick", "avatar", "phone", "bio", "region", "prefs").any {
+                    merged.optString(it, "") != result.account.optString(it, "")
+                }
             if (generation != libraryGeneration) return@launch
             withContext(Dispatchers.IO) { ScopedLibraryData.apply(ctx, id, merged) }
             refreshLibrary()
@@ -434,6 +439,8 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             if (_account.value.id == id) {
                 _account.value = readAccountState().copy(message = _account.value.message)
             }
+            // 上次云端写入失败（如头像上传时存储节点不可用）时，拉到新入口后自动补推。
+            if (needPushProfile) scheduleCloudSync(800L)
         }
     }
 
@@ -786,6 +793,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             .putString("phone", merged.optString("phone"))
             .putString("bio", merged.optString("bio"))
             .putLong("profile_updated", profileTs)
+            .putString("profile_times", merged.optString("profileTimes", ""))
             .apply()
         LibraryScope.editSession(ctx)
             .putString("user", id)
@@ -795,6 +803,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             .putString("nick_$id", nick)
             .putString("avatar_$id", merged.optString("avatar"))
             .putLong("profile_updated_$id", profileTs)
+            .putString("profile_times_$id", merged.optString("profileTimes", ""))
             .remove("phone").remove("bio")
             .putString("pwd", sha256(pwd))
             .apply()

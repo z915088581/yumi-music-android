@@ -1451,8 +1451,8 @@ private fun compressAvatar(ctx: Context, uri: Uri): String? {
             BitmapFactory.decodeStream(input)
         } ?: return null
         val max = maxOf(bmp.width, bmp.height)
-        val scaled = if (max > 180) {
-            val ratio = 180f / max
+        val scaled = if (max > 160) {
+            val ratio = 160f / max
             Bitmap.createScaledBitmap(
                 bmp,
                 (bmp.width * ratio).toInt().coerceAtLeast(1),
@@ -1461,7 +1461,7 @@ private fun compressAvatar(ctx: Context, uri: Uri): String? {
             )
         } else bmp
         val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 62, out)
+        scaled.compress(Bitmap.CompressFormat.JPEG, 58, out)
         "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }.getOrNull()
 }

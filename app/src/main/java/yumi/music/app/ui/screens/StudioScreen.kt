@@ -378,7 +378,10 @@ private fun UpdateCard(number: String) {
         if (state is UpdateUi.Checking || state is UpdateUi.Downloading) return
         scope.launch {
             state = UpdateUi.Checking
-            when (val result = manager.check()) {
+            val result = runCatching { manager.check() }.getOrElse { t ->
+                UpdateCheck.Failed(t.message?.takeIf { it.isNotBlank() } ?: "检查更新失败，请检查网络")
+            }
+            when (result) {
                 is UpdateCheck.Latest -> state = UpdateUi.Latest(result.version)
                 is UpdateCheck.Available -> state = UpdateUi.Available(result.info)
                 is UpdateCheck.Failed -> state = UpdateUi.Failed(result.message)

@@ -111,9 +111,11 @@ internal class MirrorPicker(context: Context) {
     ): List<MirrorSample> = coroutineScope {
         GITHUB_ENDPOINTS.map { endpoint ->
             async(Dispatchers.IO) {
-                withTimeoutOrNull(budgetMs) {
-                    sample(endpoint, target, sampleBytes)
-                }
+                runCatching {
+                    withTimeoutOrNull(budgetMs) {
+                        sample(endpoint, target, sampleBytes)
+                    }
+                }.getOrNull()
             }
         }.awaitAll().filterNotNull()
     }
@@ -124,13 +126,14 @@ internal class MirrorPicker(context: Context) {
         sampleBytes: Long,
     ): MirrorSample? {
         val started = SystemClock.elapsedRealtime()
-        val conn = openGitHubConnection(
-            endpoint.wrap(target),
-            "bytes=0-${sampleBytes - 1}",
-            connectTimeoutMs = 4_000,
-            readTimeoutMs = 5_000,
-        )
+        var conn: HttpURLConnection? = null
         return try {
+            conn = openGitHubConnection(
+                endpoint.wrap(target),
+                "bytes=0-${sampleBytes - 1}",
+                connectTimeoutMs = 4_000,
+                readTimeoutMs = 5_000,
+            )
             val code = conn.responseCode
             if (code !in 200..206) return null
             var read = 0L
@@ -149,7 +152,7 @@ internal class MirrorPicker(context: Context) {
         } catch (_: Throwable) {
             null
         } finally {
-            conn.disconnect()
+            try { conn?.disconnect() } catch (_: Throwable) { }
         }
     }
 

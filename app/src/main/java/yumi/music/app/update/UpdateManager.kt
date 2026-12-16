@@ -49,6 +49,7 @@ class UpdateManager(private val context: Context) {
         "https://github.com/z915088581/yumi-music-android/releases/latest"
 
     suspend fun check(): UpdateCheck = withContext(Dispatchers.IO) {
+      try {
         val picker = MirrorPicker(context)
         // 先实测 GitHub API 的直连/镜像入口；gh-proxy 等节点通常能绕过 API 限额。
         val apiEndpoint = picker.fastestForApi(apiUrl)
@@ -70,6 +71,9 @@ class UpdateManager(private val context: Context) {
             if (r is UpdateCheck.Failed) last = r
         }
         last ?: UpdateCheck.Failed("检查更新失败")
+      } catch (t: Throwable) {
+        UpdateCheck.Failed(t.message?.takeIf { it.isNotBlank() } ?: "检查更新失败，请检查网络")
+      }
     }
 
     private fun checkApi(endpoint: GitHubEndpoint): UpdateCheck {
