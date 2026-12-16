@@ -128,7 +128,7 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:screenOrientation="behind"
             android:resizeableActivity="true"
-            android:theme="@style/YumiTheme" />
+            android:theme="@style/YumiModernTheme" />
 
         <activity
             android:name=".CrashActivity"

@@ -1,6 +1,6 @@
-# YUMI MUSIC · Android 2.10.42
+# YUMI MUSIC · Android 2.10.43
 
-> 当前版本 **2.10.42** · [下载 APK](https://github.com/z915088581/yumi-music-android/releases/tag/v2.10.42)
+> 当前版本 **2.10.43** · [下载 APK](https://github.com/z915088581/yumi-music-android/releases/tag/v2.10.43)
 
 <p align="center">
   <img src="docs/preview/home.png" width="235" alt="首页" />
@@ -13,6 +13,11 @@
 </p>
 
 > 预览图按当前 Compose 主题与真实排版 1:1 绘制，用于展示界面结构；实际字体、玻璃折射与封面会因设备与歌曲不同。
+
+## 2.10.43 MIYO 广场底部铺满（2026-12-16）
+
+- **修复底部黑边**：MIYO 广场 Activity 改用现代沉浸主题，状态栏与导航栏透明，背景延伸铺满屏幕底部
+- **保持体验一致**：MIYO 广场与主界面使用同一套全面屏窗口处理
 
 ## 2.10.42 移除经典版旧界面（2026-12-16）
 
