@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +76,13 @@ internal fun AccountBridgeScreen(
 
     val action = target.action
     val relayMode = target.hasRelay
+    val appContext = LocalContext.current.applicationContext
+
+    LaunchedEffect(relayMode, appContext) {
+        if (relayMode) {
+            withContext(Dispatchers.IO) { ScanProtocol.warmRelay(appContext) }
+        }
+    }
     var u by remember(target) { mutableStateOf(if (action == "login") activeId else "") }
     var n by remember(target) { mutableStateOf("") }
     var p by remember(target) { mutableStateOf(if (action == "login") savedPwd else "") }
@@ -134,17 +142,7 @@ internal fun AccountBridgeScreen(
         scope.launch {
             val res = withContext(Dispatchers.IO) {
                 if (relayMode) {
-                    val relayed = ScanProtocol.submitAccountRelay(target.relayId, target.relaySecret, params)
-                    if (relayed.ok) relayed else {
-                        val lanBase = target.baseUrl.trimEnd('/')
-                        if (lanBase.startsWith("http://") && !lanBase.contains("pages.dev")) {
-                            val lan = ScanProtocol.submitAccount(lanBase, params, 9000)
-                            if (lan.ok) lan else AccountSubmitResult(
-                                false,
-                                relayed.message + "；同一 Wi-Fi 直连车机也未成功。",
-                            )
-                        } else relayed
-                    }
+                    ScanProtocol.submitAccountRelay(appContext, target.relayId, target.relaySecret, params)
                 } else {
                     ScanProtocol.submitAccount(target.baseUrl, params)
                 }

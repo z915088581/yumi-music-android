@@ -1,5 +1,6 @@
 package yumi.music.app.scan
 
+import android.content.Context
 import android.net.Uri
 import android.util.Base64
 import org.json.JSONArray
@@ -397,25 +398,65 @@ object ScanProtocol {
     private const val RELAY_BASE = "https://yumi-cloud.pages.dev"
     private const val RELAY_USER = "yumi_qr_relay"
     private const val RELAY_PASS = "YumiQrRelay#2026-9f4c2a7b"
+    private const val RELAY_PREFS = "yumi_scan_relay"
+    private const val RELAY_TIMEOUT_LOGIN = 30000
+    private const val RELAY_TIMEOUT_PUT = 42000
+    private const val RELAY_TOKEN_TTL = 30L * 24 * 3600 * 1000
 
+    private val relayTokenLock = Any()
     @Volatile private var relayToken = ""
     @Volatile private var relayTokenAt = 0L
 
-    private fun relayToken(force: Boolean): String {
+    private fun loadCachedRelayToken(context: Context) {
+        val prefs = context.applicationContext.getSharedPreferences(RELAY_PREFS, Context.MODE_PRIVATE)
+        val tk = prefs.getString("token", "").orEmpty()
+        val at = prefs.getLong("at", 0L)
         val now = System.currentTimeMillis()
-        if (!force && relayToken.isNotEmpty() && now - relayTokenAt < 30 * 60 * 1000L) return relayToken
-        val payload = JSONObject().put("username", RELAY_USER).put("password", RELAY_PASS).toString()
-        val res = httpRaw(RELAY_BASE + "/api/auth/login", "POST", payload, emptyMap(), 9000)
-        if (res.code !in 200..299) throw IOException("云端服务返回 HTTP ${res.code}")
-        val obj = JSONObject(res.body)
-        if (!obj.optBoolean("ok")) {
-            throw IOException(obj.optString("error", "云端授权服务暂不可用"))
+        if (tk.isNotEmpty() && at > 0L && now - at in 0 until RELAY_TOKEN_TTL) {
+            relayToken = tk
+            relayTokenAt = at
         }
-        val token = obj.optString("token")
-        if (token.isBlank()) throw IOException("云端授权令牌为空")
-        relayToken = token
-        relayTokenAt = now
-        return token
+    }
+
+    private fun relayToken(context: Context, force: Boolean): String {
+        val ctx = context.applicationContext
+        if (relayToken.isEmpty()) loadCachedRelayToken(ctx)
+        val now = System.currentTimeMillis()
+        if (!force && relayToken.isNotEmpty() && now - relayTokenAt in 0 until RELAY_TOKEN_TTL) {
+            return relayToken
+        }
+        synchronized(relayTokenLock) {
+            if (relayToken.isEmpty()) loadCachedRelayToken(ctx)
+            val cur = System.currentTimeMillis()
+            if (!force && relayToken.isNotEmpty() && cur - relayTokenAt in 0 until RELAY_TOKEN_TTL) {
+                return relayToken
+            }
+            val payload = JSONObject().put("username", RELAY_USER).put("password", RELAY_PASS).toString()
+            val res = httpRaw(RELAY_BASE + "/api/auth/login", "POST", payload, emptyMap(), RELAY_TIMEOUT_LOGIN)
+            if (res.code !in 200..299) throw IOException("云端中继登录失败（HTTP ${res.code}）")
+            val obj = JSONObject(res.body)
+            if (!obj.optBoolean("ok")) {
+                throw IOException(obj.optString("error", "云端授权服务暂不可用"))
+            }
+            val token = obj.optString("token")
+            if (token.isBlank()) throw IOException("云端授权令牌为空")
+            relayToken = token
+            relayTokenAt = cur
+            ctx.getSharedPreferences(RELAY_PREFS, Context.MODE_PRIVATE).edit()
+                .putString("token", token)
+                .putLong("at", cur)
+                .apply()
+            return token
+        }
+    }
+
+    /** 扫码页打开后立即预热云端中继登录，用户点提交时通常只需要一次上传。 */
+    fun warmRelay(context: Context) {
+        try {
+            relayToken(context, force = false)
+        } catch (_: Throwable) {
+            // 预热失败不打扰用户，真正提交时会再试一次并给出明确提示
+        }
     }
 
     private fun relayPut(path: String, json: String, token: String): HttpResult {
@@ -424,7 +465,7 @@ object ScanProtocol {
             "Authorization" to "Bearer $token",
             "X-Total-Size" to json.toByteArray(Charsets.UTF_8).size.toString(),
         )
-        return httpRaw(RELAY_BASE + "/api/drive/file?path=" + encoded, "PUT", json, headers, 12000)
+        return httpRaw(RELAY_BASE + "/api/drive/file?path=" + encoded, "PUT", json, headers, RELAY_TIMEOUT_PUT)
     }
 
     private fun httpRaw(
@@ -478,6 +519,7 @@ object ScanProtocol {
     }
 
     fun submitAccountRelay(
+        context: Context,
         relayId: String,
         relaySecret: String,
         params: Map<String, String>,
@@ -498,10 +540,13 @@ object ScanProtocol {
                 .put("ts", System.currentTimeMillis() / 1000L)
                 .toString()
             val filePath = "qr/$relayId.json"
-            var res = relayPut(filePath, envelope, relayToken(force = false))
-            if (res.code == 401) res = relayPut(filePath, envelope, relayToken(force = true))
+            var res = relayPut(filePath, envelope, relayToken(context, force = false))
+            if (res.code == 401) res = relayPut(filePath, envelope, relayToken(context, force = true))
             if (res.code !in 200..299) {
-                return AccountSubmitResult(false, "云端授权失败（HTTP ${res.code}），请检查网络后重试")
+                return AccountSubmitResult(
+                    false,
+                    "云端中继返回 HTTP ${res.code}，云端可能繁忙，请稍后再次点击提交",
+                )
             }
             val obj = runCatching { JSONObject(res.body) }.getOrNull()
             if (obj != null && obj.has("ok") && !obj.optBoolean("ok")) {
@@ -509,7 +554,12 @@ object ScanProtocol {
             }
             AccountSubmitResult(true, "授权已通过 YUMI 云加密发送，车机将在几秒内自动登录并同步账号。")
         } catch (t: Throwable) {
-            AccountSubmitResult(false, "云端授权失败：${t.message ?: "请检查网络连接"}")
+            val msg = when {
+                t is java.net.SocketTimeoutException -> "云端中继响应超时，请确认手机网络畅通后再次点击提交"
+                t.message?.contains("timeout", ignoreCase = true) == true -> "云端中继响应超时，请确认手机网络畅通后再次点击提交"
+                else -> t.message ?: "请检查手机网络连接"
+            }
+            AccountSubmitResult(false, "云端授权失败：$msg")
         }
     }
 
