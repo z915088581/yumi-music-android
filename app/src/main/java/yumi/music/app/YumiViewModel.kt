@@ -699,19 +699,67 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val request = accountRequests.begin()
-        _account.value = _account.value.copy(busy = true, message = null)
         val newPwdOrEmpty = newPwd.trim()
         val avatarValue = avatar.trim()
+        val bioValue = bio.trim()
+
+        // 只改昵称/头像/简介/手机号：先落本机并立即结束等待，云端同步放到后台完成。
+        if (!wantsPwdChange) {
+            saveLocalProfile(id, n, avatarValue, bioValue, p)
+            _account.value = readAccountState().copy(
+                busy = false,
+                message = if (pwdForDecrypt.isBlank()) "个人资料已保存" else "已保存，正在同步到云端",
+            )
+            _messages.tryEmit("个人资料已保存")
+            if (pwdForDecrypt.isBlank()) return
+            viewModelScope.launch {
+                val ctx = getApplication<Application>()
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        CloudAccount.updateProfile(
+                            id,
+                            pwdForDecrypt,
+                            "",
+                            n,
+                            avatarValue,
+                            p,
+                            bioValue,
+                        )
+                    }.getOrElse {
+                        CloudAccount.Result().also { r ->
+                            r.status = CloudAccount.NETWORK
+                            r.message = it.message ?: "云服务连接失败"
+                        }
+                    }
+                }
+                if (!request.isCurrent) return@launch
+                if (result.isOk) {
+                    cloudSessionPwd = pwdForDecrypt
+                    CloudSession.save(ctx, pwdForDecrypt)
+                    ctx.getSharedPreferences("yumi_account", Context.MODE_PRIVATE).edit()
+                        .putString("pwd", sha256(pwdForDecrypt)).apply()
+                    if (_account.value.id == id) {
+                        _account.value = readAccountState().copy(
+                            message = if (_account.value.busy) _account.value.message else "个人资料已同步",
+                        )
+                    }
+                } else if (_account.value.id == id) {
+                    val failed = result.status == CloudAccount.BAD_PASSWORD
+                    _account.value = readAccountState().copy(
+                        message = if (failed) "当前密码不正确，资料已保存到本机"
+                        else "已保存到本机，云端同步稍后自动重试",
+                    )
+                    // 云端暂不可用时延迟补推，不阻塞资料保存。
+                    scheduleCloudSync(3000L)
+                }
+            }
+            return
+        }
+
+        // 改密码必须等云端确认成功，避免旧密码已失效但本机以为改成功。
+        _account.value = _account.value.copy(busy = true, message = null)
         viewModelScope.launch {
             val ctx = getApplication<Application>()
-            // 只改头像/昵称/简介/手机号时不再要求确认密码：没有会话密码就直接落本机。
-            if (pwdForDecrypt.isBlank()) {
-                saveLocalProfile(id, n, avatarValue, bio.trim(), p)
-                refreshLibrary()
-                _account.value = readAccountState().copy(message = "个人资料已保存")
-                _messages.tryEmit("个人资料已更新")
-                return@launch
-            }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     CloudAccount.updateProfile(
@@ -721,7 +769,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                         n,
                         avatarValue,
                         p,
-                        bio.trim(),
+                        bioValue,
                     )
                 }.getOrElse {
                     CloudAccount.Result().also { r ->
@@ -732,28 +780,20 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (!request.isCurrent) return@launch
             if (!result.isOk) {
-                // 云端桶满/网络失败时，至少把头像和资料落在本机，并稍后自动重试推送。
-                saveLocalProfile(id, n, avatarValue, bio.trim(), p)
                 _account.value = readAccountState().copy(
                     busy = false,
-                    message = "资料已保存到本机；云端同步失败：" +
-                        result.message.ifBlank { "请稍后重试" },
+                    message = "修改密码失败：" + result.message.ifBlank { "请稍后重试" },
                 )
-                scheduleCloudSync(3000L)
                 return@launch
             }
-            // A profile reply contains the server's stale library; never replay it over local edits.
-            val pwd = if (newPwdOrEmpty.isNotEmpty()) newPwdOrEmpty else pwdForDecrypt
+            val pwd = newPwdOrEmpty.ifEmpty { pwdForDecrypt }
             cloudSessionPwd = pwd
             CloudSession.save(ctx, pwd)
-            saveLocalProfile(id, n, avatarValue, bio.trim(), result.account?.optString("phone") ?: p)
+            saveLocalProfile(id, n, avatarValue, bioValue, result.account?.optString("phone") ?: p)
             ctx.getSharedPreferences("yumi_account", Context.MODE_PRIVATE).edit()
                 .putString("pwd", sha256(pwd)).apply()
-            _account.value = readAccountState().copy(message = "个人资料已更新")
-            scheduleCloudSync(1200L)
-            _messages.tryEmit(
-                if (newPwdOrEmpty.isNotEmpty()) "资料与密码已更新" else "个人资料已更新",
-            )
+            _account.value = readAccountState().copy(message = "资料与密码已更新")
+            _messages.tryEmit("资料与密码已更新")
         }
     }
 

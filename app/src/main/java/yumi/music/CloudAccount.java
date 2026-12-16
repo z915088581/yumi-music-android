@@ -164,6 +164,7 @@ public class CloudAccount {
         root.remove("items");
         root.remove("name");
         root.remove("updated");
+        root.remove("_cachetest");
         // 头像已完整存进加密快照，公开根对象不再重复保存明文副本。
         JSONObject all = root.optJSONObject("accounts");
         if (all != null) {
@@ -477,32 +478,33 @@ public class CloudAccount {
         return prepareRoot(root, httpError);
     }
 
-    /** 云桶偶发 503，带缓存刷新重试多次，避免一次失败就退回旧镜像。 */
+    /** 云桶响应慢且偶发 503：GET 放宽超时并重试，避免读不到最新桶就退回旧镜像。 */
     private static String cloudGet(String url, int timeoutMs) throws Exception {
         Exception last = null;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 2; i++) {
             try {
                 return Http.getStringFast(withTs(url), timeoutMs);
             } catch (Exception e) {
                 last = e;
-                if (i < 2) {
-                    try { Thread.sleep(250L * (i + 1)); } catch (InterruptedException ignored) { }
+                if (i == 0) {
+                    try { Thread.sleep(400L); } catch (InterruptedException ignored) { }
                 }
             }
         }
         throw last != null ? last : new Exception("cloud get failed");
     }
 
+    /** 大快照 PUT 在云桶侧可能耗时 20~40 秒，放宽读取超时避免成功写入被客户端提前掐断。 */
     private static void cloudPut(String url, String body) throws Exception {
         Exception last = null;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 3; i++) {
             try {
-                Http.putJson(url, body);
+                Http.putJsonLong(url, body, 90000);
                 return;
             } catch (Exception e) {
                 last = e;
-                if (i < 3) {
-                    try { Thread.sleep(350L * (i + 1)); } catch (InterruptedException ignored) { }
+                if (i < 2) {
+                    try { Thread.sleep(500L * (i + 1)); } catch (InterruptedException ignored) { }
                 }
             }
         }
@@ -514,11 +516,11 @@ public class CloudAccount {
         if (MIYO_READ_URL.startsWith("http")) {
             tasks.add(() -> readViaMiyo(7000));
         }
-        tasks.add(() -> parseCloudRoot(cloudGet(READ_URL, 6000),
+        tasks.add(() -> parseCloudRoot(cloudGet(READ_URL, 20000),
                 "jsonbin"));
-        tasks.add(() -> parseCloudRoot(cloudGet(READ_URL_ALT, 6000),
+        tasks.add(() -> parseCloudRoot(cloudGet(READ_URL_ALT, 25000),
                 "extendsclass"));
-        tasks.add(() -> parseCloudRoot(cloudGet(READ_URL_ALT_OLD, 6000),
+        tasks.add(() -> parseCloudRoot(cloudGet(READ_URL_ALT_OLD, 25000),
                 "extendsclass-old"));
         java.util.concurrent.ExecutorService pool =
                 java.util.concurrent.Executors.newFixedThreadPool(Math.max(1, tasks.size()));
@@ -532,7 +534,7 @@ public class CloudAccount {
             List<JSONObject> roots = new ArrayList<>();
             for (java.util.concurrent.Future<JSONObject> f : futures) {
                 try {
-                    JSONObject r = f.get(11, java.util.concurrent.TimeUnit.SECONDS);
+                    JSONObject r = f.get(30, java.util.concurrent.TimeUnit.SECONDS);
                     if (r != null && hasAccounts(r)) {
                         roots.add(r);
                         long ts = rootUpdated(r);

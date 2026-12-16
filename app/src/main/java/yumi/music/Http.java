@@ -73,6 +73,12 @@ public class Http {
         return request(urlStr, "PUT", jsonBody, false, null);
     }
 
+    /** 云账号大快照写入：节点响应可能超过 25 秒，单独放宽读取超时。 */
+    public static String putJsonLong(String urlStr, String jsonBody, int readTimeoutMs)
+            throws Exception {
+        return requestOnce(urlStr, "PUT", jsonBody, false, null, 25000, readTimeoutMs);
+    }
+
     /** v363：JSON POST（MIYO 资料/广场/好友/私信） */
     public static String postJson(String urlStr, String jsonBody) throws Exception {
         return request(urlStr, "POST", jsonBody, false, null);
