@@ -58,9 +58,11 @@ public class CloudAccount {
     // v434：手机网络已经把 pandakit 的 Cloudflare 桶打成 404。账号快照改走
     // 已部署且音源/反馈一直在用的 Pages Worker：把加密 root 存进一条 MIYO 帖的
     // 1×1 透明 SVG 注释里。读帖/发帖和 MIYO 共用同一条链路，不新增服务器。
-    public static final String MIYO_READ_URL = Api.BASE + "/api/yumi/miyo";
-    public static final String MIYO_WRITE_URL = Api.BASE + "/api/yumi/miyo/post";
-    public static final String MIYO_DELETE_URL = Api.BASE + "/api/yumi/miyo/post/delete";
+    /** 云账号桶走 YUMI 云服务（与车机 / 旧版共用同一 MIYO 备份帖，容量大于 100KB JSON 桶）。 */
+    private static final String CLOUD_ACCOUNT_BASE = "https://splayer-music.pages.dev";
+    public static final String MIYO_READ_URL = CLOUD_ACCOUNT_BASE + "/api/yumi/miyo";
+    public static final String MIYO_WRITE_URL = CLOUD_ACCOUNT_BASE + "/api/yumi/miyo/post";
+    public static final String MIYO_DELETE_URL = CLOUD_ACCOUNT_BASE + "/api/yumi/miyo/post/delete";
     public static final String MIYO_UID = "yumi_cloud";
     public static final String MIYO_IMAGE_PREFIX = "data:image/svg+xml;base64,";
     private static final String GUARD_KEY_MIYO_POST = "miyo_post_id";
@@ -514,7 +516,7 @@ public class CloudAccount {
     private static JSONObject readRootParallel() throws Exception {
         List<java.util.concurrent.Callable<JSONObject>> tasks = new ArrayList<>();
         if (MIYO_READ_URL.startsWith("http")) {
-            tasks.add(() -> readViaMiyo(7000));
+            tasks.add(() -> readViaMiyo(12000));
         }
         tasks.add(() -> parseCloudRoot(cloudGet(READ_URL, 20000),
                 "jsonbin"));
@@ -534,7 +536,7 @@ public class CloudAccount {
             List<JSONObject> roots = new ArrayList<>();
             for (java.util.concurrent.Future<JSONObject> f : futures) {
                 try {
-                    JSONObject r = f.get(30, java.util.concurrent.TimeUnit.SECONDS);
+                    JSONObject r = f.get(35, java.util.concurrent.TimeUnit.SECONDS);
                     if (r != null && hasAccounts(r)) {
                         roots.add(r);
                         long ts = rootUpdated(r);
@@ -622,8 +624,32 @@ public class CloudAccount {
     }
 
     /** 写回云端；优先 HTTPS JSON，失败再切 API，HTTP 只作最后兜底。云快照本身已用密码派生的 AES 加密。 */
+    /** 写 MIYO 前先并一次云端最新账号，防止本机读到的是容量小的旧 JSON 桶而漏掉新注册账号。 */
+    private static void mergeLatestMiyoAccounts(JSONObject root) {
+        try {
+            JSONObject latest = readViaMiyo(12000);
+            if (latest == null || !hasAccounts(latest)) return;
+            JSONObject dst = accounts(root);
+            JSONObject src = accounts(latest);
+            int added = 0;
+            Iterator<String> keys = src.keys();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                if (!dst.has(k)) {
+                    dst.put(k, src.opt(k));
+                    added++;
+                }
+            }
+            mergeMissing(root, latest, "phones");
+            mergeMissing(root, latest, "deviceCodes");
+            root.put("accounts", dst);
+            if (added > 0) YLog.log("cloud merge: 写入前补齐 " + added + " 个云端新账号");
+        } catch (Throwable ignored) { }
+    }
+
     private static void writeRoot(JSONObject root) throws Exception {
         JSONObject safe = guardRootForWrite(root);
+        mergeLatestMiyoAccounts(safe);
         saveLocalBackup(safe);
         Exception httpError = null;
         if (MIYO_WRITE_URL.startsWith("http")) {

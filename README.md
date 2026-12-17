@@ -1,6 +1,6 @@
-# YUMI MUSIC · Android 2.10.53
+# YUMI MUSIC · Android 2.10.54
 
-> 当前版本 **2.10.53** · [下载 APK](https://github.com/z915088581/yumi-music-android/releases/tag/v2.10.53)
+> 当前版本 **2.10.54** · [下载 APK](https://github.com/z915088581/yumi-music-android/releases/tag/v2.10.54)
 
 <p align="center">
   <img src="docs/preview/home.png" width="235" alt="首页" />
@@ -13,6 +13,13 @@
 </p>
 
 > 预览图按当前 Compose 主题与真实排版 1:1 绘制，用于展示界面结构；实际字体、玻璃折射与封面会因设备与歌曲不同。
+
+## 2.10.54 修复云账号注册 HTTP 413（2026-12-17）
+
+- **修复注册云账号报 `IOException · HTTP 413`**：云账号桶超过免费 JSON 桶 100KB 上限导致写入被拒；恢复手机端走 YUMI 云服务 MIYO 备份帖读写（与车机、旧版共用同一账号桶，容量更大），注册/登录/改密可正常写回
+- **读取更高超时**：MIYO 账号根读取超时放宽到 12 秒，适配 VPN / 跨网延迟
+- **写入前补齐新账号**：写云端账号根前会再合并一次 MIYO 最新账号，避免先读到旧 JSON 桶时漏掉另一台设备刚注册的账号
+- 保留 2.10.53 跨网络扫码授权修复
 
 ## 2.10.53 跨网络中继稳定性修复（2026-12-16）
 
