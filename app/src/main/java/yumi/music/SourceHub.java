@@ -231,7 +231,16 @@ public class SourceHub {
         long dt = o.optLong("dt", 0);
         if (dt <= 0) dt = o.optLong("duration", 0);
         s.durationMs = dt;
+        s.vip = neteaseVip(o);
         return s;
+    }
+
+    /** 网易云 fee：0 免费，1 VIP，4 付费专辑，8 低音质免费/高音质 VIP；都按 VIP 优先走洛雪。 */
+    private static boolean neteaseVip(JSONObject o) {
+        if (o == null) return false;
+        if (o.optInt("fee", 0) != 0) return true;
+        JSONObject priv = o.optJSONObject("privilege");
+        return priv != null && priv.optInt("fee", 0) != 0;
     }
 
     private static List<Song> searchKuwo(String kw, int page, int limit) throws Exception {
@@ -312,7 +321,17 @@ public class SourceHub {
         }
         String pic = f.get("PICPATH");
         if (pic != null) s.picUrl = pic.replace("{size}", "300");
+        s.vip = posInt(f.get("PAY")) > 0 || posInt(f.get("IS_POINT")) > 0;
         return s;
+    }
+
+    private static int posInt(String v) {
+        if (v == null) return 0;
+        try {
+            return Integer.parseInt(v.trim());
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
     private static List<Song> searchKugou(String kw, int page, int limit) throws Exception {
@@ -338,6 +357,8 @@ public class SourceHub {
                 s.album = clean(o.optString("AlbumName", ""));
                 s.durationMs = o.optLong("Duration", 0) * 1000;
                 s.picUrl = o.optString("Image", "").replace("{size}", "300");
+                s.vip = o.optInt("Privilege", 0) > 0
+                        || o.optInt("PayType", 0) > 0 || o.optInt("Price", 0) > 0;
                 out.add(s);
             }
         }
@@ -370,10 +391,25 @@ public class SourceHub {
                 if (albumMid.length() > 0) {
                     s.picUrl = "https://y.gtimg.cn/music/photo_new/T002R300x300M000" + albumMid + ".jpg";
                 }
+                s.vip = qqVip(o);
                 out.add(s);
             }
         }
         return filterSpam(kw, out);
+    }
+
+    /** QQ 搜索返回的 pay/fee 付费标记，用于决定是否优先洛雪音源。 */
+    private static boolean qqVip(JSONObject o) {
+        if (o == null) return false;
+        if (o.optInt("fee", 0) > 0) return true;
+        Object pay = o.opt("pay");
+        if (pay instanceof JSONObject) {
+            JSONObject p = (JSONObject) pay;
+            return p.optInt("pay_play", 0) > 0 || p.optInt("pay_down", 0) > 0
+                    || p.optInt("pay_month", 0) > 0 || p.optInt("price_track", 0) > 0;
+        }
+        if (pay instanceof Number) return ((Number) pay).intValue() > 0;
+        return false;
     }
 
     // ===================== 取播放地址 =====================
@@ -388,6 +424,15 @@ public class SourceHub {
             if (pref == SRC_CUSTOM) throw new Exception("自填接口没有返回播放地址");
         }
 
+        // VIP/付费曲目优先走洛雪音源，避免官方接口先返回试听片段或逐个音质超时。
+        if (song.vip) {
+            try {
+                String lxUrl = LxMusicSource.resolve(song, quality);
+                if (lxUrl != null && lxUrl.length() > 0) return lxUrl;
+            } catch (Throwable ignored) {
+            }
+        }
+
         Exception first = null;
         try {
             String url = directPlay(song, levelIdx);
@@ -396,11 +441,13 @@ public class SourceHub {
             first = e;
         }
 
-        // 洛雪音乐源（仓库音源整合）：官方直链拿不到时，优先用它取完整播放链接。
-        try {
-            String lxUrl = LxMusicSource.resolve(song, quality);
-            if (lxUrl != null && lxUrl.length() > 0) return lxUrl;
-        } catch (Throwable ignored) {
+        // 非 VIP 优先官方；官方直链拿不到时，再用洛雪音源兜底。VIP 已在前面优先尝试过。
+        if (!song.vip) {
+            try {
+                String lxUrl = LxMusicSource.resolve(song, quality);
+                if (lxUrl != null && lxUrl.length() > 0) return lxUrl;
+            } catch (Throwable ignored) {
+            }
         }
 
         // 跨源回退先走酷我：一次搜索就能拿到可播地址，VIP 不必先等站点中继超时。

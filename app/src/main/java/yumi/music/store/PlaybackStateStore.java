@@ -66,6 +66,7 @@ public class PlaybackStateStore {
                 o.put("album", s.album == null ? "" : s.album);
                 o.put("pic", s.picUrl == null ? "" : s.picUrl);
                 o.put("dt", s.durationMs);
+                o.put("vip", s.vip);
                 o.put("path", s.localPath == null ? "" : s.localPath);
                 o.put("force", s.forceUnlock);
                 arr.put(o);
@@ -105,6 +106,7 @@ public class PlaybackStateStore {
                 s.album = o.optString("album", "");
                 s.picUrl = o.optString("pic", "");
                 s.durationMs = o.optLong("dt", 0);
+                s.vip = o.optBoolean("vip", false);
                 s.localPath = o.optString("path", "");
                 s.forceUnlock = o.optBoolean("force", false);
                 st.songs.add(s);

@@ -12,6 +12,8 @@ public class Song {
     public String album = "";
     public String picUrl = "";
     public long durationMs = 0;
+    /** 搜索/歌单接口标记的 VIP 或付费曲目：优先走洛雪音源取链，非 VIP 仍优先官方 */
+    public boolean vip = false;
     public boolean failed = false;
     public boolean loading = false;
     /** 本地文件路径（非空时直接播放本地文件，不走网络音源） */

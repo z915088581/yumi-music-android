@@ -140,6 +140,7 @@ public class FavoritesStore {
         o.put("album", s.album == null ? "" : s.album);
         o.put("picUrl", s.picUrl == null ? "" : s.picUrl);
         o.put("dt", s.durationMs);
+        o.put("vip", s.vip);
         return o;
     }
 
@@ -204,6 +205,7 @@ public class FavoritesStore {
                 s.album = o.optString("album");
                 s.picUrl = o.optString("picUrl");
                 s.durationMs = o.optLong("dt");
+                s.vip = o.optBoolean("vip", false);
                 s.addedAt = o.optLong("at", 0);
                 list.add(s);
             }
@@ -282,6 +284,7 @@ public class FavoritesStore {
                 o.put("album", s.album);
                 o.put("picUrl", s.picUrl);
                 o.put("dt", s.durationMs);
+                o.put("vip", s.vip);
                 o.put("at", s.addedAt);
                 arr.put(o);
             }

@@ -671,6 +671,9 @@ public class Api {
             }
             s.durationMs = o.optLong("dt");
             if (s.durationMs == 0) s.durationMs = o.optLong("duration");
+            if (o.optInt("fee", 0) != 0) s.vip = true;
+            JSONObject priv = o.optJSONObject("privilege");
+            if (priv != null && priv.optInt("fee", 0) != 0) s.vip = true;
             if (s.id != 0) list.add(s);
         }
         return list;

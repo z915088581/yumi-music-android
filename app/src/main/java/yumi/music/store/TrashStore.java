@@ -216,6 +216,7 @@ public class TrashStore {
             o.put("album", s.album == null ? "" : s.album);
             o.put("picUrl", s.picUrl == null ? "" : s.picUrl);
             o.put("dt", s.durationMs);
+            o.put("vip", s.vip);
             o.put("local", s.localPath == null ? "" : s.localPath);
             o.put("force", s.forceUnlock);
             o.put("at", s.addedAt);
@@ -234,6 +235,7 @@ public class TrashStore {
         s.album = o.optString("album");
         s.picUrl = o.optString("picUrl");
         s.durationMs = o.optLong("dt");
+        s.vip = o.optBoolean("vip", false);
         s.localPath = o.optString("local");
         s.forceUnlock = o.optBoolean("force", false);
         s.addedAt = o.optLong("at", 0);

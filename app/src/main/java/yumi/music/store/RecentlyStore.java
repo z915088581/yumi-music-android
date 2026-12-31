@@ -56,6 +56,7 @@ public class RecentlyStore {
                 s.album = o.optString("album");
                 s.picUrl = o.optString("picUrl");
                 s.durationMs = o.optLong("dt");
+                s.vip = o.optBoolean("vip", false);
                 s.localPath = o.optString("path");
                 s.forceUnlock = o.optBoolean("force", false);
                 s.playedAt = o.optLong("at", 0);
@@ -79,6 +80,7 @@ public class RecentlyStore {
                 o.put("album", s.album);
                 o.put("picUrl", s.picUrl);
                 o.put("dt", s.durationMs);
+                o.put("vip", s.vip);
                 o.put("path", s.localPath);
                 o.put("force", s.forceUnlock);
                 o.put("at", s.playedAt);

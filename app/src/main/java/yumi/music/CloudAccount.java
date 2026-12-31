@@ -1208,6 +1208,7 @@ public class CloudAccount {
                 o.put("album", s.album == null ? "" : s.album);
                 o.put("picUrl", s.picUrl == null ? "" : s.picUrl);
                 o.put("dt", s.durationMs);
+                o.put("vip", s.vip);
                 o.put("local", s.localPath == null ? "" : s.localPath);
                 o.put("force", s.forceUnlock);
                 arr.put(o);
