@@ -1,6 +1,6 @@
-# YUMI MUSIC · Android 2.10.54
+# YUMI MUSIC · Android 2.10.55
 
-> 当前版本 **2.10.54** · [下载 APK](https://github.com/z915088581/yumi-music-android/releases/tag/v2.10.54)
+> 当前版本 **2.10.55** · [下载 APK](https://github.com/z915088581/yumi-music-android/releases/tag/v2.10.55)
 
 <p align="center">
   <img src="docs/preview/home.png" width="235" alt="首页" />
@@ -13,6 +13,13 @@
 </p>
 
 > 预览图按当前 Compose 主题与真实排版 1:1 绘制，用于展示界面结构；实际字体、玻璃折射与封面会因设备与歌曲不同。
+
+## 2.10.55 接入洛雪音乐源（2026-12-31）
+
+- **接入洛雪音乐源**：内置 `https://lx-ms.pages.dev/` 推荐的「仓库音源整合」取链能力；官方直链拿不到时自动从洛雪音源上游取完整播放地址，覆盖网易云、酷我、酷狗、QQ 音乐
+- **多上游并发兜底**：酷我（手机签名接口 + 星海聚合）、QQ（cyapi / 玉凤 / vkeys）、酷狗（星海聚合，自动缓存令牌）并发取链，谁先返回可播的 HTTPS 地址就用谁
+- **静默回退**：洛雪音源全部失败时不报错，继续走原有跨源回退；搜索、账号、扫码与播放器内核不受影响
+- 保留 2.10.54 云账号注册 HTTP 413 修复
 
 ## 2.10.54 修复云账号注册 HTTP 413（2026-12-17）
 

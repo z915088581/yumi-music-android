@@ -396,6 +396,13 @@ public class SourceHub {
             first = e;
         }
 
+        // 洛雪音乐源（仓库音源整合）：官方直链拿不到时，优先用它取完整播放链接。
+        try {
+            String lxUrl = LxMusicSource.resolve(song, quality);
+            if (lxUrl != null && lxUrl.length() > 0) return lxUrl;
+        } catch (Throwable ignored) {
+        }
+
         // 跨源回退先走酷我：一次搜索就能拿到可播地址，VIP 不必先等站点中继超时。
         Song matched = match(song);
         if (matched != null) {
