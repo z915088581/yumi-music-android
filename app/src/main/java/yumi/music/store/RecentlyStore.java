@@ -1,5 +1,6 @@
 package yumi.music.store;
 import yumi.music.model.Song;
+import yumi.music.model.SongKey;
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -30,7 +31,12 @@ public class RecentlyStore {
         s.playedAt = System.currentTimeMillis();
         out.add(s);
         for (Song x : all) {
-            if (x.id != s.id && out.size() < MAX) out.add(x);
+            if (out.size() >= MAX) break;
+            boolean dup = false;
+            for (Song y : out) {
+                if (SongKey.same(y, x)) { dup = true; break; }
+            }
+            if (!dup) out.add(x);
         }
         save(out);
     }
@@ -64,7 +70,7 @@ public class RecentlyStore {
             }
         } catch (Exception e) {
         }
-        return list;
+        return SongKey.dedupe(list);
     }
 
     private void save(List<Song> list) {

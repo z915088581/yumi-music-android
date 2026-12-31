@@ -33,6 +33,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import yumi.music.model.Song;
+import yumi.music.model.SongKey;
 
 /**
  * Android 7–9：应用专属音乐目录（绝对路径）；Android 10+：MediaStore（content URI）。
@@ -251,6 +252,8 @@ public final class SongDownloadManager {
             notifyNow();
             return "";
         }
+        String same = sameDownloadedKey(song);
+        if (same != null) return downloaded.get(same).localPath;
         return !path.isEmpty() && sizeOf(path, true) > 0 ? path : "";
     }
 
@@ -324,11 +327,23 @@ public final class SongDownloadManager {
                 return Long.compare(b.addedAt, a.addedAt);
             }
         });
-        return out;
+        return SongKey.dedupe(out);
+    }
+
+    /** 不同音源的同名同歌手曲目复用同一份下载，避免下载页和队列里出现两首一样的歌。 */
+    private String sameDownloadedKey(Song s) {
+        if (s == null) return null;
+        for (String k : new ArrayList<String>(downloaded.keySet())) {
+            Song other = downloaded.get(k);
+            if (other != null && checkPath(k) > 0 && SongKey.same(other, s)) return k;
+        }
+        return null;
     }
 
     public synchronized boolean isDownloaded(Song s) {
-        return loadIndex() && checkPath(keyOf(s)) > 0;
+        if (!loadIndex()) return false;
+        if (checkPath(keyOf(s)) > 0) return true;
+        return sameDownloadedKey(s) != null;
     }
 
     /** 正在下载返回 0..1；未在下载返回 -1。 */
@@ -378,6 +393,7 @@ public final class SongDownloadManager {
         if (active.containsKey(key)) return Result.ACTIVE;
         long size = checkPath(key);
         if (size > 0) return Result.EXISTS;
+        if (sameDownloadedKey(source) != null) return Result.EXISTS;
         if (size < 0) {
             lastError = source.name + "：原下载暂时无法访问，请检查存储后重试";
             return Result.ERROR;

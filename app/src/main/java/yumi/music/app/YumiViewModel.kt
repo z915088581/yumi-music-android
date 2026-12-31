@@ -1425,14 +1425,16 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         // 队列按「规范化歌名 + 歌手」跨源去重；点击重复项时仍定位到保留下来的同一首。
         val unique = yumi.music.model.SongKey.dedupe(list)
         if (unique.isEmpty()) return
-        val target = unique.indexOfFirst { clicked != null && yumi.music.model.SongKey.same(it, clicked) }
-        val safeIndex = (if (target >= 0) target else index).coerceIn(0, unique.size - 1)
+        val safeIndex = yumi.music.model.SongKey.indexAfterDedupe(
+            unique, clicked, index.coerceIn(0, list.size - 1)
+        ).coerceIn(0, unique.size - 1)
         // 播放队列可能直接引用 service 内部 List，传出去前先脱离，避免 setList 自清空。
         player.play(unique, safeIndex)
     }
 
     fun playSong(list: List<Song>, song: Song) {
-        val index = list.indexOfFirst { it.uid() == song.uid() }
+        var index = list.indexOfFirst { it.uid() == song.uid() }
+        if (index < 0) index = list.indexOfFirst { yumi.music.model.SongKey.same(it, song) }
         playFrom(list, if (index >= 0) index else 0)
     }
 

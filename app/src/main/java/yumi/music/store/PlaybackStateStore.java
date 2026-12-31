@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import yumi.music.model.Song;
+import yumi.music.model.SongKey;
 
 /**
  * v359：正在播放的歌曲、队列、下标、进度和播放模式落盘。
@@ -123,6 +124,13 @@ public class PlaybackStateStore {
                 }
             }
             if (idx < 0) return null;
+            // 旧版本落盘的队列可能残留多个音源的同一首歌，恢复时统一去重并保持当前曲目不变。
+            Song current = st.songs.get(idx);
+            List<Song> unique = SongKey.dedupe(st.songs);
+            if (unique.isEmpty()) return null;
+            idx = SongKey.indexAfterDedupe(unique, current, idx);
+            st.songs.clear();
+            st.songs.addAll(unique);
             st.index = idx;
             st.position = Math.max(0, root.optInt("position", 0));
             st.playing = root.optBoolean("playing", false);

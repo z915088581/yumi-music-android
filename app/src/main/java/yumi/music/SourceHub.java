@@ -146,22 +146,18 @@ public class SourceHub {
         }
         pool.shutdownNow();
 
-        // 轮询交错，避免网易云把整屏刷满
-        List<Song> out = new ArrayList<Song>();
-        Set<String> seen = new HashSet<String>();
+        // 轮询交错，避免网易云把整屏刷满；全部交错后再统一按歌名+歌手集合去重。
+        List<Song> merged = new ArrayList<Song>();
         int max = 0;
         for (int i = 0; i < parts.size(); i++) max = Math.max(max, parts.get(i).size());
-        for (int i = 0; i < max && out.size() < 40; i++) {
+        for (int i = 0; i < max; i++) {
             for (int p = 0; p < parts.size(); p++) {
                 List<Song> list = parts.get(p);
-                if (i >= list.size()) continue;
-                Song s = list.get(i);
-                String key = SongKey.identity(s);
-                if (key.length() == 0) key = norm(s.name) + "|" + norm(s.artist);
-                if (seen.add(key)) out.add(s);
-                if (out.size() >= 40) break;
+                if (i < list.size() && list.get(i) != null) merged.add(list.get(i));
             }
         }
+        List<Song> out = SongKey.dedupe(merged);
+        if (out.size() > 40) return new ArrayList<Song>(out.subList(0, 40));
         return out;
     }
 
@@ -915,14 +911,12 @@ public class SourceHub {
         if (list == null) return new ArrayList<Song>();
         if (SPAM.matcher(kw).find()) return list;
         List<Song> out = new ArrayList<Song>();
-        Set<String> seen = new HashSet<String>();
         for (int i = 0; i < list.size(); i++) {
             Song s = list.get(i);
             if (s == null || SPAM.matcher(s.name).find()) continue;
-            String key = SongKey.identity(s);
-            if (key.length() == 0 || seen.add(key)) out.add(s);
+            out.add(s);
         }
-        return out;
+        return SongKey.dedupe(out);
     }
 
     private static long stableId(String source, String sid) {

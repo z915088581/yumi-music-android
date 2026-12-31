@@ -335,18 +335,14 @@ public class PlaylistStore {
     public int addSongs(String name, List<yumi.music.model.Song> songs) {
         if (name == null || name.length() == 0 || songs == null || songs.isEmpty()) return 0;
         List<yumi.music.model.Song> list = songsOf(name);
-        HashSet<String> keys = new HashSet<String>();
-        for (yumi.music.model.Song x : list) {
-            if (x != null) {
-                String k = yumi.music.model.SongKey.identity(x);
-                if (k.length() > 0) keys.add(k);
-            }
-        }
         int added = 0;
         for (yumi.music.model.Song s : songs) {
             if (s == null || s.name == null || s.name.trim().length() == 0) continue;
-            String k = yumi.music.model.SongKey.identity(s);
-            if (k.length() > 0 && !keys.add(k)) continue;
+            boolean dup = false;
+            for (yumi.music.model.Song x : list) {
+                if (yumi.music.model.SongKey.same(x, s)) { dup = true; break; }
+            }
+            if (dup) continue;
             s.addedAt = System.currentTimeMillis();
             list.add(s);
             clearSongTombstone(name, s);
