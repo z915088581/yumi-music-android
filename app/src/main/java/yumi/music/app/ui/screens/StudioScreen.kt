@@ -412,7 +412,7 @@ private fun UpdateCard(number: String) {
     SettingCard(
         number = number,
         title = "在线更新",
-        desc = "从 GitHub Releases 检查最新 APK，下载后交给系统安装器。",
+        desc = "优先从 YUMI 更新源检测，高速 CDN 下载 APK 后交给系统安装器。",
     ) {
         Row(
             Modifier.fillMaxWidth(),
@@ -446,7 +446,7 @@ private fun UpdateCard(number: String) {
             )
 
             UpdateUi.Checking -> Text(
-                text = "正在读取 GitHub 最新 Release…",
+                text = "正在检测最新版本…",
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textDim,
             )

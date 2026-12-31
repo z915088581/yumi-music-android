@@ -1,6 +1,6 @@
-# YUMI MUSIC · Android 2.10.56
+# YUMI MUSIC · Android 2.10.57
 
-> 当前版本 **2.10.56** · [下载 APK](https://github.com/z915088581/yumi-music-android/releases/tag/v2.10.56)
+> 当前版本 **2.10.57** · [下载 APK](https://github.com/z915088581/yumi-music-android/releases/tag/v2.10.57)
 
 <p align="center">
   <img src="docs/preview/home.png" width="235" alt="首页" />
@@ -13,6 +13,13 @@
 </p>
 
 > 预览图按当前 Compose 主题与真实排版 1:1 绘制，用于展示界面结构；实际字体、玻璃折射与封面会因设备与歌曲不同。
+
+## 2.10.57 检测更新与下载加速（2026-12-31）
+
+- **检测更新更快**：优先读取 YUMI 更新清单（响应约 1 秒，直接给出最新版本和高速安装包地址），清单不可用时才回退 GitHub API / 页面检查
+- **跳过镜像测速**：更新包走高速 CDN 直链时直接开始 4 路分段下载，不再先花时间对 GitHub 镜像逐个测速
+- **失败自动回退**：CDN 不可用时再切回 GitHub 镜像多路下载；下载完成仍校验包名、签名与文件完整性
+- 保留 2.10.56 VIP 优先洛雪与 2.10.55 洛雪音乐源接入
 
 ## 2.10.56 VIP 优先洛雪、非 VIP 优先官方（2026-12-31）
 
