@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import yumi.music.MusicService
 import yumi.music.model.Song
+import yumi.music.model.SongKey
 
 data class PlaybackUiState(
     val connected: Boolean = false,
@@ -126,17 +127,20 @@ class PlayerController(context: Context) {
     fun play(queue: List<Song>, index: Int) {
         // 必须拷贝：UI 的 queue 直接来自 service.getList()（同一个可变 List 引用），
         // 原样传回 setList 会先 clear 掉自己，再 addAll 一个已被清空的列表，队列瞬间归零。
-        val safeQueue = queue.toList()
-        if (safeQueue.isEmpty() || index !in safeQueue.indices) return
+        if (queue.isEmpty() || index !in queue.indices) return
+        val clicked = queue[index]
+        val safeQueue = SongKey.dedupe(queue.toList())
+        if (safeQueue.isEmpty()) return
+        val safeIndex = SongKey.indexAfterDedupe(safeQueue, clicked, index)
         val svc = service
         if (svc == null) {
             pendingCommands.clear() // 新选歌覆盖前一首尚未执行的指令
             pendingQueue = safeQueue
-            pendingIndex = index
+            pendingIndex = safeIndex
             start()
             return
         }
-        playNow(safeQueue, index)
+        playNow(safeQueue, safeIndex)
     }
 
     private fun playNow(queue: List<Song>, index: Int) {
@@ -187,7 +191,7 @@ class PlayerController(context: Context) {
     }
 
     fun setQueue(queue: List<Song>) {
-        val safeQueue = queue.toList()
+        val safeQueue = SongKey.dedupe(queue.toList())
         runCatching { service?.setList(ArrayList(safeQueue)) }
         snapshot()
     }

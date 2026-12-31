@@ -1,6 +1,6 @@
-# YUMI MUSIC · Android 2.10.59
+# YUMI MUSIC · Android 2.10.60
 
-> 当前版本 **2.10.59** · [下载 APK](https://github.com/z915088581/yumi-music-android/releases/tag/v2.10.59)
+> 当前版本 **2.10.60** · [下载 APK](https://github.com/z915088581/yumi-music-android/releases/tag/v2.10.60)
 
 <p align="center">
   <img src="docs/preview/home.png" width="235" alt="首页" />
@@ -13,6 +13,11 @@
 </p>
 
 > 预览图按当前 Compose 主题与真实排版 1:1 绘制，用于展示界面结构；实际字体、玻璃折射与封面会因设备与歌曲不同。
+
+## 2.10.60 修复音效缓冲区串音与播放入口兜底去重（2026-12-31）
+
+- **修复音效破音/重复片段根因**：`Media3FxProcessor` 复用旧 PCM 输出缓冲时没有把 limit 收回到本次写入长度，`asShortBuffer()` 也不会推进原 ByteBuffer 的 position；当解码块比上一块短时会把上一块残留的旧音频一起播出去，听起来就是片段反复/串音/破音。现在每次写入后明确设置 `position(0)` 与 `limit(bytes)`，只输出本次处理后的采样
+- **播放控制器兜底去重**：`PlayerController.play()` / `setQueue()` 在交给 MusicService 前统一去重，点击重复项仍按跨源身份定位；MIYO「在听」快捷播放、桌面卡片等绕过页面的入口也不会再塞入重复队列
 
 ## 2.10.59 破音根因修复与全列表去重（2026-12-31）
 

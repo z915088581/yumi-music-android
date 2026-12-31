@@ -79,13 +79,18 @@ public final class Media3FxProcessor extends BaseAudioProcessor {
         if (frames == 0) return;
         int bytes = frames * frameBytes;
 
-        ByteBuffer out = replaceOutputBuffer(bytes);
         short[] pcm = new short[frames * channels];
         inputBuffer.asShortBuffer().get(pcm);
         inputBuffer.position(inputBuffer.position() + bytes);
 
         e.process(pcm, frames);
+        ByteBuffer out = replaceOutputBuffer(bytes);
         out.asShortBuffer().put(pcm);
+        // BaseAudioProcessor.replaceOutputBuffer() 复用旧缓冲时只 clear，不会把 limit 收到本次写入长度；
+        // asShortBuffer() 是独立视图，put 也不会推进 out 的 position。必须手动设置 position/limit，
+        // 否则下一块比上一块短时会把这之后残留的旧 PCM 一起播出去（听起来就是重复/破音）。
+        out.position(0);
+        out.limit(bytes);
     }
 
     @Override
