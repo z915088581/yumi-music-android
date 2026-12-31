@@ -1,5 +1,6 @@
 package yumi.music.store;
 import yumi.music.model.Song;
+import yumi.music.model.SongKey;
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -112,9 +113,7 @@ public class FavoritesStore {
     }
 
     private static boolean sameSong(Song a, Song b) {
-        if (a == null || b == null) return false;
-        if (a.id != 0 || b.id != 0) return a.id == b.id;
-        return safe(a.name).equals(safe(b.name)) && safe(a.artist).equals(safe(b.artist));
+        return SongKey.same(a, b);
     }
 
     private static String safe(String s) { return s == null ? "" : s; }
@@ -227,7 +226,7 @@ public class FavoritesStore {
             }
             if (order.isEmpty()) {
                 saveManualOrder(list);
-                return list;
+                return SongKey.dedupe(list);
             }
             Collections.sort(list, new Comparator<Song>() {
                 public int compare(Song a, Song b) {
@@ -268,7 +267,7 @@ public class FavoritesStore {
                 }
             });
         }
-        return list;
+        return SongKey.dedupe(list);
     }
 
     private void save(List<Song> list) {

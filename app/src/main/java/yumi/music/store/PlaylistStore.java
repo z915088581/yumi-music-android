@@ -310,7 +310,7 @@ public class PlaylistStore {
             }
         } catch (Exception e) {
         }
-        return out;
+        return yumi.music.model.SongKey.dedupe(out);
     }
 
     public int songCount(String name) {
@@ -322,7 +322,7 @@ public class PlaylistStore {
         if (name == null || song == null) return false;
         List<yumi.music.model.Song> list = songsOf(name);
         for (yumi.music.model.Song x : list) {
-            if (x.id == song.id && song.id != 0) return false;
+            if (yumi.music.model.SongKey.same(x, song)) return false;
         }
         song.addedAt = System.currentTimeMillis();
         list.add(song);
@@ -335,15 +335,18 @@ public class PlaylistStore {
     public int addSongs(String name, List<yumi.music.model.Song> songs) {
         if (name == null || name.length() == 0 || songs == null || songs.isEmpty()) return 0;
         List<yumi.music.model.Song> list = songsOf(name);
-        HashSet<Long> ids = new HashSet<Long>();
+        HashSet<String> keys = new HashSet<String>();
         for (yumi.music.model.Song x : list) {
-            if (x != null && x.id != 0) ids.add(x.id);
+            if (x != null) {
+                String k = yumi.music.model.SongKey.identity(x);
+                if (k.length() > 0) keys.add(k);
+            }
         }
         int added = 0;
         for (yumi.music.model.Song s : songs) {
             if (s == null || s.name == null || s.name.trim().length() == 0) continue;
-            if (s.id != 0 && ids.contains(s.id)) continue;
-            if (s.id != 0) ids.add(s.id);
+            String k = yumi.music.model.SongKey.identity(s);
+            if (k.length() > 0 && !keys.add(k)) continue;
             s.addedAt = System.currentTimeMillis();
             list.add(s);
             clearSongTombstone(name, s);

@@ -14,8 +14,10 @@ final class LookaheadLimiter {
     private final float[] delay;    // channels * window
     private int writePos;
 
-    private final float[] peakRing; // window
-    private final long[] deque;     // window
+    // 延迟线输出的是 window 帧前的样本，峰值窗口必须覆盖「延迟样本 + 当前前瞻」共 window+1 帧。
+    private final int ringSize;
+    private final float[] peakRing;
+    private final long[] deque;
     private long head, tail;
     private long frameIndex;
 
@@ -27,8 +29,9 @@ final class LookaheadLimiter {
         this.channels = channels;
         this.window = Math.max(1, (int) Math.round(5.0 * fs / 1000.0));
         this.delay = new float[channels * window];
-        this.peakRing = new float[window];
-        this.deque = new long[window];
+        this.ringSize = window + 1;
+        this.peakRing = new float[ringSize];
+        this.deque = new long[ringSize];
         this.tmpIn = new float[channels];
         this.ceiling = (float) Math.pow(10.0, ceilingDb / 20.0);
         this.knee = ceiling * 0.98f;
@@ -47,15 +50,15 @@ final class LookaheadLimiter {
                 if (a > peak) peak = a;
             }
 
-            int ring = (int) (idx % window);
+            int ring = (int) (idx % ringSize);
             peakRing[ring] = peak;
 
-            while (tail > head && deque[(int) (head % window)] <= idx - window) head++;
-            while (tail > head && peakRing[(int) (deque[(int) ((tail - 1) % window)] % window)] <= peak) tail--;
-            deque[(int) (tail % window)] = idx;
+            while (tail > head && deque[(int) (head % ringSize)] < idx - window) head++;
+            while (tail > head && peakRing[(int) (deque[(int) ((tail - 1) % ringSize)] % ringSize)] <= peak) tail--;
+            deque[(int) (tail % ringSize)] = idx;
             tail++;
 
-            float maxPeak = peakRing[(int) (deque[(int) (head % window)] % window)];
+            float maxPeak = peakRing[(int) (deque[(int) (head % ringSize)] % ringSize)];
             float target = maxPeak > ceiling ? ceiling / maxPeak : 1f;
             if (target < gain) {
                 gain = target;                              // 瞬时压

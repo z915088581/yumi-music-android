@@ -19,6 +19,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import yumi.music.model.Song;
+import yumi.music.model.SongKey;
 
 /**
  * 官方音源网关（App 内置版）。
@@ -155,7 +156,8 @@ public class SourceHub {
                 List<Song> list = parts.get(p);
                 if (i >= list.size()) continue;
                 Song s = list.get(i);
-                String key = norm(s.name) + "|" + norm(s.artist);
+                String key = SongKey.identity(s);
+                if (key.length() == 0) key = norm(s.name) + "|" + norm(s.artist);
                 if (seen.add(key)) out.add(s);
                 if (out.size() >= 40) break;
             }
@@ -913,9 +915,12 @@ public class SourceHub {
         if (list == null) return new ArrayList<Song>();
         if (SPAM.matcher(kw).find()) return list;
         List<Song> out = new ArrayList<Song>();
+        Set<String> seen = new HashSet<String>();
         for (int i = 0; i < list.size(); i++) {
             Song s = list.get(i);
-            if (s != null && !SPAM.matcher(s.name).find()) out.add(s);
+            if (s == null || SPAM.matcher(s.name).find()) continue;
+            String key = SongKey.identity(s);
+            if (key.length() == 0 || seen.add(key)) out.add(s);
         }
         return out;
     }
