@@ -122,6 +122,7 @@ import kotlinx.coroutines.launch
 import yumi.music.app.design.AmbientBackdrop
 import yumi.music.app.design.GlassStyle
 import yumi.music.app.design.LegacyDock
+import yumi.music.app.design.LocalAmbientMotionPaused
 import yumi.music.app.design.LocalLegacyDock
 import yumi.music.app.design.LocalGlassBackdrop
 import yumi.music.app.design.LocalGlassEnabled
@@ -250,6 +251,9 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                     .yumiBackdrop(contentBackdrop),
             ) {
             // 横竖屏共用一个内容节点；只增减导航，保留搜索焦点、表单和滚动位置。
+            // 播放页盖住主界面时，暂停主界面的流光/动态条，让播放页采样的背景层保持静止，
+            // 不再每帧重录整页并重算全屏模糊。
+            CompositionLocalProvider(LocalAmbientMotionPaused provides showPlayer) {
             Row(Modifier.fillMaxSize().windowInsetsPadding(contentInsets)) {
                 if (wide) {
                     SideRail(
@@ -366,6 +370,7 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                         }
                     }
                 }
+            }
             }
 
             // 歌单详情：覆盖主界面，但保留迷你播放器在底部之外

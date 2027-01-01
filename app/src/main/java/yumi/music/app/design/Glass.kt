@@ -367,9 +367,11 @@ fun LiquidSheen(
 ) {
     if (!LocalGlassEnabled.current) return
     if (LocalGlassStyle.current != GlassStyle.Clear) return
+    if (LocalAmbientMotionPaused.current) return
     val c = yumiColors
     val transition = rememberInfiniteTransition(label = "liquid-sheen")
-    val progress by transition.animateFloat(
+    // 读取动画值放进 draw 阶段：不再每帧重组整个组件，只重绘这一层。
+    val progress = transition.animateFloat(
         initialValue = -0.45f,
         targetValue = 1.45f,
         animationSpec = infiniteRepeatable(
@@ -378,23 +380,13 @@ fun LiquidSheen(
         ),
         label = "liquid-sheen-progress",
     )
+    val dark = c.isDark
+    val sheenAlpha = (if (dark) 0.10f else 0.30f) * strength
     Box(
         modifier
             .clip(RoundedCornerShape(radius))
-            .drawWithContent {
-                drawContent()
-                if (size.width <= 0f || size.height <= 0f) return@drawWithContent
-                val bandWidth = size.width * 0.42f
-                val x = progress * (size.width + bandWidth) - bandWidth
-                val brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color.White.copy(alpha = (if (c.isDark) 0.10f else 0.30f) * strength),
-                        Color.Transparent,
-                    ),
-                    start = Offset(x, -size.height * 0.2f),
-                    end = Offset(x + bandWidth, size.height * 1.2f),
-                )
+            .drawWithCache {
+                val rounded = CornerRadius(radius.toPx(), radius.toPx())
                 val path = Path().apply {
                     addRoundRect(
                         RoundRect(
@@ -402,11 +394,26 @@ fun LiquidSheen(
                             top = 0f,
                             right = size.width,
                             bottom = size.height,
-                            cornerRadius = CornerRadius(radius.toPx(), radius.toPx()),
+                            cornerRadius = rounded,
                         ),
                     )
                 }
-                clipPath(path) { drawRect(brush) }
+                onDrawWithContent {
+                    drawContent()
+                    if (size.width <= 0f || size.height <= 0f) return@onDrawWithContent
+                    val bandWidth = size.width * 0.42f
+                    val x = progress.value * (size.width + bandWidth) - bandWidth
+                    val brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = sheenAlpha),
+                            Color.Transparent,
+                        ),
+                        start = Offset(x, -size.height * 0.2f),
+                        end = Offset(x + bandWidth, size.height * 1.2f),
+                    )
+                    clipPath(path) { drawRect(brush) }
+                }
             },
     )
 }

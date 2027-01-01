@@ -61,8 +61,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -76,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import yumi.music.app.design.LocalAmbientMotionPaused
 import yumi.music.app.design.LocalGlassEnabled
 import yumi.music.app.design.grainOverlay
 import yumi.music.app.design.liquidClickable
@@ -160,40 +164,63 @@ fun PlayingBars(
     color: Color = yumiColors.accent,
     modifier: Modifier = Modifier,
 ) {
+    // 暂停/被播放页盖住时不要创建无限动画，更不要每帧重组布局。
+    if (!playing || LocalAmbientMotionPaused.current) {
+        Box(
+            modifier
+                .size(11.5.dp, 14.dp)
+                .drawBehind {
+                    drawPlayingBars(color, 0.35f, 0.6f, 0.25f)
+                },
+        )
+        return
+    }
     val transition = rememberInfiniteTransition(label = "bars")
-    val a by transition.animateFloat(
+    val a = transition.animateFloat(
         initialValue = 0.25f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(420), RepeatMode.Reverse),
         label = "a",
     )
-    val b by transition.animateFloat(
+    val b = transition.animateFloat(
         initialValue = 1f,
         targetValue = 0.3f,
         animationSpec = infiniteRepeatable(tween(360), RepeatMode.Reverse),
         label = "b",
     )
-    val c by transition.animateFloat(
+    val c = transition.animateFloat(
         initialValue = 0.4f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(480), RepeatMode.Reverse),
         label = "c",
     )
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        val heights = listOf(if (playing) a else 0.35f, if (playing) b else 0.6f, if (playing) c else 0.25f)
-        heights.forEach { h ->
-            Box(
-                Modifier
-                    .width(2.5.dp)
-                    .height((14 * h).dp)
-                    .clip(CircleShape)
-                    .background(color),
-            )
-        }
+    Box(
+        modifier
+            .size(11.5.dp, 14.dp)
+            .drawBehind {
+                // 只在绘制阶段读取动画值，避免每帧重组与重新测量三根竖条。
+                drawPlayingBars(color, a.value, b.value, c.value)
+            },
+    )
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPlayingBars(
+    color: Color,
+    a: Float,
+    b: Float,
+    c: Float,
+) {
+    val barWidth = 2.5.dp.toPx()
+    val gap = 2.dp.toPx()
+    val heights = floatArrayOf(a, b, c)
+    for (i in 0..2) {
+        val h = (size.height * heights[i]).coerceAtLeast(barWidth)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(i * (barWidth + gap), size.height - h),
+            size = Size(barWidth, h),
+            cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+        )
     }
 }
 

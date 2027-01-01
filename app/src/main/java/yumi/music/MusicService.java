@@ -1172,17 +1172,23 @@ public class MusicService extends Service {
         updateStatusNotification(true);
     }
 
+    /**
+     * 后台只做低频进度存盘，不再每秒重建通知。
+     * 系统媒体卡的播放进度由 MediaSession 的 PlaybackState 自行外推；
+     * 通知只在歌曲、播放/暂停、收藏、封面载入等真实状态变化时刷新，
+     * 避免每秒向 NotificationManager 提交整份 MediaStyle 通知（含大图与背景模糊）
+     * 造成整机周期性掉帧。
+     */
     private final Runnable statusTick = new Runnable() {
         public void run() {
             try {
-                updateStatusNotification(false);
                 if (!restoringPlayback
                         && System.currentTimeMillis() - lastPlaybackSaveAt >= 6000L) {
                     savePlaybackState();
                 }
             } catch (Throwable t) {
             }
-            if (fgStarted) mHandler.postDelayed(this, 1000);
+            if (fgStarted) mHandler.postDelayed(this, 2000);
         }
     };
 
@@ -1410,9 +1416,10 @@ public class MusicService extends Service {
         if (!fgStarted) return;
         try {
             Song s = getCurrentSong();
-            int pos = getPosition();
+            // 不要把播放秒数和歌词行放进刷新键：它们会让整份媒体通知每秒重建。
+            // 进度交由 MediaSession 外推，歌词仅在真实状态变化触发的刷新里顺带更新。
             String key = (s == null ? "-" : String.valueOf(s.id)) + "|"
-                    + isPlayRequested() + "|" + (pos / 1000) + "|" + currentLyricLine()
+                    + isPlayRequested() + "|" + (loading ? "L" : "R")
                     + "|" + statusBarPluginOn() + "|" + notifStyle() + "|" + appUiVisible
                     + "|" + (s != null && favStore != null && favStore.isFav(s));
             if (!force && key.equals(lastNotifKey)) return;
