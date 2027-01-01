@@ -198,8 +198,8 @@ fun PlayerScreen(
     val song = state.song
     val pageTint = song?.let { seedTint(it.name + it.artist, c.isDark) } ?: c.accent
     val visible = remember { Animatable(0f) }
-    // 横切歌曲只驱动当前这一份内容，不再同时保留新旧两整页做 AnimatedContent；
-    // 用 graphicsLayer 只更新平移/透明度属性，保留清晰的整页滑入过渡且不逐帧重绘内容。
+    // 横切歌曲不再给整页套 alpha+位移图层（会和播放页根图层叠加并搬动全部玻璃控件）：
+    // 页面主体保持稳定，只让唱片/歌名按方向轻量入场，并叠一层通透扫光。
     val trackKey = song?.id
     val trackEnter = remember(trackKey) { Animatable(0f) }
     LaunchedEffect(trackKey) {
@@ -444,49 +444,46 @@ fun PlayerScreen(
                     wide -> 32.dp
                     else -> 22.dp
                 }
-                // 横切歌曲过渡：整页从滑动方向的一侧滑入并淡入，方向和覆盖度与原过渡一致；
-                // 只保留一份播放页内容，用单层 graphicsLayer 做位移/透明度动画，避免双份玻璃控件同时绘制。
+                // 横切歌曲过渡：页面主体与玻璃控件保持不动，避免整屏 alpha/平移图层在低端机掉帧；
+                // 只让唱片和歌名按切歌方向轻量滑入淡入，再叠一层通透扫光提示切换。
                 Box(Modifier.fillMaxSize().clipToBounds()) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                val p = trackEnter.value.coerceIn(0f, 1f)
-                                val dir = if (trackDir >= 0) 1 else -1
-                                translationX = dir * size.width * 0.28f * (1f - p)
-                                alpha = 0.25f + 0.75f * p
-                            },
+                    val album: @Composable (Modifier) -> Unit = { modifier ->
+                        AlbumPane(
+                            song = song,
+                            playing = state.playing,
+                            isFavorite = isFavorite,
+                            onToggleFavorite = onToggleFavorite,
+                            onShare = { shareTarget = ShareContent.SongItem(song) },
+                            onOpenLyrics = { showFullLyrics = true },
+                            onSwipeNext = animatedNext,
+                            onSwipePrevious = animatedPrevious,
+                            split = wide,
+                            compact = tight,
+                            enterProgress = { trackEnter.value },
+                            enterDir = trackDir,
+                            modifier = modifier,
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxSize()
+                            .padding(horizontal = margin)
+                            .padding(bottom = if (tight) 4.dp else 8.dp),
                     ) {
-                    key(song.id) {
-                        val album: @Composable (Modifier) -> Unit = { modifier ->
-                            AlbumPane(
-                                song = song,
-                                playing = state.playing,
-                                isFavorite = isFavorite,
-                                onToggleFavorite = onToggleFavorite,
-                                onShare = { shareTarget = ShareContent.SongItem(song) },
-                                onOpenLyrics = { showFullLyrics = true },
-                                onSwipeNext = animatedNext,
-                                onSwipePrevious = animatedPrevious,
-                                split = wide,
-                                compact = tight,
-                                modifier = modifier,
-                            )
-                        }
-                        Row(
-                            Modifier.fillMaxSize()
-                                .padding(horizontal = margin)
-                                .padding(bottom = if (tight) 4.dp else 8.dp),
-                        ) {
-                            if (wide) {
+                        if (wide) {
+                            key(song.id) {
                                 album(Modifier.weight(if (tight) 0.4f else 0.44f).fillMaxHeight())
-                                Spacer(Modifier.width(if (tight) 12.dp else 32.dp))
                             }
-                            // 控制区先按实际高度测量，剩余空间才分给封面和歌词。
-                            Column(Modifier.weight(if (tight) 0.6f else 0.56f).fillMaxHeight()) {
-                                if (!wide) {
+                            Spacer(Modifier.width(if (tight) 12.dp else 32.dp))
+                        }
+                        // 控制区先按实际高度测量，剩余空间才分给封面和歌词。
+                        Column(Modifier.weight(if (tight) 0.6f else 0.56f).fillMaxHeight()) {
+                            if (!wide) {
+                                key(song.id) {
                                     album(Modifier.weight(if (tight) 3f else 1.8f).fillMaxWidth())
                                 }
+                            }
+                            // 只重建歌词区，底部播放控制区保留原组合，减少切歌瞬间的重排开销。
+                            key(song.id) {
                                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                                     if (maxHeight < 160.dp) {
                                         // 低矮窗口只显示当前一句；点歌名或唱片仍能打开完整歌词。
@@ -506,25 +503,48 @@ fun PlayerScreen(
                                         )
                                     }
                                 }
-                                Transport(
-                                    state = state,
-                                    progressFlow = progressFlow,
-                                    onToggle = onToggle,
-                                    onNext = animatedNext,
-                                    onPrevious = animatedPrevious,
-                                    onSeek = onSeek,
-                                    onAddToPlaylist = { onAddToPlaylist(song) },
-                                    compact = !wide || tight,
-                                    effectMode = effectMode,
-                                    onEffectClick = { showEffects = true },
-                                )
                             }
+                            Transport(
+                                state = state,
+                                progressFlow = progressFlow,
+                                onToggle = onToggle,
+                                onNext = animatedNext,
+                                onPrevious = animatedPrevious,
+                                onSeek = onSeek,
+                                onAddToPlaylist = { onAddToPlaylist(song) },
+                                compact = !wide || tight,
+                                effectMode = effectMode,
+                                onEffectClick = { showEffects = true },
+                            )
                         }
+                    }
+                    // 切歌瞬间的一层通透玻璃扫光：只在绘制阶段画一条渐变带，不建额外图层、不搬动页面。
+                    Canvas(Modifier.matchParentSize()) {
+                        val p = trackEnter.value.coerceIn(0f, 1f)
+                        if (p >= 1f) return@Canvas
+                        val dir = if (trackDir >= 0) 1 else -1
+                        val w = size.width
+                        val band = w * 0.46f
+                        val travel = w + band
+                        val left = if (dir > 0) -band + travel * p else w - travel * p
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.22f),
+                                    pageTint.copy(alpha = 0.13f),
+                                    Color.Transparent,
+                                ),
+                                startX = left,
+                                endX = left + band,
+                            ),
+                            topLeft = Offset(left, 0f),
+                            size = androidx.compose.ui.geometry.Size(band, size.height),
+                        )
                     }
                 }
             }
         }
-    }
     }
     }
 
@@ -804,6 +824,8 @@ private fun Vinyl(
     onCoverClick: (() -> Unit)? = null,
     onSwipeNext: () -> Unit = {},
     onSwipePrevious: () -> Unit = {},
+    enterProgress: () -> Float = { 1f },
+    enterDir: Int = 1,
 ) {
     val c = yumiColors
     val tint = seedTint(song.name + song.artist, c.isDark)
@@ -833,8 +855,11 @@ private fun Vinyl(
         modifier = Modifier
             .size(size)
             .graphicsLayer {
-                translationX = swipeTotal
-                rotationZ = (swipeTotal / 46f).coerceIn(-6f, 6f)
+                // 切歌入场叠在唱片已有图层上，只动小块唱片，不为整页新建透明图层。
+                val e = enterProgress().coerceIn(0f, 1f)
+                translationX = swipeTotal + enterDir * this.size.width * 0.34f * (1f - e)
+                rotationZ = (swipeTotal / 46f).coerceIn(-6f, 6f) + enterDir * 9f * (1f - e)
+                alpha = 0.35f + 0.65f * e
             }
             .pointerInput(song.id) {
                 detectHorizontalDragGestures(
@@ -983,6 +1008,8 @@ private fun AlbumPane(
     onOpenLyrics: () -> Unit,
     onSwipeNext: () -> Unit = {},
     onSwipePrevious: () -> Unit = {},
+    enterProgress: () -> Float = { 1f },
+    enterDir: Int = 1,
     split: Boolean,
     compact: Boolean,
     modifier: Modifier,
@@ -1009,12 +1036,19 @@ private fun AlbumPane(
                     onCoverClick = onOpenLyrics,
                     onSwipeNext = onSwipeNext,
                     onSwipePrevious = onSwipePrevious,
+                    enterProgress = enterProgress,
+                    enterDir = enterDir,
                 )
             }
         }
         Box(Modifier.fillMaxWidth()) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 44.dp)
+                    .graphicsLayer {
+                        val e = enterProgress().coerceIn(0f, 1f)
+                        translationX = enterDir * 26.dp.toPx() * (1f - e)
+                        alpha = 0.3f + 0.7f * e
+                    }
                     .liquidClickable(
                         onClick = onOpenLyrics,
                         pressedScale = 0.985f,
