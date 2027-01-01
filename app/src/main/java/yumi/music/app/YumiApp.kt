@@ -118,6 +118,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import yumi.music.app.design.AmbientBackdrop
 import yumi.music.app.design.GlassStyle
@@ -230,6 +231,22 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
         val stateHolder = rememberSaveableStateHolder()
 
         val showChrome = !imeVisible && tab != Tab.Studio
+        // 播放页打开时冻结主界面的全屏封面背景：切歌时不再在播放页背后加载并重算 25dp 整屏模糊，
+        // 关闭播放页退场结束后再静默追上当前封面，避免横切切歌和关闭播放页时抢 GPU。
+        var ambientCoverUrl by remember { mutableStateOf(player.song?.picUrl) }
+        var ambientCoverSeed by remember {
+            mutableStateOf(player.song?.let { "${it.name}${it.artist}" })
+        }
+        LaunchedEffect(showPlayer, player.song?.id) {
+            val current = player.song
+            val url = current?.picUrl
+            val seed = current?.let { "${it.name}${it.artist}" }
+            if (!showPlayer && (url != ambientCoverUrl || seed != ambientCoverSeed)) {
+                delay(280L)
+                ambientCoverUrl = url
+                ambientCoverSeed = seed
+            }
+        }
         val clearDock = showChrome && !wide && LocalGlassEnabled.current &&
             LocalGlassStyle.current == GlassStyle.Clear
         val legacyDock = rememberLegacyDock(
@@ -240,8 +257,8 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
         AmbientBackdrop(
             ambientModifier = legacyDock?.ambient ?: Modifier,
             modifier = Modifier.fillMaxSize(),
-            coverSeed = player.song?.let { "${it.name}${it.artist}" },
-            coverUrl = player.song?.picUrl,
+            coverSeed = ambientCoverSeed,
+            coverUrl = ambientCoverUrl,
         ) {
             // 播放页毛玻璃采样的是“打开播放页那一刻的主界面”，不是只有封面背景
             val contentBackdrop = rememberYumiBackdrop()

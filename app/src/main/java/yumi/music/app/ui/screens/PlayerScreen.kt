@@ -88,6 +88,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -100,12 +101,15 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.shadow
@@ -197,6 +201,13 @@ fun PlayerScreen(
     val song = state.song
     val pageTint = song?.let { seedTint(it.name + it.artist, c.isDark) } ?: c.accent
     val visible = remember { Animatable(0f) }
+    // 横切歌曲只对当前这一份内容做轻量位移，不再同时保留新旧两整页做 AnimatedContent。
+    val trackKey = song?.id
+    val trackEnter = remember(trackKey) { Animatable(0f) }
+    LaunchedEffect(trackKey) {
+        if (trackKey == null) return@LaunchedEffect
+        trackEnter.animateTo(1f, tween(140, easing = FastOutSlowInEasing))
+    }
     val playerBackdrop = rememberYumiBackdrop()
     val ambientBackdrop = LocalPlayerBackdrop.current ?: LocalGlassBackdrop.current
     val dragThreshold = with(LocalDensity.current) { 118.dp.toPx() }
@@ -435,82 +446,83 @@ fun PlayerScreen(
                     wide -> 32.dp
                     else -> 22.dp
                 }
-                // 横切歌曲过渡：左滑下一曲从右侧滑入，右滑上一曲从左侧滑入。
-                AnimatedContent(
-                    targetState = song,
-                    contentKey = { it.id },
-                    transitionSpec = {
-                        val dir = if (trackDir >= 0) 1 else -1
-                        ContentTransform(
-                            targetContentEnter = slideInHorizontally(tween(170, easing = FastOutSlowInEasing)) { full -> full * dir / 4 } +
-                                fadeIn(tween(120)),
-                            initialContentExit = slideOutHorizontally(tween(130, easing = FastOutLinearInEasing)) { full -> -full * dir / 6 } +
-                                fadeOut(tween(90)),
-                            sizeTransform = null,
-                        )
-                    },
-                    label = "player-track-swipe",
-                ) { currentSong ->
-                    val album: @Composable (Modifier) -> Unit = { modifier ->
-                        AlbumPane(
-                            song = currentSong,
-                            playing = state.playing,
-                            isFavorite = isFavorite,
-                            onToggleFavorite = onToggleFavorite,
-                            onShare = { shareTarget = ShareContent.SongItem(currentSong) },
-                            onOpenLyrics = { showFullLyrics = true },
-                            onSwipeNext = animatedNext,
-                            onSwipePrevious = animatedPrevious,
-                            split = wide,
-                            compact = tight,
-                            modifier = modifier,
-                        )
-                    }
-                    Row(
-                        Modifier.fillMaxSize()
-                            .padding(horizontal = margin)
-                            .padding(bottom = if (tight) 4.dp else 8.dp),
-                    ) {
-                        if (wide) {
-                            album(Modifier.weight(if (tight) 0.4f else 0.44f).fillMaxHeight())
-                            Spacer(Modifier.width(if (tight) 12.dp else 32.dp))
-                        }
-                        // 控制区先按实际高度测量，剩余空间才分给封面和歌词。
-                        Column(Modifier.weight(if (tight) 0.6f else 0.56f).fillMaxHeight()) {
-                            if (!wide) {
-                                album(Modifier.weight(if (tight) 3f else 1.8f).fillMaxWidth())
+                // 横切歌曲过渡：只保留一份播放页内容，用绘制阶段平移滑入，
+                // 避免 AnimatedContent 同时组合/绘制新旧两整页玻璃控件造成卡顿。
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .clipToBounds()
+                        .drawWithContent {
+                            val p = trackEnter.value.coerceIn(0f, 1f)
+                            val dir = if (trackDir >= 0) 1 else -1
+                            val shift = dir * 22.dp.toPx() * (1f - p)
+                            translate(left = shift) {
+                                this@drawWithContent.drawContent()
                             }
-                            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                                if (maxHeight < 160.dp) {
-                                    // 低矮窗口只显示当前一句；点歌名或唱片仍能打开完整歌词。
-                                    NowLyricLine(
-                                        lyrics = lyrics,
-                                        progressFlow = progressFlow,
-                                        modifier = Modifier.align(Alignment.Center),
-                                        onClick = { showFullLyrics = true },
-                                    )
-                                } else {
-                                    LyricsPane(
-                                        lyrics = lyrics,
-                                        progressFlow = progressFlow,
-                                        modifier = Modifier.fillMaxSize(),
-                                        alignCenter = !wide,
-                                        onSeekLine = { onSeek(it.toInt()) },
-                                    )
-                                }
-                            }
-                            Transport(
-                                state = state,
-                                progressFlow = progressFlow,
-                                onToggle = onToggle,
-                                onNext = animatedNext,
-                                onPrevious = animatedPrevious,
-                                onSeek = onSeek,
-                                onAddToPlaylist = { onAddToPlaylist(currentSong) },
-                                compact = !wide || tight,
-                                effectMode = effectMode,
-                                onEffectClick = { showEffects = true },
+                        },
+                ) {
+                    key(song.id) {
+                        val album: @Composable (Modifier) -> Unit = { modifier ->
+                            AlbumPane(
+                                song = song,
+                                playing = state.playing,
+                                isFavorite = isFavorite,
+                                onToggleFavorite = onToggleFavorite,
+                                onShare = { shareTarget = ShareContent.SongItem(song) },
+                                onOpenLyrics = { showFullLyrics = true },
+                                onSwipeNext = animatedNext,
+                                onSwipePrevious = animatedPrevious,
+                                split = wide,
+                                compact = tight,
+                                modifier = modifier,
                             )
+                        }
+                        Row(
+                            Modifier.fillMaxSize()
+                                .padding(horizontal = margin)
+                                .padding(bottom = if (tight) 4.dp else 8.dp),
+                        ) {
+                            if (wide) {
+                                album(Modifier.weight(if (tight) 0.4f else 0.44f).fillMaxHeight())
+                                Spacer(Modifier.width(if (tight) 12.dp else 32.dp))
+                            }
+                            // 控制区先按实际高度测量，剩余空间才分给封面和歌词。
+                            Column(Modifier.weight(if (tight) 0.6f else 0.56f).fillMaxHeight()) {
+                                if (!wide) {
+                                    album(Modifier.weight(if (tight) 3f else 1.8f).fillMaxWidth())
+                                }
+                                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                                    if (maxHeight < 160.dp) {
+                                        // 低矮窗口只显示当前一句；点歌名或唱片仍能打开完整歌词。
+                                        NowLyricLine(
+                                            lyrics = lyrics,
+                                            progressFlow = progressFlow,
+                                            modifier = Modifier.align(Alignment.Center),
+                                            onClick = { showFullLyrics = true },
+                                        )
+                                    } else {
+                                        LyricsPane(
+                                            lyrics = lyrics,
+                                            progressFlow = progressFlow,
+                                            modifier = Modifier.fillMaxSize(),
+                                            alignCenter = !wide,
+                                            onSeekLine = { onSeek(it.toInt()) },
+                                        )
+                                    }
+                                }
+                                Transport(
+                                    state = state,
+                                    progressFlow = progressFlow,
+                                    onToggle = onToggle,
+                                    onNext = animatedNext,
+                                    onPrevious = animatedPrevious,
+                                    onSeek = onSeek,
+                                    onAddToPlaylist = { onAddToPlaylist(song) },
+                                    compact = !wide || tight,
+                                    effectMode = effectMode,
+                                    onEffectClick = { showEffects = true },
+                                )
+                            }
                         }
                     }
                 }
@@ -835,13 +847,19 @@ private fun Vinyl(
                         change.consume()
                     },
                     onDragEnd = {
-                        when {
-                            swipeTotal <= -swipeThreshold -> swipeNext()
-                            swipeTotal >= swipeThreshold -> swipePrevious()
+                        val switched = when {
+                            swipeTotal <= -swipeThreshold -> { swipeNext(); true }
+                            swipeTotal >= swipeThreshold -> { swipePrevious(); true }
+                            else -> false
                         }
-                        vinylScope.launch {
-                            animate(swipeTotal, 0f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f)) { v, _ ->
-                                swipeTotal = v
+                        if (switched) {
+                            // 歌曲切换会立即替换当前页面；不再额外启动回弹动画和旧唱片争抢帧率。
+                            swipeTotal = 0f
+                        } else {
+                            vinylScope.launch {
+                                animate(swipeTotal, 0f, animationSpec = spring(dampingRatio = 0.66f, stiffness = 460f)) { v, _ ->
+                                    swipeTotal = v
+                                }
                             }
                         }
                     },

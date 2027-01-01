@@ -86,6 +86,8 @@ public class MusicService extends Service {
     private String lastNotifKey = "";
     private String notifCoverUrl = "";
     private android.graphics.Bitmap notifCoverBitmap;
+    /** 切歌/就绪/封面到达会连续触发多次状态刷新；合并成一次延迟重建，避开切歌手势和过渡帧。 */
+    private boolean pendingNotifForce = false;
     // v163 嘟嘟桌面插件 / 方向盘按键：安卓4.4 生态的标准协议是 RemoteControlClient
     private android.media.RemoteControlClient remoteControl;
     private boolean hasAudioFocus = false;
@@ -460,8 +462,8 @@ public class MusicService extends Service {
     /** 上报当前歌曲给车机桌面（嘟嘟桌面"通用音乐"插件据此显示） */
     @SuppressWarnings("deprecation")
     private void publishNow(Song s) {
-        if (s != null) updateStatusNotification(false);
-        if (mediaSession != null) updateMediaSessionPlayback();
+        // 通知与 MediaSession 统一由紧随其后的 publishState 合并刷新，
+        // 这里只同步车机 RemoteControlClient 的歌曲元数据，避免一次切歌重建两三遍通知。
         if (s == null || remoteControl == null) return;
         try {
             android.media.RemoteControlClient.MetadataEditor ed =
@@ -478,13 +480,12 @@ public class MusicService extends Service {
             ed.apply();
         } catch (Throwable t) {
         }
-        updateStatusNotification(false);
     }
 
     /** 上报播放状态（0停止 1播放 2暂停）给车机桌面 */
     @SuppressWarnings("deprecation")
     private void publishState(int state) {
-        updateStatusNotification(false);
+        scheduleStatusNotification(120L, false);
         if (mediaSession != null) updateMediaSessionPlayback();
         if (remoteControl == null) return;
         try {
@@ -498,7 +499,6 @@ public class MusicService extends Service {
             remoteControl.setPlaybackState(st);
         } catch (Throwable t) {
         }
-        updateStatusNotification(false);
     }
 
     private void cancelPlaybackRequest() {
@@ -1229,12 +1229,17 @@ public class MusicService extends Service {
     private static final class OreoNotifications {
         private static final String CHANNEL_ID = "yumi_music";
 
+        private static volatile boolean channelReady = false;
+
         static Notification.Builder builder(Context context) {
-            android.app.NotificationManager manager =
-                    (android.app.NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (manager != null) {
-                manager.createNotificationChannel(new android.app.NotificationChannel(
-                        CHANNEL_ID, "YUMI MUSIC", android.app.NotificationManager.IMPORTANCE_LOW));
+            if (!channelReady) {
+                android.app.NotificationManager manager =
+                        (android.app.NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (manager != null) {
+                    manager.createNotificationChannel(new android.app.NotificationChannel(
+                            CHANNEL_ID, "YUMI MUSIC", android.app.NotificationManager.IMPORTANCE_LOW));
+                }
+                channelReady = true;
             }
             return new Notification.Builder(context, CHANNEL_ID);
         }
@@ -1366,14 +1371,26 @@ public class MusicService extends Service {
             return;
         }
         notifCoverUrl = url;
+        // 命中内存缓存时直接同步缩放，不走 CoverCache.load 的回调，
+        // 否则会在 buildStatusNotification 内部递归再重建一遍通知。
+        android.graphics.Bitmap hit = CoverCache.get(url);
+        if (hit != null) {
+            try {
+                android.graphics.Bitmap scaled = scaleCover(hit, size);
+                if (scaled != null) {
+                    notifCoverBitmap = scaled;
+                    return;
+                }
+            } catch (Throwable ignored) { }
+        }
         notifCoverBitmap = IconFactory.defaultCover(ac, size);
         CoverCache.load(url, new CoverCache.Callback() {
             public void onResult(android.graphics.Bitmap bmp) {
                 if (bmp == null || !url.equals(notifCoverUrl)) return;
                 try {
                     notifCoverBitmap = scaleCover(bmp, size);
-                    updateMediaSessionPlayback();
-                    updateStatusNotification(true);
+                    // 等切歌过渡结束后再刷新通知封面和系统媒体卡，避免和解码/动画同帧抢主线程。
+                    scheduleStatusNotification(180L, true);
                 } catch (Throwable t) {
                 }
             }
@@ -1410,6 +1427,26 @@ public class MusicService extends Service {
         } catch (Throwable t) {
         }
         return line;
+    }
+
+    private final Runnable notifRefreshRunnable = new Runnable() {
+        @Override public void run() {
+            boolean force = pendingNotifForce;
+            pendingNotifForce = false;
+            if (!fgStarted) return;
+            updateStatusNotification(force);
+            try { updateMediaSessionPlayback(); } catch (Throwable ignored) { }
+        }
+    };
+
+    private void scheduleStatusNotification(long delayMs, boolean force) {
+        if (force) pendingNotifForce = true;
+        try {
+            mHandler.removeCallbacks(notifRefreshRunnable);
+            mHandler.postDelayed(notifRefreshRunnable, delayMs);
+        } catch (Throwable ignored) {
+            pendingNotifForce = false;
+        }
     }
 
     private void updateStatusNotification(boolean force) {
