@@ -3,7 +3,6 @@ package yumi.music.app.ui.screens
 import android.os.Build
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -102,14 +101,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.shadow
@@ -201,12 +198,13 @@ fun PlayerScreen(
     val song = state.song
     val pageTint = song?.let { seedTint(it.name + it.artist, c.isDark) } ?: c.accent
     val visible = remember { Animatable(0f) }
-    // 横切歌曲只对当前这一份内容做轻量位移，不再同时保留新旧两整页做 AnimatedContent。
+    // 横切歌曲只驱动当前这一份内容，不再同时保留新旧两整页做 AnimatedContent；
+    // 用 graphicsLayer 只更新平移/透明度属性，保留清晰的整页滑入过渡且不逐帧重绘内容。
     val trackKey = song?.id
     val trackEnter = remember(trackKey) { Animatable(0f) }
     LaunchedEffect(trackKey) {
         if (trackKey == null) return@LaunchedEffect
-        trackEnter.animateTo(1f, tween(140, easing = FastOutSlowInEasing))
+        trackEnter.animateTo(1f, tween(210, easing = FastOutSlowInEasing))
     }
     val playerBackdrop = rememberYumiBackdrop()
     val ambientBackdrop = LocalPlayerBackdrop.current ?: LocalGlassBackdrop.current
@@ -446,21 +444,19 @@ fun PlayerScreen(
                     wide -> 32.dp
                     else -> 22.dp
                 }
-                // 横切歌曲过渡：只保留一份播放页内容，用绘制阶段平移滑入，
-                // 避免 AnimatedContent 同时组合/绘制新旧两整页玻璃控件造成卡顿。
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .clipToBounds()
-                        .drawWithContent {
-                            val p = trackEnter.value.coerceIn(0f, 1f)
-                            val dir = if (trackDir >= 0) 1 else -1
-                            val shift = dir * 22.dp.toPx() * (1f - p)
-                            translate(left = shift) {
-                                this@drawWithContent.drawContent()
-                            }
-                        },
-                ) {
+                // 横切歌曲过渡：整页从滑动方向的一侧滑入并淡入，方向和覆盖度与原过渡一致；
+                // 只保留一份播放页内容，用单层 graphicsLayer 做位移/透明度动画，避免双份玻璃控件同时绘制。
+                Box(Modifier.fillMaxSize().clipToBounds()) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val p = trackEnter.value.coerceIn(0f, 1f)
+                                val dir = if (trackDir >= 0) 1 else -1
+                                translationX = dir * size.width * 0.28f * (1f - p)
+                                alpha = 0.25f + 0.75f * p
+                            },
+                    ) {
                     key(song.id) {
                         val album: @Composable (Modifier) -> Unit = { modifier ->
                             AlbumPane(
@@ -528,6 +524,7 @@ fun PlayerScreen(
                 }
             }
         }
+    }
     }
     }
 
