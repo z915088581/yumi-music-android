@@ -1,7 +1,12 @@
 package yumi.music.app.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -40,12 +45,18 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,14 +64,17 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import yumi.music.app.design.LocalGlassEnabled
 import yumi.music.app.design.grainOverlay
 import yumi.music.app.design.liquidClickable
@@ -109,8 +123,14 @@ fun CoverArt(
             )
         }
         if (!url.isNullOrBlank()) {
+            val context = LocalContext.current
             AsyncImage(
-                model = url,
+                model = remember(url) {
+                    ImageRequest.Builder(context)
+                        .data(url)
+                        .crossfade(240)
+                        .build()
+                },
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -270,6 +290,73 @@ fun YumiPill(
     }
 }
 
+/** 播放/暂停图标：放大淡入 + 轻微旋转替换，不再硬切。 */
+@Composable
+fun AnimatedPlayPauseIcon(
+    playing: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 24.dp,
+) {
+    AnimatedContent(
+        targetState = playing,
+        modifier = modifier,
+        transitionSpec = {
+            (fadeIn(tween(150)) +
+                scaleIn(spring(dampingRatio = 0.52f, stiffness = 520f), initialScale = 0.55f)) togetherWith
+                (fadeOut(tween(110)) + scaleOut(tween(150), targetScale = 0.62f))
+        },
+        label = "play-pause-icon",
+    ) { isPlaying ->
+        Icon(
+            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+            contentDescription = if (isPlaying) "暂停" else "播放",
+            tint = tint,
+            modifier = Modifier.size(size),
+        )
+    }
+}
+
+/** 收藏按钮：颜色渐变 + 点击时爱心弹出再回弹。 */
+@Composable
+fun FavoriteIconButton(
+    isFavorite: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    activeTint: Color = yumiColors.ember,
+    inactiveTint: Color = yumiColors.textFaint,
+) {
+    val tint by animateColorAsState(
+        targetValue = if (isFavorite) activeTint else inactiveTint,
+        animationSpec = tween(220),
+        label = "favorite-tint",
+    )
+    val pop = remember { Animatable(1f) }
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(isFavorite) {
+        if (first) {
+            first = false
+            return@LaunchedEffect
+        }
+        pop.snapTo(1f)
+        pop.animateTo(1.42f, tween(110, easing = FastOutSlowInEasing))
+        pop.animateTo(1f, spring(dampingRatio = 0.34f, stiffness = 460f))
+    }
+    Box(modifier.graphicsLayer {
+        scaleX = pop.value
+        scaleY = pop.value
+    }) {
+        RoundIconButton(
+            icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+            contentDescription = if (isFavorite) "取消收藏" else "收藏",
+            size = size,
+            tint = tint,
+            onClick = onClick,
+        )
+    }
+}
+
 @Composable
 fun RoundIconButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -357,22 +444,41 @@ fun SongRow(
             contentAlignment = Alignment.CenterStart,
         ) {
             if (onToggleSelect != null) {
+                val checkBg by animateColorAsState(
+                    if (selected) c.accent else Color.Transparent,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
+                    label = "songCheckBg",
+                )
+                val checkBorder by animateColorAsState(
+                    if (selected) c.accent else c.hairline,
+                    animationSpec = tween(180),
+                    label = "songCheckBorder",
+                )
+                val checkScale by animateFloatAsState(
+                    if (selected) 1f else 0f,
+                    animationSpec = spring(dampingRatio = 0.48f, stiffness = 620f),
+                    label = "songCheckScale",
+                )
                 Box(
                     Modifier
                         .size(22.dp)
                         .clip(CircleShape)
-                        .background(if (selected) c.accent else Color.Transparent)
-                        .border(1.4.dp, if (selected) c.accent else c.hairline, CircleShape),
+                        .background(checkBg)
+                        .border(1.4.dp, checkBorder, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (selected) {
-                        Icon(
-                            Icons.Rounded.Check,
-                            contentDescription = "已选中",
-                            tint = c.accentInk,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
+                    Icon(
+                        Icons.Rounded.Check,
+                        contentDescription = if (selected) "已选中" else "未选中",
+                        tint = c.accentInk,
+                        modifier = Modifier
+                            .size(14.dp)
+                            .graphicsLayer {
+                                scaleX = checkScale
+                                scaleY = checkScale
+                                alpha = checkScale.coerceIn(0f, 1f)
+                            },
+                    )
                 }
             } else if (isCurrent) {
                 PlayingBars(playing = isPlaying)
@@ -469,11 +575,9 @@ fun SongRow(
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
             if (onFavorite != null) {
-                RoundIconButton(
-                    icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = if (isFavorite) "取消收藏" else "收藏",
+                FavoriteIconButton(
+                    isFavorite = isFavorite,
                     size = 34.dp,
-                    tint = if (isFavorite) c.ember else c.textFaint,
                     onClick = onFavorite,
                 )
             }

@@ -1,10 +1,15 @@
 package yumi.music.app.ui.screens
 
 import android.content.Intent
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,6 +63,8 @@ import androidx.compose.ui.unit.sp
 import yumi.music.app.HomeUiState
 import yumi.music.app.Tab
 import yumi.music.app.design.liquidClickable
+import yumi.music.app.design.revealOnEnter
+import yumi.music.app.design.shimmer
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
 import yumi.music.app.playback.PlaybackUiState
@@ -67,6 +75,7 @@ import yumi.music.app.ui.components.Label
 import yumi.music.app.ui.components.PlayingBars
 import yumi.music.app.ui.components.SectionHeader
 import yumi.music.app.ui.components.SongRow
+import yumi.music.app.ui.components.AnimatedPlayPauseIcon
 import yumi.music.model.CatalogItem
 import yumi.music.model.Song
 import kotlinx.coroutines.launch
@@ -260,7 +269,7 @@ fun HomeScreen(
         }
 
         if (home.loading) {
-            item { HomeSkeleton(wide) }
+            item { HomeSkeleton(wide, Modifier.revealOnEnter(index = 1)) }
         } else if (topSongs.isNotEmpty()) {
             item {
                 SectionHeader(
@@ -268,13 +277,14 @@ fun HomeScreen(
                     title = "此刻热播",
                     action = "全部播放",
                     onAction = { onPlaySongs(topSongs, 0) },
+                    modifier = Modifier.revealOnEnter(index = 1),
                 )
             }
             item {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    items(topSongs.take(12), key = { "${it.source}-${it.sid}-${it.id}" }) { song ->
+                    itemsIndexed(topSongs.take(12), key = { _, it -> "${it.source}-${it.sid}-${it.id}" }) { index, song ->
                         val playing = player.song?.id == song.id && player.playing
                         SongCard(
                             song = song,
@@ -284,6 +294,7 @@ fun HomeScreen(
                                 val i = topSongs.indexOf(song)
                                 onPlaySongs(topSongs, if (i >= 0) i else 0)
                             },
+                            modifier = Modifier.revealOnEnter(index = index, offsetY = 12.dp, initialScale = 0.96f),
                         )
                     }
                 }
@@ -297,11 +308,16 @@ fun HomeScreen(
                     title = "编辑的手选",
                     action = "刷新",
                     onAction = onRefresh,
+                    modifier = Modifier.revealOnEnter(index = 2),
                 )
             }
-            items(home.feed.playlists.chunked(columns)) { rowItems ->
+            itemsIndexed(home.feed.playlists.chunked(columns)) { rowIndex, rowItems ->
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().revealOnEnter(
+                        index = 3 + rowIndex,
+                        offsetY = 14.dp,
+                        initialScale = 0.97f,
+                    ),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     rowItems.forEach { item ->
@@ -320,11 +336,12 @@ fun HomeScreen(
 
         if (home.recent.isNotEmpty()) {
             item {
-                SectionHeader(kicker = "History", title = "最近听过")
+                SectionHeader(kicker = "History", title = "最近听过", modifier = Modifier.revealOnEnter(index = 3))
             }
-            items(home.recent.take(6), key = { "recent-${it.source}-${it.sid}-${it.id}" }) { song ->
+            itemsIndexed(home.recent.take(6), key = { _, it -> "recent-${it.source}-${it.sid}-${it.id}" }) { index, song ->
                 SongRow(
                     song = song,
+                    modifier = Modifier.revealOnEnter(index = index, offsetY = 10.dp),
                     isCurrent = player.song?.id == song.id,
                     isPlaying = player.playing && player.song?.id == song.id,
                     isFavorite = favorites.any { it.id == song.id },
@@ -345,12 +362,13 @@ fun HomeScreen(
                     subtitle = home.error,
                     action = "重试",
                     onAction = onRefresh,
+                    modifier = Modifier.revealOnEnter(index = 2),
                 )
             }
         }
 
         item {
-            Column(Modifier.padding(top = 8.dp)) {
+            Column(Modifier.padding(top = 8.dp).revealOnEnter(index = 4)) {
                 Text(
                     text = "YUMI 2.0 · Afterglow",
                     style = MaterialTheme.typography.labelSmall,
@@ -389,54 +407,75 @@ private fun HeroCard(
                 radius = 24.dp,
             ),
     ) {
-        CoverArt(
-            url = song.picUrl,
-            seed = song.name + song.artist,
+        AnimatedContent(
+            targetState = song,
+            contentKey = { "${it.source}-${it.id}" },
+            transitionSpec = {
+                (fadeIn(tween(320)) + androidx.compose.animation.scaleIn(
+                    tween(420), initialScale = 1.05f,
+                )) togetherWith fadeOut(tween(200))
+            },
             modifier = Modifier.fillMaxSize(),
-            shape = RoundedCornerShape(24.dp),
-            showNote = true,
-        )
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.05f),
-                        0.55f to Color.Black.copy(alpha = 0.15f),
-                        1f to Color.Black.copy(alpha = 0.82f),
-                    ),
-                ),
-        )
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(15.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (playing) {
-                    PlayingBars(playing = true, color = c.accent)
-                    Spacer(Modifier.width(6.dp))
-                }
-                Text(
-                    text = label.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.accent,
+            label = "hero-cover",
+        ) { current ->
+            Box(Modifier.fillMaxSize()) {
+                CoverArt(
+                    url = current.picUrl,
+                    seed = current.name + current.artist,
+                    modifier = Modifier.fillMaxSize(),
+                    shape = RoundedCornerShape(24.dp),
+                    showNote = true,
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Black.copy(alpha = 0.05f),
+                                0.55f to Color.Black.copy(alpha = 0.15f),
+                                1f to Color.Black.copy(alpha = 0.82f),
+                            ),
+                        ),
                 )
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = song.name.ifBlank { "未知曲目" },
-                style = MaterialTheme.typography.headlineSmall,
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = "${song.artist.ifBlank { "未知歌手" }} · ${song.sourceName()}",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.72f),
-            )
+        }
+        AnimatedContent(
+            targetState = song,
+            contentKey = { "${it.source}-${it.id}" },
+            transitionSpec = {
+                (fadeIn(tween(260)) + slideInHorizontally(tween(320)) { it / 8 }) togetherWith
+                    (fadeOut(tween(160)) + slideOutHorizontally(tween(220)) { -it / 10 })
+            },
+            modifier = Modifier.align(Alignment.BottomStart).padding(15.dp),
+            label = "hero-text",
+        ) { current ->
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (playing) {
+                        PlayingBars(playing = true, color = c.accent)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = label.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.accent,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = current.name.ifBlank { "未知曲目" },
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "${current.artist.ifBlank { "未知歌手" }} · ${current.sourceName()}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.72f),
+                )
+            }
         }
         Box(
             modifier = Modifier
@@ -453,11 +492,10 @@ private fun HeroCard(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = Icons.Rounded.PlayArrow,
-                contentDescription = "播放",
+            AnimatedPlayPauseIcon(
+                playing = playing,
                 tint = c.accentInk,
-                modifier = Modifier.size(24.dp),
+                size = 24.dp,
             )
         }
     }
@@ -469,10 +507,11 @@ private fun SongCard(
     playing: Boolean,
     width: androidx.compose.ui.unit.Dp,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val c = yumiColors
     Column(
-        modifier = Modifier
+        modifier = modifier
             .width(width)
             .clip(RoundedCornerShape(18.dp))
             .liquidClickable(
@@ -577,16 +616,18 @@ private fun PlaylistCard(
 }
 
 @Composable
-private fun HomeSkeleton(wide: Boolean) {
+private fun HomeSkeleton(wide: Boolean, modifier: Modifier = Modifier) {
     val c = yumiColors
-    Column(Modifier.fillMaxWidth()) {
+    Column(modifier.fillMaxWidth()) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             repeat(if (wide) 4 else 2) {
                 Box(
                     Modifier
                         .weight(1f)
                         .height(150.dp)
-                        .yumiPanel(22.dp),
+                        .clip(RoundedCornerShape(22.dp))
+                        .yumiPanel(22.dp)
+                        .shimmer(),
                 )
             }
         }
@@ -597,7 +638,9 @@ private fun HomeSkeleton(wide: Boolean) {
                     .fillMaxWidth()
                     .padding(vertical = 6.dp)
                     .height(56.dp)
-                    .yumiPanel(16.dp, solid = c.surface),
+                    .clip(RoundedCornerShape(16.dp))
+                    .yumiPanel(16.dp, solid = c.surface)
+                    .shimmer(),
             )
         }
     }

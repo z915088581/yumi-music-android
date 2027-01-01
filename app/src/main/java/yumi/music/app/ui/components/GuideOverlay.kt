@@ -1,5 +1,17 @@
 package yumi.music.app.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -106,7 +118,15 @@ fun GuideOverlay(actions: Set<String>, onFinish: () -> Unit) {
             .padding(start = 12.dp, top = 8.dp)
             .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) },
     ) {
-        if (collapsed) {
+        AnimatedContent(
+            targetState = collapsed,
+            transitionSpec = {
+                (fadeIn(tween(180)) + scaleIn(spring(dampingRatio = 0.78f, stiffness = 420f), initialScale = 0.92f)) togetherWith
+                    (fadeOut(tween(120)) + scaleOut(tween(150), targetScale = 0.94f))
+            },
+            label = "guide-mode",
+        ) { isCollapsed ->
+        if (isCollapsed) {
             Row(
                 Modifier
                     .yumiPanel(50.dp, strength = 1.1f)
@@ -222,18 +242,26 @@ fun GuideOverlay(actions: Set<String>, onFinish: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             guideSteps.indices.forEach { i ->
+                                val dotWidth by animateDpAsState(
+                                    if (i == index) 14.dp else 5.dp,
+                                    spring(dampingRatio = 0.68f, stiffness = 480f),
+                                    label = "guideDotWidth",
+                                )
+                                val dotColor by animateColorAsState(
+                                    when {
+                                        i == index -> c.accent
+                                        guideSteps[i].action in actions -> c.accent.copy(alpha = 0.55f)
+                                        else -> c.hairline
+                                    },
+                                    tween(200),
+                                    label = "guideDotColor",
+                                )
                                 Box(
                                     Modifier
                                         .height(4.dp)
-                                        .width(if (i == index) 14.dp else 5.dp)
+                                        .width(dotWidth)
                                         .clip(RoundedCornerShape(3.dp))
-                                        .background(
-                                            when {
-                                                i == index -> c.accent
-                                                guideSteps[i].action in actions -> c.accent.copy(alpha = 0.55f)
-                                                else -> c.hairline
-                                            },
-                                        ),
+                                        .background(dotColor),
                                 )
                             }
                         }
@@ -283,6 +311,7 @@ fun GuideOverlay(actions: Set<String>, onFinish: () -> Unit) {
                     }
                 }
             }
+        }
         }
     }
 }

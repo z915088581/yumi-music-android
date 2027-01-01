@@ -1,10 +1,18 @@
 package yumi.music.app.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,6 +56,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +68,7 @@ import yumi.music.app.design.liquidGlass
 import yumi.music.app.design.seedTint
 import yumi.music.app.design.yumiColors
 import yumi.music.app.playback.PlaybackUiState
+import kotlinx.coroutines.launch
 
 /**
  * 悬浮迷你播放器：半透明玻璃；播放进度以播放/暂停按钮外圈圆环呈现。
@@ -78,8 +89,11 @@ fun MiniPlayer(
     val c = yumiColors
     AnimatedVisibility(
         visible = state.song != null,
-        enter = slideInVertically { it } + fadeIn(),
-        exit = slideOutVertically { it } + fadeOut(),
+        enter = slideInVertically(spring(dampingRatio = 0.82f, stiffness = 360f)) { it } +
+            fadeIn(tween(220)) + androidx.compose.animation.scaleIn(
+                spring(dampingRatio = 0.78f, stiffness = 420f), initialScale = 0.94f,
+            ),
+        exit = slideOutVertically(tween(240)) { it } + fadeOut(tween(160)),
         modifier = modifier,
     ) {
         val song = state.song ?: return@AnimatedVisibility
@@ -89,9 +103,27 @@ fun MiniPlayer(
         val swipePrevious by rememberUpdatedState(onPrevious)
         val swipeThreshold = with(LocalDensity.current) { 52.dp.toPx() }
         var swipeTotal by remember { mutableFloatStateOf(0f) }
+        val swipeScope = rememberCoroutineScope()
+        val progressAnim by animateFloatAsState(
+            targetValue = state.progress.coerceIn(0f, 1f),
+            animationSpec = tween(460),
+            label = "miniProgress",
+        )
+        fun springBack() {
+            swipeScope.launch {
+                animate(swipeTotal, 0f, animationSpec = spring(dampingRatio = 0.66f, stiffness = 460f)) { v, _ ->
+                    swipeTotal = v
+                }
+            }
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    translationX = swipeTotal
+                    alpha = (1f - kotlin.math.abs(swipeTotal) / 520f).coerceIn(0.55f, 1f)
+                    rotationZ = (swipeTotal / 42f).coerceIn(-4f, 4f)
+                }
                 .pointerInput(song.id) {
                     detectHorizontalDragGestures(
                         onDragStart = { swipeTotal = 0f },
@@ -104,9 +136,9 @@ fun MiniPlayer(
                                 swipeTotal <= -swipeThreshold -> swipeNext()
                                 swipeTotal >= swipeThreshold && swipePrevious != null -> swipePrevious?.invoke()
                             }
-                            swipeTotal = 0f
+                            springBack()
                         },
-                        onDragCancel = { swipeTotal = 0f },
+                        onDragCancel = { springBack() },
                     )
                 }
                 .then(
@@ -143,30 +175,48 @@ fun MiniPlayer(
                 )
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        text = song.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = c.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (state.loading) {
+                    AnimatedContent(
+                        targetState = song,
+                        contentKey = { "${it.source}-${it.id}" },
+                        transitionSpec = {
+                            (fadeIn(tween(200)) + slideInHorizontally(tween(260)) { it / 5 }) togetherWith
+                                (fadeOut(tween(130)) + slideOutHorizontally(tween(180)) { -it / 6 })
+                        },
+                        label = "mini-song",
+                    ) { current ->
+                        Column {
                             Text(
-                                text = "缓冲中",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = c.accent,
+                                text = current.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = c.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.height(3.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                AnimatedVisibility(
+                                    visible = state.loading,
+                                    enter = fadeIn(tween(160)),
+                                    exit = fadeOut(tween(140)),
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "缓冲中",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = c.accent,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                    }
+                                }
+                                Text(
+                                    text = current.artist.ifBlank { "未知歌手" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = c.textDim,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                        Text(
-                            text = song.artist.ifBlank { "未知歌手" },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.textDim,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                 }
                 Box(
@@ -186,7 +236,7 @@ fun MiniPlayer(
                             size = arcSize,
                             style = Stroke(stroke),
                         )
-                        val p = state.progress.coerceIn(0f, 1f)
+                        val p = progressAnim.coerceIn(0f, 1f)
                         if (p > 0f) {
                             drawArc(
                                 color = c.accent,
@@ -212,11 +262,10 @@ fun MiniPlayer(
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (state.playing) "暂停" else "播放",
+                        AnimatedPlayPauseIcon(
+                            playing = state.playing,
                             tint = c.accentInk,
-                            modifier = Modifier.size(20.dp),
+                            size = 20.dp,
                         )
                     }
                 }

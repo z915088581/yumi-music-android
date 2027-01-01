@@ -6,6 +6,19 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -54,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +77,7 @@ import yumi.music.BuildConfig
 import yumi.music.EffectPresets
 import yumi.music.app.data.SourceOption
 import yumi.music.app.design.liquidClickable
+import yumi.music.app.design.revealOnEnter
 import yumi.music.app.design.themeAccents
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
@@ -127,7 +142,7 @@ fun StudioScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
-            Row(verticalAlignment = Alignment.Top) {
+            Row(Modifier.revealOnEnter(index = 0, initialScale = 0.98f), verticalAlignment = Alignment.Top) {
                 RoundIconButton(
                     icon = Icons.Rounded.ArrowBack,
                     contentDescription = "返回我的",
@@ -155,6 +170,7 @@ fun StudioScreen(
         }
 
         item {
+            Box(Modifier.revealOnEnter(index = 1, initialScale = 0.98f)) {
             SettingCard(
                 number = "01",
                 title = "播放",
@@ -191,11 +207,20 @@ fun StudioScreen(
                             color = c.textDim,
                         )
                         Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = EffectPresets.NAMES.getOrElse(effectIndex) { "原声直出" },
-                            style = MaterialTheme.typography.titleSmall,
-                            color = c.accent,
-                        )
+                        AnimatedContent(
+                            targetState = EffectPresets.NAMES.getOrElse(effectIndex) { "原声直出" },
+                            transitionSpec = {
+                                (fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 3 }) togetherWith
+                                    (fadeOut(tween(120)) + slideOutVertically(tween(180)) { -it / 4 })
+                            },
+                            label = "effectName",
+                        ) { name ->
+                            Text(
+                                text = name,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = c.accent,
+                            )
+                        }
                     }
                     YumiPill(
                         text = "选择音效",
@@ -204,9 +229,11 @@ fun StudioScreen(
                     )
                 }
             }
+            }
         }
 
         item {
+            Box(Modifier.revealOnEnter(index = 2, initialScale = 0.98f)) {
             SettingCard(
                 number = "02",
                 title = "主题色",
@@ -218,12 +245,26 @@ fun StudioScreen(
                 ) {
                     themeAccents.forEach { opt ->
                         val selected = opt.id == themeAccentId
+                        val borderColor by animateColorAsState(
+                            if (selected) opt.color else c.hairline,
+                            tween(220),
+                            label = "swatchBorder",
+                        )
+                        val swatchScale by animateFloatAsState(
+                            if (selected) 1.07f else 1f,
+                            spring(dampingRatio = 0.56f, stiffness = 520f),
+                            label = "swatchScale",
+                        )
                         Column(
                             Modifier
+                                .graphicsLayer {
+                                    scaleX = swatchScale
+                                    scaleY = swatchScale
+                                }
                                 .clip(RoundedCornerShape(16.dp))
                                 .border(
                                     1.5.dp,
-                                    if (selected) opt.color else c.hairline,
+                                    borderColor,
                                     RoundedCornerShape(16.dp),
                                 )
                                 .liquidClickable(
@@ -242,14 +283,7 @@ fun StudioScreen(
                                     .background(opt.color),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (selected) {
-                                    Icon(
-                                        Icons.Rounded.Check,
-                                        contentDescription = "已选",
-                                        tint = opt.ink,
-                                        modifier = Modifier.size(17.dp),
-                                    )
-                                }
+                                SwatchCheckMark(visible = selected, tint = opt.ink)
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(
@@ -261,13 +295,14 @@ fun StudioScreen(
                     }
                 }
             }
+            }
         }
 
-        item { ScanCard() }
+        item { Box(Modifier.revealOnEnter(index = 3, initialScale = 0.98f)) { ScanCard() } }
 
-        item { SteeringPanel() }
+        item { Box(Modifier.revealOnEnter(index = 4, initialScale = 0.98f)) { SteeringPanel() } }
 
-        item { UpdateCard(number = "05") }
+        item { Box(Modifier.revealOnEnter(index = 5, initialScale = 0.98f)) { UpdateCard(number = "05") } }
 
     }
 
@@ -311,6 +346,7 @@ fun StudioScreen(
                         YumiPill(
                             text = name,
                             selected = index == effectIndex,
+                            modifier = Modifier.revealOnEnter(index = index.coerceAtMost(8), offsetY = 8.dp, delayStepMs = 24L, initialScale = 0.94f),
                             onClick = {
                                 effectIndex = index
                                 effectStore.setEffect(index)
@@ -438,7 +474,16 @@ private fun UpdateCard(number: String) {
         }
 
         Spacer(Modifier.height(10.dp))
-        when (val s = state) {
+        AnimatedContent(
+            targetState = state,
+            contentKey = { it::class },
+            transitionSpec = {
+                (fadeIn(tween(220, delayMillis = 20)) + slideInVertically(tween(280)) { it / 10 }) togetherWith
+                    (fadeOut(tween(140)) + slideOutVertically(tween(180)) { -it / 12 })
+            },
+            label = "update-state",
+        ) { target ->
+        when (val s = target) {
             UpdateUi.Idle -> Text(
                 text = "还没有检查过；点右上角检测更新。",
                 style = MaterialTheme.typography.bodySmall,
@@ -551,6 +596,7 @@ private fun UpdateCard(number: String) {
                     )
                 }
             }
+        }
         }
 
         Spacer(Modifier.height(16.dp))
@@ -722,5 +768,22 @@ private fun InfoRow(key: String, value: String) {
         Text(key, style = MaterialTheme.typography.bodySmall, color = c.textFaint)
         Spacer(Modifier.weight(1f))
         Text(value, style = MaterialTheme.typography.bodySmall, color = c.textDim)
+    }
+}
+
+
+@Composable
+private fun SwatchCheckMark(visible: Boolean, tint: androidx.compose.ui.graphics.Color) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(140)) + scaleIn(spring(dampingRatio = 0.5f, stiffness = 560f), initialScale = 0.4f),
+        exit = fadeOut(tween(100)) + scaleOut(tween(130), targetScale = 0.5f),
+    ) {
+        Icon(
+            Icons.Rounded.Check,
+            contentDescription = "已选",
+            tint = tint,
+            modifier = Modifier.size(17.dp),
+        )
     }
 }

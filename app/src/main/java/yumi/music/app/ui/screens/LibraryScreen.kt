@@ -8,7 +8,17 @@ import android.net.Uri
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -16,11 +26,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.WindowInsets
@@ -32,6 +45,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,6 +84,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
@@ -79,7 +94,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import yumi.music.CloudAccount
 import yumi.music.app.AccountUiState
 import yumi.music.app.DownloadUiState
@@ -101,6 +115,9 @@ import yumi.music.app.ui.components.YumiPill
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.launch
 import yumi.music.model.Song
+import yumi.music.app.design.YumiDialog
+import yumi.music.app.design.revealOnEnter
+import yumi.music.app.design.shimmer
 
 @Composable
 fun MineScreen(
@@ -239,7 +256,7 @@ fun MineScreen(
             }
             Spacer(Modifier.height(12.dp))
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().revealOnEnter(index = 1, initialScale = 0.98f),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -266,28 +283,31 @@ fun MineScreen(
                 )
             }
             Spacer(Modifier.height(16.dp))
-            ProfileCard(
-                account = account,
-                onLogin = {
-                    onClearAccountMessage()
-                    authMode = 0
-                },
-                onRegister = {
-                    onClearAccountMessage()
-                    authMode = 1
-                },
-                onLogout = onLogout,
-                onEdit = {
-                    onClearAccountMessage()
-                    showProfile = true
-                },
-                onOpenMiyo = onOpenMiyo,
-            )
+            Box(Modifier.revealOnEnter(index = 2, initialScale = 0.98f)) {
+                ProfileCard(
+                    account = account,
+                    onLogin = {
+                        onClearAccountMessage()
+                        authMode = 0
+                    },
+                    onRegister = {
+                        onClearAccountMessage()
+                        authMode = 1
+                    },
+                    onLogout = onLogout,
+                    onEdit = {
+                        onClearAccountMessage()
+                        showProfile = true
+                    },
+                    onOpenMiyo = onOpenMiyo,
+                )
+            }
             Spacer(Modifier.height(16.dp))
             Segmented(
                 labels = listOf("收藏", "歌单", "最近", "下载"),
                 selected = section,
                 onSelect = { section = it },
+                modifier = Modifier.revealOnEnter(index = 3, initialScale = 0.98f),
             )
             Spacer(Modifier.height(10.dp))
         }
@@ -299,6 +319,7 @@ fun MineScreen(
                         EmptyState(
                             title = "还没有收藏",
                             subtitle = "在歌曲右侧点一下爱心，它就会留在这里",
+                            modifier = Modifier.revealOnEnter(index = 1, initialScale = 0.98f),
                         )
                     }
                 } else {
@@ -413,7 +434,10 @@ fun MineScreen(
                             isPlaying = player.playing && player.song?.id == song.id,
                             isFavorite = true,
                             index = idx,
-                            modifier = Modifier.animateItem(),
+                            modifier = Modifier.animateItem().revealOnEnter(
+                                index = idx.coerceAtMost(8),
+                                offsetY = 10.dp,
+                            ),
                             selected = favKey(song) in favSelected,
                             onToggleSelect = if (favManage) {
                                 {
@@ -479,8 +503,8 @@ fun MineScreen(
                 }
                 val columns = if (wide) 4 else 2
                 val cells: List<PlaylistInfo?> = listOf(null) + state.playlists
-                items(cells.chunked(columns)) { row ->
-                    Column {
+                itemsIndexed(cells.chunked(columns)) { rowIndex, row ->
+                    Column(Modifier.revealOnEnter(index = rowIndex, offsetY = 12.dp, initialScale = 0.98f)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -520,6 +544,7 @@ fun MineScreen(
                         EmptyState(
                             title = "还没有下载",
                             subtitle = "长按歌曲或在大播放页点下载图标，离线也能听",
+                            modifier = Modifier.revealOnEnter(index = 1, initialScale = 0.98f),
                         )
                     }
                 } else {
@@ -585,7 +610,10 @@ fun MineScreen(
                                         isCurrent = player.song?.id == song.id,
                                         isPlaying = player.playing && player.song?.id == song.id,
                                         isFavorite = state.isFavorite(song),
-                                        modifier = Modifier.animateItem(),
+                                        modifier = Modifier.animateItem().revealOnEnter(
+                                            index = downloads.songs.indexOf(song).coerceIn(0, 8),
+                                            offsetY = 10.dp,
+                                        ),
                                         onTap = {
                                             val i = downloads.songs.indexOf(song)
                                             onPlay(downloads.songs, if (i >= 0) i else 0)
@@ -613,6 +641,7 @@ fun MineScreen(
                         EmptyState(
                             title = "最近很安静",
                             subtitle = "播放过的歌会自动出现在这里",
+                            modifier = Modifier.revealOnEnter(index = 1, initialScale = 0.98f),
                         )
                     }
                 } else {
@@ -628,7 +657,10 @@ fun MineScreen(
                             isPlaying = player.playing && player.song?.id == song.id,
                             isFavorite = state.isFavorite(song),
                             index = state.recent.indexOf(song),
-                            modifier = Modifier.animateItem(),
+                            modifier = Modifier.animateItem().revealOnEnter(
+                                index = state.recent.indexOf(song).coerceIn(0, 8),
+                                offsetY = 10.dp,
+                            ),
                             onTap = {
                                 val i = state.recent.indexOf(song)
                                 onPlay(state.recent, if (i >= 0) i else 0)
@@ -1008,7 +1040,7 @@ private fun AuthDialog(
     val pwdOk = if (tab == 0) pwd.isNotBlank() else pwd.length >= 6 && pwd == confirm
     val canSubmit = (idOk || nickOk) && pwdOk && !account.busy
 
-    Dialog(onDismissRequest = onDismiss) {
+    YumiDialog(onDismissRequest = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -1209,7 +1241,7 @@ private fun ProfileDialog(
     // 登录后的会话密码可直接保存；重启 App 后如提示验证，再填当前密码。
     val canSave = nick.trim().isNotEmpty() && pwdOk && !account.busy
 
-    Dialog(onDismissRequest = { if (!account.busy) onDismiss() }) {
+    YumiDialog(onDismissRequest = { if (!account.busy) onDismiss() }) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -1415,7 +1447,7 @@ private fun RecoverDialog(
     var newPwd by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     val canSubmit = id.length == 8 && newPwd.length >= 6 && newPwd == confirm && !account.busy
-    Dialog(onDismissRequest = { if (!account.busy) onDismiss() }) {
+    YumiDialog(onDismissRequest = { if (!account.busy) onDismiss() }) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -1606,36 +1638,67 @@ private fun Segmented(
     labels: List<String>,
     selected: Int,
     onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val c = yumiColors
-    Row(
-        modifier = Modifier
+    BoxWithConstraints(
+        modifier
             .fillMaxWidth()
+            .height(44.dp)
             .yumiPanel(16.dp, solid = c.surface)
             .padding(4.dp),
     ) {
-        labels.forEachIndexed { index, label ->
-            val active = index == selected
-            val alpha by animateFloatAsState(if (active) 1f else 0f, label = "seg")
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(c.accent.copy(alpha = alpha))
-                    .liquidClickable(
-                        onClick = { onSelect(index) },
-                        pressedScale = 0.95f,
-                        glow = 0.08f,
-                        radius = 13.dp,
-                    )
-                    .padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (active) c.accentInk else c.textDim,
+        val slot = maxWidth / labels.size
+        val offset by animateDpAsState(
+            targetValue = slot * selected,
+            animationSpec = spring(dampingRatio = 0.76f, stiffness = 460f),
+            label = "segIndicator",
+        )
+        Box(
+            Modifier
+                .offset(x = offset)
+                .width(slot)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(13.dp))
+                .background(c.accent)
+                .border(0.8.dp, c.accentInk.copy(alpha = 0.16f), RoundedCornerShape(13.dp)),
+        )
+        Row(Modifier.fillMaxSize()) {
+            labels.forEachIndexed { index, label ->
+                val active = index == selected
+                val textColor by animateColorAsState(
+                    if (active) c.accentInk else c.textDim,
+                    tween(200),
+                    label = "segText",
                 )
+                val scale by animateFloatAsState(
+                    if (active) 1f else 0.94f,
+                    spring(dampingRatio = 0.6f, stiffness = 520f),
+                    label = "segScale",
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(13.dp))
+                        .liquidClickable(
+                            onClick = { onSelect(index) },
+                            pressedScale = 0.95f,
+                            glow = 0.08f,
+                            radius = 13.dp,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = textColor,
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        },
+                    )
+                }
             }
         }
     }
@@ -1809,7 +1872,7 @@ private fun ImportPlaylistDialog(
 ) {
     val c = yumiColors
     var input by remember { mutableStateOf("") }
-    Dialog(onDismissRequest = onDismiss) {
+    YumiDialog(onDismissRequest = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -1940,7 +2003,7 @@ private fun CreatePlaylistDialog(
 ) {
     val c = yumiColors
     var name by remember { mutableStateOf("") }
-    Dialog(onDismissRequest = onDismiss) {
+    YumiDialog(onDismissRequest = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -2026,7 +2089,7 @@ private fun CreatePlaylistDialog(
 @Composable
 private fun DeletePlaylistDialog(name: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     val c = yumiColors
-    Dialog(onDismissRequest = onDismiss) {
+    YumiDialog(onDismissRequest = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -2179,7 +2242,7 @@ internal fun PlaylistPickDialog(
     onPick: (String) -> Unit,
 ) {
     val c = yumiColors
-    Dialog(onDismissRequest = onDismiss) {
+    YumiDialog(onDismissRequest = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()

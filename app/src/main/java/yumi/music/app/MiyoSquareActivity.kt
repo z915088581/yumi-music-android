@@ -10,6 +10,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +41,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -68,6 +78,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -90,6 +101,7 @@ import yumi.music.app.design.GlassStyle
 import yumi.music.app.design.LiquidSheen
 import yumi.music.app.design.YumiTheme
 import yumi.music.app.design.liquidClickable
+import yumi.music.app.design.revealOnEnter
 import yumi.music.app.design.seedTint
 import yumi.music.app.design.themeAccentById
 import yumi.music.app.design.yumiColors
@@ -391,7 +403,7 @@ private fun MiyoSquareScreen(
                     onAddFriend = { addFriend(it) },
                     onPlaySong = onPlaySong,
                     onClose = { query = ""; searching = false },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).revealOnEnter(index = 0, offsetY = 10.dp),
                 )
             } else {
                 LazyColumn(
@@ -400,6 +412,7 @@ private fun MiyoSquareScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     item(key = "hero") {
+                        Box(Modifier.revealOnEnter(index = 0, initialScale = 0.98f)) {
                         MiyoHeroCard(
                             nick = nick,
                             uid = uid,
@@ -409,6 +422,7 @@ private fun MiyoSquareScreen(
                             onProfile = { profileUser = selfUser },
                             onPlaySong = onPlaySong,
                         )
+                        }
                     }
                     item(key = "tabs") {
                         Row(
@@ -438,9 +452,10 @@ private fun MiyoSquareScreen(
                     }
                     when (tab) {
                         0 -> {
-                            items(feed, key = { it.key }) { post ->
+                            itemsIndexed(feed, key = { _, it -> it.key }) { index, post ->
                                 FeedCard(
                                     post = post,
+                                    modifier = Modifier.revealOnEnter(index = index.coerceAtMost(8), offsetY = 12.dp, initialScale = 0.98f),
                                     liked = post.key in likedKeys,
                                     onAuthor = { profileUser = post.user },
                                     onLike = {
@@ -464,19 +479,21 @@ private fun MiyoSquareScreen(
                                     GlassEmpty("还没有在线好友", "去搜索里找找同频的人，或者等待同好上线")
                                 }
                             } else {
-                                items(otherOnline, key = { "friend-${it.id}" }) { user ->
+                                itemsIndexed(otherOnline, key = { _, it -> "friend-${it.id}" }) { index, user ->
                                     val isFriend = remember(user.id, revision, uid) {
                                         MiyoSocialStore.isFriend(context, uid, user.id)
                                     }
-                                    MiyoOnlineUserRow(
-                                        user = user,
-                                        statusText = miyoOtherStatus(user),
-                                        isFriend = isFriend,
-                                        onOpenProfile = { profileUser = user },
-                                        onChat = { chatUser = user },
-                                        onAddFriend = { addFriend(user) },
-                                        onPlaySong = onPlaySong,
-                                    )
+                                    Box(Modifier.revealOnEnter(index = index.coerceAtMost(8), offsetY = 10.dp)) {
+                                        MiyoOnlineUserRow(
+                                            user = user,
+                                            statusText = miyoOtherStatus(user),
+                                            isFriend = isFriend,
+                                            onOpenProfile = { profileUser = user },
+                                            onChat = { chatUser = user },
+                                            onAddFriend = { addFriend(user) },
+                                            onPlaySong = onPlaySong,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -486,17 +503,19 @@ private fun MiyoSquareScreen(
                                     GlassEmpty("消息列表还是空的", "添加好友或点用户「私信」后，对话会出现在这里并跟随账号云同步")
                                 }
                             } else {
-                                items(friends, key = { "msg-${it.id}" }) { user ->
+                                itemsIndexed(friends, key = { _, it -> "msg-${it.id}" }) { index, user ->
                                     val msgs = remember(user.id, revision, uid) {
                                         MiyoSocialStore.messages(context, uid, user.id)
                                     }
-                                    MessageRow(
-                                        user = user,
-                                        preview = chatPreview(msgs),
-                                        unread = msgs.size,
-                                        onClick = { chatUser = user },
-                                        onProfile = { profileUser = user },
-                                    )
+                                    Box(Modifier.revealOnEnter(index = index.coerceAtMost(8), offsetY = 10.dp)) {
+                                        MessageRow(
+                                            user = user,
+                                            preview = chatPreview(msgs),
+                                            unread = msgs.size,
+                                            onClick = { chatUser = user },
+                                            onProfile = { profileUser = user },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -579,13 +598,25 @@ private fun RoundGlassButton(icon: androidx.compose.ui.graphics.vector.ImageVect
 @Composable
 private fun SquareTab(text: String, selected: Boolean, onClick: () -> Unit) {
     val c = yumiColors
+    val border by animateColorAsState(if (selected) c.accent else c.hairline, tween(200), label = "miyoTabBorder")
+    val tint by animateColorAsState(if (selected) c.accent else c.textDim, tween(200), label = "miyoTabTint")
+    val scale by animateFloatAsState(
+        if (selected) 1.04f else 1f,
+        spring(dampingRatio = 0.58f, stiffness = 480f),
+        label = "miyoTabScale",
+    )
     Box(
-        Modifier.yumiPanel(50.dp)
-            .border(1.dp, if (selected) c.accent else c.hairline, RoundedCornerShape(50))
+        Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .yumiPanel(50.dp)
+            .border(1.dp, border, RoundedCornerShape(50))
             .liquidClickable(onClick = onClick, pressedScale = 0.93f, glow = 0.05f, radius = 50.dp)
             .padding(horizontal = 13.dp, vertical = 7.dp),
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge, color = if (selected) c.accent else c.textDim, maxLines = 1)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1)
     }
 }
 
@@ -677,13 +708,20 @@ private fun MiyoHeroCard(
 private fun FeedCard(
     post: FeedPost,
     liked: Boolean,
+    modifier: Modifier = Modifier,
     onAuthor: () -> Unit,
     onLike: () -> Unit,
     onComment: () -> Unit,
 ) {
     val c = yumiColors
+    val likeScale by animateFloatAsState(
+        if (liked) 1.22f else 1f,
+        spring(dampingRatio = 0.42f, stiffness = 560f),
+        label = "miyoLikeScale",
+    )
+    val likeTint by animateColorAsState(if (liked) c.ember else c.textDim, tween(180), label = "miyoLikeTint")
     Column(
-        Modifier.fillMaxWidth().yumiPanel(22.dp)
+        modifier.fillMaxWidth().yumiPanel(22.dp)
             .border(1.dp, c.hairline, RoundedCornerShape(22.dp))
             .padding(14.dp),
     ) {
@@ -738,10 +776,26 @@ private fun FeedCard(
             ) {
                 Icon(
                     if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    null, tint = if (liked) c.ember else c.textDim, modifier = Modifier.size(17.dp),
+                    null,
+                    tint = likeTint,
+                    modifier = Modifier
+                        .size(17.dp)
+                        .graphicsLayer {
+                            scaleX = likeScale
+                            scaleY = likeScale
+                        },
                 )
                 Spacer(Modifier.width(5.dp))
-                Text("${post.likes + if (liked) 1 else 0}", style = MaterialTheme.typography.labelMedium, color = if (liked) c.ember else c.textDim)
+                AnimatedContent(
+                    targetState = post.likes + if (liked) 1 else 0,
+                    transitionSpec = {
+                        (fadeIn(tween(160)) + slideInVertically(tween(220)) { it / 2 }) togetherWith
+                            (fadeOut(tween(120)))
+                    },
+                    label = "miyoLikeCount",
+                ) { count ->
+                    Text("$count", style = MaterialTheme.typography.labelMedium, color = likeTint)
+                }
             }
             Spacer(Modifier.width(14.dp))
             Text(
@@ -901,7 +955,7 @@ private fun ComposePostDialog(
 ) {
     val c = yumiColors
     var text by remember { mutableStateOf("") }
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+    yumi.music.app.design.YumiDialog(onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().yumiPanel(26.dp, strength = 1.1f)
                 .border(1.dp, c.hairline, RoundedCornerShape(26.dp))
@@ -956,7 +1010,7 @@ private fun CommentDialog(post: FeedPost, onDismiss: () -> Unit) {
         "前奏一响就知道是它。",
         "收藏了，今晚就听这个。",
     )
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+    yumi.music.app.design.YumiDialog(onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().yumiPanel(24.dp, strength = 1.1f)
                 .border(1.dp, c.hairline, RoundedCornerShape(24.dp))

@@ -59,7 +59,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.yumiColors
@@ -71,6 +70,7 @@ import yumi.music.app.input.SteeringStore
 import yumi.music.app.ui.components.Label
 import yumi.music.app.ui.components.RoundIconButton
 import yumi.music.app.ui.components.YumiPill
+import yumi.music.app.design.YumiDialog
 
 private data class CapturedKey(val code: Int, val label: String)
 
@@ -426,12 +426,13 @@ private fun CaptureOverlay(onCancel: () -> Unit) {
         animationSpec = infiniteRepeatable(tween(1500), RepeatMode.Restart),
         label = "pulse",
     )
-    Dialog(
+    YumiDialog(
         onDismissRequest = onCancel,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false,
         ),
+        fullscreen = true,
     ) {
     Box(
         Modifier

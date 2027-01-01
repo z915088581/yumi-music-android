@@ -52,7 +52,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -63,6 +62,7 @@ import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
 import yumi.music.model.MiyoUser
 import kotlin.math.abs
+import yumi.music.app.design.YumiDialog
 
 internal data class MiyoMoment(val time: String, val text: String, val song: String)
 
@@ -367,7 +367,7 @@ fun MiyoUserProfileDialog(
     val tint = seedTint(user.nick + user.id, c.isDark)
     val moments = remember(user.id, user.bot) { miyoMomentsFor(user) }
 
-    Dialog(
+    YumiDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
@@ -704,7 +704,7 @@ fun MiyoUserChatDialog(
         }
     }
 
-    Dialog(
+    YumiDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {

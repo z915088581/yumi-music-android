@@ -24,7 +24,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -34,6 +38,9 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -313,28 +320,44 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                             .then(legacyDock?.route ?: Modifier),
                     ) {
                         CompositionLocalProvider(LocalLegacyDock provides legacyDock) {
-                            stateHolder.SaveableStateProvider(tab) {
-                                AppContent(
-                                    vm = vm,
-                                    tab = tab,
-                                    home = home,
-                                    search = search,
-                                    library = library,
-                                    downloads = downloads,
-                                    account = accountState,
-                                    importState = importState,
-                                    player = player,
-                                    dark = dark,
-                                    glass = glass,
-                                    glassStyle = glassStyle,
-                                    wide = wide,
-                                    bottomPadding = contentBottom + overlap,
-                                    locateTick = locateSignal,
-                                    locateEnabled = detail == null && !showPlayer && !showTrash,
-                                    onLocateMiss = { vm.showMessage("当前列表没有正在播放的歌曲") },
-                                    onLongPress = { actionSong = it },
-                                    onOpenSettings = { vm.selectTab(Tab.Studio) },
-                                )
+                            AnimatedContent(
+                                targetState = tab,
+                                modifier = Modifier.fillMaxSize(),
+                                contentKey = { it },
+                                transitionSpec = {
+                                    val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                                    (fadeIn(tween(220, delayMillis = 30)) +
+                                        slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it * dir / 10 } +
+                                        scaleIn(tween(320, easing = FastOutSlowInEasing), initialScale = 0.985f)) togetherWith
+                                        (fadeOut(tween(150)) +
+                                            slideOutHorizontally(tween(220, easing = FastOutLinearInEasing)) { -it * dir / 16 } +
+                                            scaleOut(tween(200), targetScale = 0.99f))
+                                },
+                                label = "tab-switch",
+                            ) { currentTab ->
+                                stateHolder.SaveableStateProvider(currentTab) {
+                                    AppContent(
+                                        vm = vm,
+                                        tab = currentTab,
+                                        home = home,
+                                        search = search,
+                                        library = library,
+                                        downloads = downloads,
+                                        account = accountState,
+                                        importState = importState,
+                                        player = player,
+                                        dark = dark,
+                                        glass = glass,
+                                        glassStyle = glassStyle,
+                                        wide = wide,
+                                        bottomPadding = contentBottom + overlap,
+                                        locateTick = locateSignal,
+                                        locateEnabled = detail == null && !showPlayer && !showTrash,
+                                        onLocateMiss = { vm.showMessage("当前列表没有正在播放的歌曲") },
+                                        onLongPress = { actionSong = it },
+                                        onOpenSettings = { vm.selectTab(Tab.Studio) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -345,8 +368,10 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
             AnimatedVisibility(
                 visible = detail != null,
                 modifier = Modifier.windowInsetsPadding(contentInsets),
-                enter = slideInHorizontally(tween(320)) { it / 4 } + fadeIn(tween(240)),
-                exit = slideOutHorizontally(tween(260)) { it / 4 } + fadeOut(tween(200)),
+                enter = slideInHorizontally(tween(360, easing = FastOutSlowInEasing)) { it / 3 } +
+                    fadeIn(tween(240)) + scaleIn(tween(360, easing = FastOutSlowInEasing), initialScale = 0.96f),
+                exit = slideOutHorizontally(tween(260, easing = FastOutLinearInEasing)) { it / 4 } +
+                    fadeOut(tween(180)) + scaleOut(tween(220), targetScale = 0.98f),
             ) {
                 val d = detail
                 if (d != null) {
@@ -385,8 +410,10 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
             // 全屏播放页
             AnimatedVisibility(
                 visible = showPlayer,
-                enter = slideInVertically(tween(380)) { it / 3 } + fadeIn(tween(260)),
-                exit = slideOutVertically(tween(300)) { it / 3 } + fadeOut(tween(200)),
+                enter = slideInVertically(tween(420, easing = FastOutSlowInEasing)) { it / 4 } +
+                    fadeIn(tween(260)) + scaleIn(tween(420, easing = FastOutSlowInEasing), initialScale = 0.96f),
+                exit = slideOutVertically(tween(300, easing = FastOutLinearInEasing)) { it / 4 } +
+                    fadeOut(tween(200)) + scaleOut(tween(260), targetScale = 0.97f),
             ) {
                 CompositionLocalProvider(LocalPlayerBackdrop provides contentBackdrop) {
                 PlayerScreen(
@@ -421,8 +448,10 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
 
             AnimatedVisibility(
                 visible = showTrash,
-                enter = slideInHorizontally(tween(280)) { it / 4 } + fadeIn(tween(200)),
-                exit = slideOutHorizontally(tween(220)) { it / 4 } + fadeOut(tween(180)),
+                enter = slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it / 3 } +
+                    fadeIn(tween(220)) + scaleIn(tween(320, easing = FastOutSlowInEasing), initialScale = 0.97f),
+                exit = slideOutHorizontally(tween(240, easing = FastOutLinearInEasing)) { it / 4 } +
+                    fadeOut(tween(180)) + scaleOut(tween(220), targetScale = 0.98f),
             ) {
                 TrashScreen(
                     state = trashState,
@@ -844,6 +873,16 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, legacyDock: Legacy
                         animationSpec = spring(dampingRatio = 0.55f, stiffness = 900f),
                         label = "dockPress",
                     )
+                    val activeScale by animateFloatAsState(
+                        targetValue = if (active) 1.10f else 1f,
+                        animationSpec = spring(dampingRatio = 0.52f, stiffness = 460f),
+                        label = "dockIconActive",
+                    )
+                    val iconTint by animateColorAsState(
+                        targetValue = if (active) activeTint else idleTint,
+                        animationSpec = tween(200),
+                        label = "dockIconTint",
+                    )
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -875,8 +914,13 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, legacyDock: Legacy
                             Icon(
                                 item.icon,
                                 contentDescription = null,
-                                tint = if (active) activeTint else idleTint,
-                                modifier = Modifier.size(21.dp),
+                                tint = iconTint,
+                                modifier = Modifier
+                                    .size(21.dp)
+                                    .graphicsLayer {
+                                        scaleX = activeScale
+                                        scaleY = activeScale
+                                    },
                             )
                             Spacer(Modifier.height(3.dp))
                             Text(
@@ -887,7 +931,7 @@ private fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, legacyDock: Legacy
                                     letterSpacing = 0.2.sp,
                                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                                 ),
-                                color = if (active) activeTint else idleTint,
+                                color = iconTint,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -938,12 +982,27 @@ private fun SideRail(selected: Tab, onSelect: (Tab) -> Unit, compact: Boolean) {
         }
         tabItems.forEach { item ->
             val active = item.tab == selected
+            val railBg by animateColorAsState(
+                if (active) c.accent.copy(alpha = 0.14f) else Color.Transparent,
+                tween(200),
+                label = "railBg",
+            )
+            val railTint by animateColorAsState(
+                if (active) c.accent else c.textFaint,
+                tween(200),
+                label = "railTint",
+            )
+            val railScale by animateFloatAsState(
+                if (active) 1.10f else 1f,
+                spring(dampingRatio = 0.52f, stiffness = 460f),
+                label = "railScale",
+            )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp, vertical = 5.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(if (active) c.accent.copy(alpha = 0.12f) else Color.Transparent)
+                    .background(railBg)
                     .liquidClickable(
                         onClick = { onSelect(item.tab) },
                         pressedScale = 0.95f,
@@ -956,14 +1015,19 @@ private fun SideRail(selected: Tab, onSelect: (Tab) -> Unit, compact: Boolean) {
                 Icon(
                     item.icon,
                     contentDescription = item.label,
-                    tint = if (active) c.accent else c.textFaint,
-                    modifier = Modifier.size(22.dp),
+                    tint = railTint,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .graphicsLayer {
+                            scaleX = railScale
+                            scaleY = railScale
+                        },
                 )
                 Spacer(Modifier.height(5.dp))
                 Text(
                     item.label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (active) c.accent else c.textFaint,
+                    color = railTint,
                 )
             }
         }

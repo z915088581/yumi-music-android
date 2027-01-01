@@ -5,9 +5,12 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -129,12 +132,16 @@ import yumi.music.app.design.LocalGlassEnabled
 import yumi.music.app.design.LocalPlayerBackdrop
 import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.liquidGlass
+import yumi.music.app.design.revealOnEnter
 import yumi.music.app.design.seedTint
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
 import yumi.music.app.playback.PlaybackUiState
+import yumi.music.app.ui.components.AnimatedPlayPauseIcon
 import yumi.music.app.ui.components.CoverArt
 import yumi.music.app.ui.components.EmptyState
+import yumi.music.app.ui.components.FavoriteIconButton
+import yumi.music.app.ui.components.PlayingBars
 import yumi.music.app.ui.components.Label
 import yumi.music.app.ui.components.MiniPlayer
 import yumi.music.app.ui.components.RoundIconButton
@@ -787,6 +794,12 @@ private fun Vinyl(
     val swipeThreshold = with(LocalDensity.current) { 56.dp.toPx() }
     var angle by remember { mutableFloatStateOf(0f) }
     var swipeTotal by remember { mutableFloatStateOf(0f) }
+    val vinylScope = rememberCoroutineScope()
+    val coverScale by animateFloatAsState(
+        targetValue = if (playing) 1f else 0.93f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 320f),
+        label = "vinylPlayScale",
+    )
     LaunchedEffect(playing) {
         if (!playing) return@LaunchedEffect
         var last = withFrameNanos { it }
@@ -801,6 +814,10 @@ private fun Vinyl(
     Box(
         modifier = Modifier
             .size(size)
+            .graphicsLayer {
+                translationX = swipeTotal
+                rotationZ = (swipeTotal / 46f).coerceIn(-6f, 6f)
+            }
             .pointerInput(song.id) {
                 detectHorizontalDragGestures(
                     onDragStart = { swipeTotal = 0f },
@@ -813,9 +830,19 @@ private fun Vinyl(
                             swipeTotal <= -swipeThreshold -> swipeNext()
                             swipeTotal >= swipeThreshold -> swipePrevious()
                         }
-                        swipeTotal = 0f
+                        vinylScope.launch {
+                            animate(swipeTotal, 0f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f)) { v, _ ->
+                                swipeTotal = v
+                            }
+                        }
                     },
-                    onDragCancel = { swipeTotal = 0f },
+                    onDragCancel = {
+                        vinylScope.launch {
+                            animate(swipeTotal, 0f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f)) { v, _ ->
+                                swipeTotal = v
+                            }
+                        }
+                    },
                 )
             }
             .then(
@@ -882,6 +909,10 @@ private fun Vinyl(
         Box(
             Modifier
                 .size(size * 0.72f)
+                .graphicsLayer {
+                    scaleX = coverScale
+                    scaleY = coverScale
+                }
                 .shadow(24.dp, CircleShape, clip = false)
                 .liquidGlass(c.isDark, size * 0.36f, 1f, tint)
                 .padding(4.dp),
@@ -983,11 +1014,9 @@ private fun AlbumPane(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            RoundIconButton(
-                icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                contentDescription = "收藏",
+            FavoriteIconButton(
+                isFavorite = isFavorite,
                 modifier = Modifier.align(Alignment.CenterStart),
-                tint = if (isFavorite) c.ember else c.textFaint,
                 onClick = onToggleFavorite,
             )
             RoundIconButton(
@@ -1064,9 +1093,25 @@ private fun LyricsPane(
     ) {
         itemsIndexed(lyrics) { index, line ->
             val isActive = index == active
+            val activeAmt by animateFloatAsState(
+                targetValue = if (isActive) 1f else 0f,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
+                label = "lyricActive",
+            )
+            val lineColor by animateColorAsState(
+                if (isActive) c.accent else c.textDim.copy(alpha = 0.55f),
+                tween(240),
+                label = "lyricColor",
+            )
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .graphicsLayer {
+                        val s = 0.94f + 0.06f * activeAmt
+                        scaleX = s
+                        scaleY = s
+                        alpha = 0.58f + 0.42f * activeAmt
+                    }
                     .then(
                         if (onSeekLine != null) {
                             Modifier.clickable(
@@ -1085,17 +1130,23 @@ private fun LyricsPane(
                     } else {
                         MaterialTheme.typography.titleMedium
                     },
-                    color = if (isActive) c.accent else c.textDim.copy(alpha = 0.55f),
+                    color = lineColor,
                     textAlign = if (alignCenter) TextAlign.Center else TextAlign.Start,
                 )
-                if (isActive && line.trans.isNotBlank()) {
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = line.trans,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.textDim,
-                        textAlign = if (alignCenter) TextAlign.Center else TextAlign.Start,
-                    )
+                AnimatedVisibility(
+                    visible = isActive && line.trans.isNotBlank(),
+                    enter = fadeIn(tween(200)) + androidx.compose.animation.expandVertically(tween(220)),
+                    exit = fadeOut(tween(120)) + androidx.compose.animation.shrinkVertically(tween(160)),
+                ) {
+                    Column(horizontalAlignment = if (alignCenter) Alignment.CenterHorizontally else Alignment.Start) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = line.trans,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.textDim,
+                            textAlign = if (alignCenter) TextAlign.Center else TextAlign.Start,
+                        )
+                    }
                 }
             }
         }
@@ -1211,11 +1262,10 @@ private fun Transport(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (state.playing) "暂停" else "播放",
+                AnimatedPlayPauseIcon(
+                    playing = state.playing,
                     tint = c.accentInk,
-                    modifier = Modifier.size(if (compact) 32.dp else 38.dp),
+                    size = if (compact) 32.dp else 38.dp,
                 )
             }
             RoundIconButton(
@@ -1297,6 +1347,7 @@ private fun EffectPickerSheet(
                         text = name,
                         selected = index == effectMode,
                         onClick = { onEffect(index) },
+                        modifier = Modifier.revealOnEnter(index = index.coerceAtMost(8), offsetY = 8.dp, delayStepMs = 26L, initialScale = 0.94f),
                     )
                 }
             }
@@ -1366,11 +1417,16 @@ private fun QueueSheet(
             ) {
                 itemsIndexed(queue) { index, song ->
                     val active = index == currentIndex
+                    val rowBg by animateColorAsState(
+                        if (active) c.accent.copy(alpha = 0.10f) else Color.Transparent,
+                        tween(200),
+                        label = "queueRowBg",
+                    )
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (active) c.accent.copy(alpha = 0.08f) else Color.Transparent)
+                            .background(rowBg)
                             .liquidClickable(
                                 onClick = { onSelect(index) },
                                 pressedScale = 0.985f,
@@ -1407,6 +1463,9 @@ private fun QueueSheet(
                                 color = c.textDim,
                                 maxLines = 1,
                             )
+                        }
+                        if (active) {
+                            PlayingBars(playing = true, color = c.accent, modifier = Modifier.padding(end = 8.dp))
                         }
                         Text(
                             song.durationText(),

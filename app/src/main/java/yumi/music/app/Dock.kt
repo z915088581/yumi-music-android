@@ -67,7 +67,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import yumi.music.app.design.LegacyDock
 import yumi.music.app.design.LiquidSheen
@@ -79,6 +78,7 @@ import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
 import yumi.music.R
 import kotlin.math.roundToInt
+import yumi.music.app.design.YumiDialog
 
 /** 底栏样式：预览顺序里的第 2、3、5 个（N、S、2）已去除，保留 J / T / 25 / 33 / 43 + 原版 + 无。 */
 enum class DockStyle(
@@ -123,7 +123,7 @@ internal fun DockPickerDialog(
     onDismiss: () -> Unit,
 ) {
     val c = yumiColors
-    Dialog(
+    YumiDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {

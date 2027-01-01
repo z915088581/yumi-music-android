@@ -62,6 +62,7 @@ import yumi.music.app.data.PlaylistInfo
 import yumi.music.app.design.LocalGlassBackdrop
 import yumi.music.app.design.grainOverlay
 import yumi.music.app.design.liquidClickable
+import yumi.music.app.design.revealOnEnter
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
 import yumi.music.app.playback.PlaybackUiState
@@ -182,6 +183,7 @@ fun CollectionDetailScreen(
             item {
                 Box(
                     Modifier
+                        .revealOnEnter(index = 0, initialScale = 0.9f)
                         .size(42.dp)
                         .yumiPanel(21.dp, solid = c.surface.copy(alpha = 0.7f))
                         .liquidClickable(
@@ -201,7 +203,7 @@ fun CollectionDetailScreen(
                 }
                 Spacer(Modifier.height(20.dp))
                 if (wide) {
-                    Row(verticalAlignment = Alignment.Bottom) {
+                    Row(Modifier.revealOnEnter(index = 1, offsetY = 18.dp, initialScale = 0.97f), verticalAlignment = Alignment.Bottom) {
                         CoverArt(
                             url = detail.cover,
                             seed = detail.title,
@@ -212,7 +214,7 @@ fun CollectionDetailScreen(
                         DetailHead(detail = detail, onPlay = onPlay, modifier = Modifier.weight(1f))
                     }
                 } else {
-                    Column {
+                    Column(Modifier.revealOnEnter(index = 1, offsetY = 18.dp, initialScale = 0.97f)) {
                         CoverArt(
                             url = detail.cover,
                             seed = detail.title,
@@ -244,12 +246,14 @@ fun CollectionDetailScreen(
                     EmptyState(
                         title = if (detail.error != null) "这张歌单暂时打不开" else "歌单还是空的",
                         subtitle = detail.error ?: "去搜索里收几首歌进来吧",
+                        modifier = Modifier.revealOnEnter(index = 2, initialScale = 0.97f),
                     )
                 }
             } else {
                 item {
                     Row(
-                        Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            .revealOnEnter(index = 2),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Label("${detail.songs.size} 首曲目")
@@ -346,7 +350,10 @@ fun CollectionDetailScreen(
                         isPlaying = player.playing && player.song?.id == song.id,
                         isFavorite = favorites.any { it.id == song.id },
                         index = idx,
-                        modifier = Modifier.animateItem(),
+                        modifier = Modifier.animateItem().revealOnEnter(
+                            index = idx.coerceAtMost(8),
+                            offsetY = 10.dp,
+                        ),
                         selected = songKey(song) in selected,
                         onToggleSelect = if (localEditable && manage) {
                             {

@@ -1,6 +1,13 @@
 package yumi.music.app.ui.components
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +49,7 @@ import yumi.music.ShareUtil
 import yumi.music.app.design.LocalGlassEnabled
 import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.liquidGlass
+import yumi.music.app.design.revealOnEnter
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
 import yumi.music.model.Song
@@ -114,7 +122,7 @@ fun ShareChoiceSheet(
                 .padding(horizontal = 20.dp)
                 .navigationBarsPadding(),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.revealOnEnter(index = 0, initialScale = 0.98f), verticalAlignment = Alignment.CenterVertically) {
                 CoverArt(
                     url = coverUrl,
                     seed = seed,
@@ -150,6 +158,7 @@ fun ShareChoiceSheet(
             Spacer(Modifier.height(10.dp))
 
             ShareOption(
+                modifier = Modifier.revealOnEnter(index = 1, offsetY = 12.dp, initialScale = 0.97f),
                 icon = Icons.Rounded.Link,
                 title = "分享链接",
                 description = "生成可播放的分享页，打开系统分享发送给好友",
@@ -170,6 +179,7 @@ fun ShareChoiceSheet(
             Spacer(Modifier.height(10.dp))
 
             ShareOption(
+                modifier = Modifier.revealOnEnter(index = 2, offsetY = 12.dp, initialScale = 0.97f),
                 icon = Icons.Rounded.Image,
                 title = "生成海报",
                 description = "1080×1620，含封面、歌名和 YUMI MUSIC 推荐信息",
@@ -206,10 +216,11 @@ private fun ShareOption(
     busy: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val c = yumiColors
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .yumiPanel(18.dp)
             .liquidClickable(
@@ -243,19 +254,28 @@ private fun ShareOption(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (busy) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp,
-                color = c.accent,
-            )
-        } else {
-            Icon(
-                Icons.Rounded.ArrowForward,
-                contentDescription = null,
-                tint = c.textFaint,
-                modifier = Modifier.size(18.dp),
-            )
+        AnimatedContent(
+            targetState = busy,
+            transitionSpec = {
+                (fadeIn(tween(160)) + scaleIn(tween(200), initialScale = 0.55f)) togetherWith
+                    (fadeOut(tween(110)) + scaleOut(tween(140), targetScale = 0.6f))
+            },
+            label = "shareBusy",
+        ) { loading ->
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = c.accent,
+                )
+            } else {
+                Icon(
+                    Icons.Rounded.ArrowForward,
+                    contentDescription = null,
+                    tint = c.textFaint,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }

@@ -16,6 +16,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -46,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -217,9 +220,22 @@ class YumiActivity : ComponentActivity() {
 @Composable
 private fun SplashVeil() {
     val c = yumiColors
+    val reduce = yumi.music.app.design.rememberReduceMotion()
+    val intro = remember { Animatable(if (reduce) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (intro.value < 1f) {
+            intro.animateTo(1f, tween(620, easing = FastOutSlowInEasing))
+        }
+    }
     AmbientBackdrop(Modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                val p = intro.value
+                alpha = p
+                scaleX = 0.92f + 0.08f * p
+                scaleY = 0.92f + 0.08f * p
+                translationY = (1f - p) * 18.dp.toPx()
+            },
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

@@ -1,6 +1,20 @@
 package yumi.music.app.ui.screens
 
 import android.content.Intent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +41,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -62,6 +77,8 @@ import androidx.compose.ui.unit.dp
 import yumi.music.app.SearchUiState
 import yumi.music.app.design.Citron
 import yumi.music.app.design.liquidClickable
+import yumi.music.app.design.revealOnEnter
+import yumi.music.app.design.shimmer
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
 import yumi.music.app.playback.PlaybackUiState
@@ -130,6 +147,13 @@ fun SearchScreen(
     var focused by remember { mutableStateOf(false) }
     // 0 = 歌曲，1 = 歌手，2 = 用户
     var searchTab by remember { mutableStateOf(0) }
+    val fieldBorder by animateColorAsState(if (focused) c.accent else c.hairline, tween(180), label = "searchBorder")
+    val fieldIcon by animateColorAsState(if (focused) c.accent else c.textFaint, tween(180), label = "searchIcon")
+    val fieldGlow by animateColorAsState(
+        if (focused) c.accent.copy(alpha = 0.10f) else Color.Transparent,
+        tween(220),
+        label = "searchGlow",
+    )
     val context = LocalContext.current
     val socialUid = myUid.ifBlank { "guest" }.trim()
     var profileUser by remember { mutableStateOf<MiyoUser?>(null) }
@@ -203,9 +227,10 @@ fun SearchScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .yumiPanel(18.dp, solid = c.surface)
+                    .background(fieldGlow, RoundedCornerShape(18.dp))
                     .border(
                         width = if (focused) 1.5.dp else 1.dp,
-                        color = if (focused) c.accent else c.hairline,
+                        color = fieldBorder,
                         shape = RoundedCornerShape(18.dp),
                     )
                     .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -214,7 +239,7 @@ fun SearchScreen(
                 Icon(
                     Icons.Rounded.Search,
                     contentDescription = null,
-                    tint = if (focused) c.accent else c.textFaint,
+                    tint = fieldIcon,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(10.dp))
@@ -244,7 +269,11 @@ fun SearchScreen(
                             .onFocusChanged { focused = it.isFocused },
                     )
                 }
-                if (state.query.isNotEmpty()) {
+                AnimatedVisibility(
+                    visible = state.query.isNotEmpty(),
+                    enter = fadeIn(tween(140)) + scaleIn(spring(dampingRatio = 0.55f, stiffness = 520f), initialScale = 0.5f),
+                    exit = fadeOut(tween(120)) + scaleOut(tween(140), targetScale = 0.5f),
+                ) {
                     RoundIconButton(
                         icon = Icons.Rounded.Close,
                         contentDescription = "清空",
@@ -256,7 +285,12 @@ fun SearchScreen(
             }
             Spacer(Modifier.height(if (compact) 6.dp else if (imeVisible) 10.dp else 14.dp))
 
-            if (!imeVisible && state.query.isBlank() && state.history.isNotEmpty()) {
+            AnimatedVisibility(
+                visible = !imeVisible && state.query.isBlank() && state.history.isNotEmpty(),
+                enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 8 },
+                exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 10 },
+            ) {
+              Column {
                 Spacer(Modifier.height(20.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Label("最近搜索")
@@ -281,9 +315,10 @@ fun SearchScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    state.history.take(10).forEach { kw ->
+                    state.history.take(10).forEachIndexed { index, kw ->
                         Box(
                             Modifier
+                                .revealOnEnter(index = index, offsetY = 8.dp, initialScale = 0.94f)
                                 .yumiPanel(50.dp, solid = c.surface)
                                 .border(1.dp, c.hairline, RoundedCornerShape(50))
                                 .liquidClickable(
@@ -302,15 +337,22 @@ fun SearchScreen(
                         }
                     }
                 }
+              }
             }
 
-            if (state.query.isBlank() && state.history.isEmpty()) {
+            AnimatedVisibility(
+                visible = state.query.isBlank() && state.history.isEmpty(),
+                enter = fadeIn(tween(200)),
+                exit = fadeOut(tween(120)),
+            ) {
+            if (true) {
                 Spacer(Modifier.height(22.dp))
                 Text(
                     text = "试试：晴天 / 林俊杰 / 车载夜行 / 爵士",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textFaint,
                 )
+            }
             }
 
             if (state.searched) {
@@ -360,150 +402,154 @@ fun SearchScreen(
             }
         }
 
-        val showArtistTab = searchTab == 1
-        val showUserTab = searchTab == 2
-        if (showArtistTab && artistGroups.isNotEmpty()) {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    start = if (wide) 34.dp else 14.dp,
-                    end = if (wide) 34.dp else 14.dp,
-                    top = 4.dp,
-                    bottom = listBottom,
-                ),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                items(artistGroups.keys.toList(), key = { "artist-$it" }) { name ->
-                    val songs = artistGroups[name].orEmpty()
-                    ArtistResultRow(
-                        name = name,
-                        picUrl = songs.firstOrNull()?.picUrl ?: "",
-                        count = songs.size,
-                        onTap = {
-                            focus.clearFocus()
-                            onOpenArtist(
-                                name,
-                                songs,
-                                songs.firstOrNull()?.picUrl.orEmpty(),
-                            )
-                        },
-                    )
-                }
-            }
-        } else if (showUserTab) {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    start = if (wide) 34.dp else 14.dp,
-                    end = if (wide) 34.dp else 14.dp,
-                    top = 2.dp,
-                    bottom = listBottom,
-                ),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (state.users.isNotEmpty()) {
-                    items(state.users, key = { "user-${it.id}" }) { user ->
-                        val isFriend = remember(user.id, socialUid, friendRevision) {
-                            MiyoSocialStore.isFriend(context, socialUid, user.id)
-                        }
-                        UserResultRow(
-                            user = user,
-                            isFriend = isFriend,
-                            onOpenProfile = { profileUser = user },
-                            onChat = { chatUser = user },
-                            onAddFriend = { addFriend(user) },
-                        )
-                    }
-                } else if (state.searched && !state.loading) {
-                    item(key = "search-users-empty") {
-                        Text(
-                            text = "没有匹配到这个昵称的用户，试试别的关键词",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.textDim,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+        AnimatedContent(
+            targetState = searchTab,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            transitionSpec = {
+                val dir = if (targetState > initialState) 1 else -1
+                (fadeIn(tween(220, delayMillis = 30)) +
+                    slideInHorizontally(tween(300)) { it * dir / 8 }) togetherWith
+                    (fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { -it * dir / 12 })
+            },
+            label = "search-tab-content",
+        ) { targetTab ->
+            when {
+                targetTab == 1 && artistGroups.isNotEmpty() -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        start = if (wide) 34.dp else 14.dp,
+                        end = if (wide) 34.dp else 14.dp,
+                        top = 4.dp,
+                        bottom = listBottom,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    itemsIndexed(artistGroups.keys.toList(), key = { _, name -> "artist-$name" }) { index, name ->
+                        val songs = artistGroups[name].orEmpty()
+                        ArtistResultRow(
+                            name = name,
+                            picUrl = songs.firstOrNull()?.picUrl ?: "",
+                            count = songs.size,
+                            modifier = Modifier.revealOnEnter(index = index, offsetY = 10.dp),
+                            onTap = {
+                                focus.clearFocus()
+                                onOpenArtist(
+                                    name,
+                                    songs,
+                                    songs.firstOrNull()?.picUrl.orEmpty(),
+                                )
+                            },
                         )
                     }
                 }
-            }
-        } else if (searchTab != 0 && state.searched && !state.loading) {
-            Column(
-                Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = listBottom),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                EmptyState(
-                    title = if (searchTab == 1) "没有匹配的歌手" else "没有匹配的用户",
-                    subtitle = if (searchTab == 1) {
-                        "搜索结果里暂时没有这位歌手，换个关键词或切回「歌曲」"
-                    } else {
-                        "站内用户是 MIYO 名片，试试昵称关键词"
-                    },
-                )
-            }
-        } else if (state.results.isNotEmpty()) {
-            Box(Modifier.weight(1f)) {
-            LazyColumn(
-                state = resultsListState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    start = if (wide) 34.dp else 14.dp,
-                    end = if (wide) 34.dp else 14.dp,
-                    top = 2.dp,
-                    bottom = listBottom,
-                ),
-            ) {
-                items(state.results, key = { "${it.source}-${it.sid}-${it.id}" }) { song ->
-                    SongRow(
-                        song = song,
-                        isCurrent = player.song?.id == song.id,
-                        isPlaying = player.playing && player.song?.id == song.id,
-                        isFavorite = favorites.any { it.id == song.id },
-                        modifier = Modifier.animateItem(),
-                        onTap = {
-                            focus.clearFocus()
-                            val i = state.results.indexOf(song)
-                            onPlay(state.results, if (i >= 0) i else 0)
-                        },
-                        onFavorite = { onToggleFavorite(song) },
-                        onLongPress = { onLongPress(song) },
-                        showSourceBadge = true,
-                    )
-                }
-            }
-            }
-        } else {
-            Column(
-                Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = listBottom),
-            ) {
-                when {
-                    state.loading -> {
-                        repeat(5) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = if (wide) 40.dp else 20.dp, vertical = 6.dp)
-                                    .height(58.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(yumiColors.surface),
+                targetTab == 2 -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        start = if (wide) 34.dp else 14.dp,
+                        end = if (wide) 34.dp else 14.dp,
+                        top = 2.dp,
+                        bottom = listBottom,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (state.users.isNotEmpty()) {
+                        itemsIndexed(state.users, key = { _, user -> "user-${user.id}" }) { index, user ->
+                            val isFriend = remember(user.id, socialUid, friendRevision) {
+                                MiyoSocialStore.isFriend(context, socialUid, user.id)
+                            }
+                            UserResultRow(
+                                user = user,
+                                isFriend = isFriend,
+                                modifier = Modifier.revealOnEnter(index = index, offsetY = 10.dp, initialScale = 0.98f),
+                                onOpenProfile = { profileUser = user },
+                                onChat = { chatUser = user },
+                                onAddFriend = { addFriend(user) },
+                            )
+                        }
+                    } else if (state.searched && !state.loading) {
+                        item(key = "search-users-empty") {
+                            Text(
+                                text = "没有匹配到这个昵称的用户，试试别的关键词",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.textDim,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp)
+                                    .revealOnEnter(index = 0, offsetY = 8.dp),
                             )
                         }
                     }
-                    state.error != null -> EmptyState(
-                        title = "电波中断了",
-                        subtitle = state.error,
-                        action = "再搜一次",
-                        onAction = onSubmit,
-                    )
-                    state.searched -> EmptyState(
-                        title = "没有找到这首歌",
-                        subtitle = "试试更短的关键词，或切换到「自动」音源",
-                    )
-                    else -> Spacer(Modifier.height(20.dp))
+                }
+                targetTab == 1 -> Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = listBottom),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    when {
+                        state.loading -> SearchSkeleton(wide, Modifier.revealOnEnter(index = 0))
+                        state.searched -> EmptyState(
+                            title = "没有匹配的歌手",
+                            subtitle = "搜索结果里暂时没有这位歌手，换个关键词或切回「歌曲」",
+                            modifier = Modifier.revealOnEnter(index = 0, initialScale = 0.97f),
+                        )
+                        else -> Spacer(Modifier.height(20.dp))
+                    }
+                }
+                state.results.isNotEmpty() -> Box(Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = resultsListState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            start = if (wide) 34.dp else 14.dp,
+                            end = if (wide) 34.dp else 14.dp,
+                            top = 2.dp,
+                            bottom = listBottom,
+                        ),
+                    ) {
+                        itemsIndexed(state.results, key = { _, it -> "${it.source}-${it.sid}-${it.id}" }) { index, song ->
+                            SongRow(
+                                song = song,
+                                isCurrent = player.song?.id == song.id,
+                                isPlaying = player.playing && player.song?.id == song.id,
+                                isFavorite = favorites.any { it.id == song.id },
+                                modifier = Modifier.animateItem().revealOnEnter(
+                                    index = index.coerceAtMost(8),
+                                    offsetY = 10.dp,
+                                ),
+                                onTap = {
+                                    focus.clearFocus()
+                                    val i = state.results.indexOf(song)
+                                    onPlay(state.results, if (i >= 0) i else 0)
+                                },
+                                onFavorite = { onToggleFavorite(song) },
+                                onLongPress = { onLongPress(song) },
+                                showSourceBadge = true,
+                            )
+                        }
+                    }
+                }
+                else -> Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = listBottom),
+                ) {
+                    when {
+                        state.loading -> SearchSkeleton(wide, Modifier.revealOnEnter(index = 0))
+                        state.error != null -> EmptyState(
+                            title = "电波中断了",
+                            subtitle = state.error,
+                            action = "再搜一次",
+                            onAction = onSubmit,
+                            modifier = Modifier.revealOnEnter(index = 0, initialScale = 0.97f),
+                        )
+                        state.searched -> EmptyState(
+                            title = "没有找到这首歌",
+                            subtitle = "试试更短的关键词，或切换到「自动」音源",
+                            modifier = Modifier.revealOnEnter(index = 0, initialScale = 0.97f),
+                        )
+                        else -> Spacer(Modifier.height(20.dp))
+                    }
                 }
             }
         }
@@ -545,6 +591,23 @@ fun SearchScreen(
 }
 
 @Composable
+private fun SearchSkeleton(wide: Boolean, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth()) {
+        repeat(5) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (wide) 40.dp else 20.dp, vertical = 6.dp)
+                    .height(58.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(yumiColors.surface)
+                    .shimmer(),
+            )
+        }
+    }
+}
+
+@Composable
 private fun SearchHeader(
     wide: Boolean,
     searched: Boolean,
@@ -576,11 +639,12 @@ private fun ArtistResultRow(
     name: String,
     picUrl: String,
     count: Int,
+    modifier: Modifier = Modifier,
     onTap: () -> Unit,
 ) {
     val c = yumiColors
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .yumiPanel(16.dp)
             .liquidClickable(onClick = onTap, pressedScale = 0.98f, glow = 0.05f, radius = 16.dp)
@@ -620,13 +684,14 @@ private fun ArtistResultRow(
 private fun UserResultRow(
     user: MiyoUser,
     isFriend: Boolean,
+    modifier: Modifier = Modifier,
     onOpenProfile: () -> Unit,
     onChat: () -> Unit,
     onAddFriend: () -> Unit,
 ) {
     val c = yumiColors
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .yumiPanel(18.dp)
             .liquidClickable(onClick = onOpenProfile, pressedScale = 0.98f, glow = 0.05f, radius = 18.dp)
