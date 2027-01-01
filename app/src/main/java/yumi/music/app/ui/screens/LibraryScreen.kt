@@ -244,7 +244,10 @@ fun MineScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+            ) {
                 Column(Modifier.weight(1f)) {
                     Label("PROFILE · 我的")
                     Spacer(Modifier.height(8.dp))
@@ -261,6 +264,8 @@ fun MineScreen(
                         color = c.textDim,
                     )
                 }
+                Spacer(Modifier.width(10.dp))
+                MiyoGlassPill(onClick = onOpenMiyo)
             }
             Spacer(Modifier.height(12.dp))
             Row(
@@ -307,7 +312,6 @@ fun MineScreen(
                         onClearAccountMessage()
                         showProfile = true
                     },
-                    onOpenMiyo = onOpenMiyo,
                     onSyncCloud = onSyncCloud,
                 )
             }
@@ -804,7 +808,6 @@ private fun ProfileCard(
     onRegister: () -> Unit,
     onLogout: () -> Unit,
     onEdit: () -> Unit,
-    onOpenMiyo: () -> Unit = {},
     onSyncCloud: () -> Unit = {},
 ) {
     val c = yumiColors
@@ -925,7 +928,7 @@ private fun ProfileCard(
             Spacer(Modifier.width(10.dp))
             if (account.loggedIn) {
                 Column(horizontalAlignment = Alignment.End) {
-                    MiyoGlassPill(onClick = onOpenMiyo)
+                    AccountPill("立即同步", filled = false, onClick = onSyncCloud)
                     Spacer(Modifier.height(6.dp))
                     AccountPill("退出", filled = false, onClick = onLogout)
                 }
@@ -939,19 +942,12 @@ private fun ProfileCard(
         }
         if (account.loggedIn) {
             Spacer(Modifier.height(10.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "云端双向同步 · 自动拉取云端改动并上传本机改动",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.textFaint,
-                    modifier = Modifier.weight(1f),
-                )
-                AccountPill("立即同步", filled = false, onClick = onSyncCloud)
-            }
+            Text(
+                text = "云端双向同步 · 自动拉取云端改动并上传本机改动",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.textFaint,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         }
     }
