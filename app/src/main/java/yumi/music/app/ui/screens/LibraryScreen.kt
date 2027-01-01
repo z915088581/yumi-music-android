@@ -1107,7 +1107,7 @@ private fun AuthDialog(
             )
             Spacer(Modifier.height(5.dp))
             Text(
-                text = "YUMI 云账号 · 与 v4.3.7 同一账号桶",
+                text = "YUMI 云账号 · 多设备双向自动同步",
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textDim,
             )

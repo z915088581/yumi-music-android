@@ -128,6 +128,12 @@ public class Http {
         return request(urlStr, "POST", jsonBody, false, null);
     }
 
+    /** v440：大分片备份帖 POST（单次上传，避免超时重试重复发帖；读取超时放宽到 60 秒）。 */
+    public static String postJsonLong(String urlStr, String jsonBody, int readTimeoutMs)
+            throws Exception {
+        return requestOnce(urlStr, "POST", jsonBody, false, null, 20000, readTimeoutMs);
+    }
+
     /** v391：短超时单次 GET。官方接口不能拖住播放线程，失败就快速换下一源。 */
     public static String getStringFast(String urlStr, int timeoutMs) throws Exception {
         return requestOnce(urlStr, "GET", null, false, null,

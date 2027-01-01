@@ -13,6 +13,8 @@ import yumi.music.model.Song;
 import yumi.music.store.FavoritesStore;
 import yumi.music.store.PlaylistStore;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -26,6 +28,8 @@ import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 
 import javax.crypto.Cipher;
 import javax.crypto.Mac;
@@ -310,6 +314,8 @@ public class CloudAccount {
         // updated 最新的条目，再合并 phones/deviceCodes，避免另一台设备用旧快照遮住某个账号的新数据。
         JSONObject mergedAccounts = new JSONObject();
         List<JSONObject> roots = new ArrayList<JSONObject>();
+        List<MiyoDecodedRoot> decoded = new ArrayList<MiyoDecodedRoot>();
+        Map<String, MiyoChunkGroup> chunkGroups = new LinkedHashMap<String, MiyoChunkGroup>();
         JSONObject newestShell = null;
         long newestPostTs = -1L;
         Exception last = null;
@@ -318,15 +324,34 @@ public class CloudAccount {
             if (post == null || !MIYO_UID.equals(post.optString("uid", ""))) continue;
             String image = post.optString("image", "");
             if (!image.startsWith(MIYO_IMAGE_PREFIX)) continue;
-            JSONObject root = decodeMiyoAccountPost(post);
-            if (root == null) {
+            JSONObject envelope = decodeMiyoEnvelope(post);
+            if (envelope == null) {
                 last = new Exception("miyo root bad json");
                 continue;
             }
-            roots.add(root);
             long postTs = post.optLong("ts", 0L);
-            if (postTs > newestPostTs) {
-                newestPostTs = postTs;
+            if (isMiyoChunkEnvelope(envelope)) {
+                collectMiyoChunk(chunkGroups, envelope, postTs);
+                continue;
+            }
+            if (!hasAccounts(envelope)) {
+                last = new Exception("miyo root bad json");
+                continue;
+            }
+            decoded.add(new MiyoDecodedRoot(envelope, postTs));
+        }
+        // v440：解除 MIYO 单条备份帖 1.2M 字符的桶上限。
+        // 超大账号 root 会拆成多条分片帖上传，这里把同一 gid 的完整分片按序拼回 root。
+        // 不完整的分组（上传中途失败）直接忽略，旧的有效快照仍然可用。
+        for (MiyoChunkGroup g : chunkGroups.values()) {
+            JSONObject root = assembleMiyoChunkGroup(g);
+            if (root != null) decoded.add(new MiyoDecodedRoot(root, g.ts));
+        }
+        for (MiyoDecodedRoot item : decoded) {
+            JSONObject root = item.root;
+            roots.add(root);
+            if (item.ts > newestPostTs) {
+                newestPostTs = item.ts;
                 newestShell = root;
             }
             JSONObject all = accounts(root);
@@ -382,12 +407,40 @@ public class CloudAccount {
         } catch (Throwable ignored) { return null; }
     }
 
-    private static void saveMiyoPostId(String id) {
+    /** 本机上一次写入的整组备份帖 ID；旧版本只有 miyo_post_id，升级后平滑回退。 */
+    private static List<String> miyoPostIds() {
+        List<String> out = new ArrayList<String>();
         Context ctx = guardContext;
-        if (ctx == null || id == null || id.length() == 0) return;
+        if (ctx == null) return out;
         try {
-            ctx.getSharedPreferences(GUARD_PREFS, Context.MODE_PRIVATE)
-                    .edit().putString(GUARD_KEY_MIYO_POST, id).commit();
+            String raw = ctx.getSharedPreferences(GUARD_PREFS, Context.MODE_PRIVATE)
+                    .getString("miyo_group_ids", "");
+            if (raw != null && raw.length() > 0) {
+                JSONArray arr = new JSONArray(raw);
+                for (int i = 0; i < arr.length(); i++) {
+                    String id = arr.optString(i, "");
+                    if (id.length() > 0 && !out.contains(id)) out.add(id);
+                }
+            }
+            if (out.isEmpty()) {
+                String one = miyoPostId();
+                if (one != null && one.length() > 0) out.add(one);
+            }
+        } catch (Throwable ignored) { }
+        return out;
+    }
+
+    private static void saveMiyoGroup(String gid, List<String> ids) {
+        Context ctx = guardContext;
+        if (ctx == null) return;
+        try {
+            JSONArray arr = new JSONArray();
+            for (String id : ids) if (id != null && id.length() > 0) arr.put(id);
+            SharedPreferences.Editor ed = ctx.getSharedPreferences(GUARD_PREFS, Context.MODE_PRIVATE)
+                    .edit().putString("miyo_group_gid", gid == null ? "" : gid)
+                    .putString("miyo_group_ids", arr.toString());
+            if (arr.length() > 0) ed.putString(GUARD_KEY_MIYO_POST, arr.optString(0, ""));
+            ed.commit();
         } catch (Throwable ignored) { }
     }
 
@@ -403,32 +456,48 @@ public class CloudAccount {
 
     /** MIYO 服务端会把超过 1,200,000 字符的 image 截断，截断后的备份帖无法解码。 */
     private static final int MIYO_IMAGE_SAFE_MAX = 1150000;
+    /** 单个分片最多放 60 万个 root-base64 字符；二次编码后约 1.07M 字符，低于 MIYO 安全线。 */
+    private static final int MIYO_CHUNK_DATA_MAX = 600000;
+    private static final int MIYO_CHUNK_MAX_COUNT = 4096;
 
-    /** 把 root 塞进 1×1 透明 SVG 注释再发 MIYO 帖；超限直接失败回退其它桶，绝不发残帖。 */
-    private static void writeViaMiyo(JSONObject root) throws Exception {
-        String payload = Base64.encodeToString(root.toString().getBytes("UTF-8"), Base64.NO_WRAP);
+    private static boolean isMiyoChunkEnvelope(JSONObject env) {
+        return env != null && env.optInt("__yumi_chunk", 0) == 1;
+    }
+
+    private static String miyoLegacyImage(String payload) {
         String svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"><!--"
                 + payload + "--></svg>";
-        String data = MIYO_IMAGE_PREFIX
+        return MIYO_IMAGE_PREFIX
+                + Base64.encodeToString(svg.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                Base64.NO_WRAP);
+    }
+
+    private static String miyoEnvelopeImage(JSONObject envelope) throws Exception {
+        String b64 = Base64.encodeToString(envelope.toString().getBytes("UTF-8"), Base64.NO_WRAP);
+        String svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"><!--"
+                + b64 + "--></svg>";
+        return MIYO_IMAGE_PREFIX
                 + Base64.encodeToString(svg.getBytes("UTF-8"), Base64.NO_WRAP);
-        if (data.length() > MIYO_IMAGE_SAFE_MAX) {
-            throw new Exception("miyo backup too large: " + data.length());
-        }
+    }
+
+    private static String postMiyoImage(String data, String text, boolean large) throws Exception {
         JSONObject body = new JSONObject();
         body.put("uid", MIYO_UID);
         body.put("nick", "YUMI 云同步");
-        body.put("text", "系统云备份，请勿删除");
+        body.put("text", text);
         body.put("image", data);
         body.put("emoji", "");
-        String resp = Http.postJson(MIYO_WRITE_URL, body.toString());
-        String newId = null;
+        String json = body.toString();
+        String resp = large ? Http.postJsonLong(MIYO_WRITE_URL, json, 60000)
+                : Http.postJson(MIYO_WRITE_URL, json);
+        String newId = "";
         try {
             JSONObject post = new JSONObject(resp).optJSONObject("post");
             if (post != null) {
                 newId = post.optString("id", "");
                 String savedImage = post.optString("image", "");
                 if (savedImage.length() > 0 && savedImage.length() != data.length()) {
-                    // 服务端已截断：删掉这条损坏备份并失败，让上层回退其它桶，避免下次读到残帖。
+                    // 服务端已截断：删掉这条损坏备份并失败，让上层保留旧快照，避免下次读到残帖。
                     deleteOldMiyoPost(newId);
                     throw new Exception("miyo backup truncated: " + savedImage.length());
                 }
@@ -436,16 +505,68 @@ public class CloudAccount {
         } catch (Exception e) {
             if (e.getMessage() != null && e.getMessage().startsWith("miyo backup truncated")) throw e;
         }
-        String oldId = miyoPostId();
-        if (newId != null && newId.length() > 0) saveMiyoPostId(newId);
-        // 不能只删 SharedPreferences 里记住的上一条：上传超时/重复登录会留下多条云备份帖。
-        // 升级后首次成功上传扫一遍全部旧帖（只保留最新 3 条有效快照），
-        // 之后每次只删本机上一条，避免每次同步都下载整份 feed。
-        if (!miyoSwept()) {
-            deleteOldMiyoPosts(newId);
+        return newId;
+    }
+
+    /**
+     * v440：解除单条 MIYO 备份帖 1.2M 字符的账号桶限制。
+     *
+     * <p>小快照仍写成旧格式单帖（与车机/旧版兼容）；超过安全上限时，把 root 的 base64
+     * 拆成多个 600K 分片，逐片发成同一 gid 的备份帖，并记录分片数、总长与 SHA-256。
+     * 读取端按 gid 拼回完整 root 后再参与逐账号合并；上传中途失败时旧快照不会被删，残缺分组会被忽略。</p>
+     */
+    private static void writeViaMiyo(JSONObject root) throws Exception {
+        String payload = Base64.encodeToString(root.toString().getBytes("UTF-8"), Base64.NO_WRAP);
+        List<String> prevIds = miyoPostIds();
+        String gid = "";
+        List<String> newIds = new ArrayList<String>();
+        boolean chunked = false;
+        String singleData = miyoLegacyImage(payload);
+        if (singleData.length() <= MIYO_IMAGE_SAFE_MAX) {
+            String newId = postMiyoImage(singleData, "系统云备份，请勿删除", false);
+            if (newId != null && newId.length() > 0) {
+                gid = newId;
+                newIds.add(newId);
+            }
+        } else {
+            chunked = true;
+            gid = System.currentTimeMillis() + "-" + randomHex(4);
+            int total = (payload.length() + MIYO_CHUNK_DATA_MAX - 1) / MIYO_CHUNK_DATA_MAX;
+            if (total > MIYO_CHUNK_MAX_COUNT) {
+                throw new Exception("miyo backup too large: " + payload.length());
+            }
+            String hash = sha256Hex(payload);
+            for (int idx = 0; idx < total; idx++) {
+                int from = idx * MIYO_CHUNK_DATA_MAX;
+                int to = Math.min(payload.length(), from + MIYO_CHUNK_DATA_MAX);
+                JSONObject env = new JSONObject();
+                env.put("__yumi_chunk", 1);
+                env.put("gid", gid);
+                env.put("i", idx);
+                env.put("n", total);
+                env.put("len", payload.length());
+                env.put("h", hash);
+                env.put("d", payload.substring(from, to));
+                String data = miyoEnvelopeImage(env);
+                if (data.length() > MIYO_IMAGE_SAFE_MAX) {
+                    throw new Exception("miyo chunk too large: " + data.length());
+                }
+                String id = postMiyoImage(data, "系统云备份，请勿删除 · " + (idx + 1) + "/" + total, true);
+                if (id != null && id.length() > 0) newIds.add(id);
+            }
+        }
+        if (gid.length() > 0) {
+            saveMiyoGroup(gid, newIds);
+            // 新快照（或全部分片）已经完整发出，才删本机上一组旧帖。
+            for (String oldId : prevIds) {
+                if (!newIds.contains(oldId)) deleteOldMiyoPost(oldId);
+            }
+        }
+        // 升级后首次成功上传扫一遍旧帖；大快照分片上传后立即清理旧分组，避免每次轮询都下载多组大分片。
+        if (chunked || !miyoSwept() || miyoCleanupDue()) {
+            if (gid.length() > 0) deleteOldMiyoPosts(gid);
             markMiyoSwept();
-        } else if (oldId != null && !oldId.equals(newId)) {
-            deleteOldMiyoPost(oldId);
+            markMiyoCleanup();
         }
     }
 
@@ -467,8 +588,27 @@ public class CloudAccount {
         } catch (Throwable ignored) { }
     }
 
-    /** 解码一条云备份帖；损坏/截断/不含账号表时返回 null。 */
-    private static JSONObject decodeMiyoAccountPost(JSONObject post) {
+    private static boolean miyoCleanupDue() {
+        Context ctx = guardContext;
+        if (ctx == null) return false;
+        try {
+            long last = ctx.getSharedPreferences(GUARD_PREFS, Context.MODE_PRIVATE)
+                    .getLong("miyo_cleanup_at", 0L);
+            return System.currentTimeMillis() - last > 6L * 60L * 60L * 1000L;
+        } catch (Throwable t) { return false; }
+    }
+
+    private static void markMiyoCleanup() {
+        Context ctx = guardContext;
+        if (ctx == null) return;
+        try {
+            ctx.getSharedPreferences(GUARD_PREFS, Context.MODE_PRIVATE)
+                    .edit().putLong("miyo_cleanup_at", System.currentTimeMillis()).apply();
+        } catch (Throwable ignored) { }
+    }
+
+    /** 解码一条云备份帖的最外层 JSON（普通 root 或分片信封）。 */
+    private static JSONObject decodeMiyoEnvelope(JSONObject post) {
         try {
             if (post == null || !MIYO_UID.equals(post.optString("uid", ""))) return null;
             String image = post.optString("image", "");
@@ -480,53 +620,200 @@ public class CloudAccount {
             if (start < 0 || end < 0) return null;
             String payload = svg.substring(start + 4, end)
                     .replace("\n", "").replace("\r", "").trim();
-            JSONObject root = extractObject(new String(
+            return extractObject(new String(
                     Base64.decode(payload, Base64.NO_WRAP), "UTF-8"));
-            return (root != null && hasAccounts(root)) ? root : null;
         } catch (Throwable ignored) {
             return null;
         }
     }
 
-    /** 清理损坏备份与多余旧帖：只保留最新的 keepCount 条有效快照，其余全部删除。 */
-    private static void deleteOldMiyoPosts(String keepId) {
-        if (keepId == null || keepId.length() == 0) return;
+    /** 解码一条完整云备份帖；损坏/截断/分片/不含账号表时返回 null。 */
+    private static JSONObject decodeMiyoAccountPost(JSONObject post) {
+        JSONObject root = decodeMiyoEnvelope(post);
+        return (root != null && !isMiyoChunkEnvelope(root) && hasAccounts(root)) ? root : null;
+    }
+
+    private static final class MiyoDecodedRoot {
+        final JSONObject root;
+        final long ts;
+        MiyoDecodedRoot(JSONObject root, long ts) { this.root = root; this.ts = ts; }
+    }
+
+    private static final class MiyoChunkGroup {
+        int total;
+        String[] parts;
+        int len;
+        String hash = "";
+        long ts = 0L;
+        boolean bad = false;
+    }
+
+    private static void collectMiyoChunk(Map<String, MiyoChunkGroup> groups,
+                                         JSONObject env, long postTs) {
         try {
-            String raw = Http.getString(withTs(MIYO_READ_URL));
-            JSONArray feed = new JSONObject(raw).optJSONArray("feed");
-            if (feed == null) return;
-            MiYoPost[] posts = new MiYoPost[feed.length()];
-            int n = 0;
-            for (int i = 0; i < feed.length(); i++) {
-                JSONObject post = feed.optJSONObject(i);
-                if (post == null || !MIYO_UID.equals(post.optString("uid", ""))) continue;
-                if (post.optString("id", "").length() == 0) continue;
-                posts[n++] = new MiYoPost(post);
+            String gid = env.optString("gid", "");
+            int idx = env.optInt("i", -1);
+            int total = env.optInt("n", 0);
+            String part = env.optString("d", "");
+            if (gid.length() == 0 || idx < 0 || total <= 0 || total > MIYO_CHUNK_MAX_COUNT
+                    || idx >= total || part.length() == 0) return;
+            MiyoChunkGroup g = groups.get(gid);
+            if (g == null) {
+                g = new MiyoChunkGroup();
+                g.total = total;
+                g.parts = new String[total];
+                groups.put(gid, g);
             }
-            java.util.Arrays.sort(posts, 0, n, (a, b) -> Long.compare(b.ts, a.ts));
-            int keptOtherValid = 0;
-            for (int i = 0; i < n; i++) {
-                MiYoPost p = posts[i];
-                if (p.id.equals(keepId)) continue;
-                boolean valid = decodeMiyoAccountPost(p.post) != null;
-                if (valid && keptOtherValid < 2) {
-                    keptOtherValid++;
-                    continue;
-                }
-                deleteOldMiyoPost(p.id);
+            if (g.total != total) {
+                g.bad = true;
+                return;
             }
+            if (g.parts[idx] == null) g.parts[idx] = part;
+            if (postTs > g.ts) g.ts = postTs;
+            int len = env.optInt("len", 0);
+            if (len > g.len) g.len = len;
+            String h = env.optString("h", "");
+            if (h.length() > 0 && g.hash.length() == 0) g.hash = h;
         } catch (Throwable ignored) { }
     }
 
-    private static final class MiYoPost {
-        final JSONObject post;
-        final String id;
-        final long ts;
-        MiYoPost(JSONObject p) {
-            post = p;
-            id = p.optString("id", "");
-            ts = p.optLong("ts", 0);
+    private static JSONObject assembleMiyoChunkGroup(MiyoChunkGroup g) {
+        if (g == null || g.bad || g.total <= 0 || g.parts == null) return null;
+        try {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < g.total; i++) {
+                String p = g.parts[i];
+                if (p == null) return null;
+                sb.append(p);
+            }
+            if (g.len > 0 && sb.length() != g.len) return null;
+            String payload = sb.toString();
+            if (g.hash.length() > 0 && !g.hash.equalsIgnoreCase(sha256Hex(payload))) return null;
+            JSONObject root = extractObject(new String(
+                    Base64.decode(payload, Base64.NO_WRAP), "UTF-8"));
+            return (root != null && !isMiyoChunkEnvelope(root) && hasAccounts(root)) ? root : null;
+        } catch (Throwable ignored) {
+            return null;
         }
+    }
+
+    private static final class MiyoCleanGroup {
+        String key = "";
+        String gid = "";
+        final List<String> ids = new ArrayList<String>();
+        long ts = 0L;
+        int total = 0;
+        final HashSet<Integer> seen = new HashSet<Integer>();
+        boolean complete = false;
+        boolean invalid = false;
+        boolean isChunk = false;
+    }
+
+    private static boolean groupMatchesKeep(MiyoCleanGroup g, String keepGid, String keepPostId) {
+        if (g == null) return false;
+        if (keepGid != null && keepGid.length() > 0) {
+            if (g.isChunk && keepGid.equals(g.gid)) return true;
+            if (!g.isChunk && g.ids.contains(keepGid)) return true;
+        }
+        return keepPostId != null && keepPostId.length() > 0 && g.ids.contains(keepPostId);
+    }
+
+    /** 清理损坏备份与多余旧分组：保留当前分组 + 1 组最新的完整旧快照，其余整组删除，分片不会被拆散。 */
+    private static void deleteOldMiyoPosts(String keepGid) {
+        if (keepGid == null || keepGid.length() == 0) return;
+        try {
+            String raw = Http.getStringFastGzip(withTs(MIYO_READ_URL), 25000);
+            JSONArray feed = new JSONObject(raw).optJSONArray("feed");
+            if (feed == null) return;
+            Map<String, MiyoCleanGroup> groups = new LinkedHashMap<String, MiyoCleanGroup>();
+            String keepPostId = miyoPostId();
+            long now = System.currentTimeMillis();
+            for (int i = 0; i < feed.length(); i++) {
+                JSONObject post = feed.optJSONObject(i);
+                if (post == null || !MIYO_UID.equals(post.optString("uid", ""))) continue;
+                String id = post.optString("id", "");
+                if (id.length() == 0) continue;
+                long ts = post.optLong("ts", 0L);
+                JSONObject env = decodeMiyoEnvelope(post);
+                if (isMiyoChunkEnvelope(env)) {
+                    String gid = env.optString("gid", "");
+                    int idx = env.optInt("i", -1);
+                    int total = env.optInt("n", 0);
+                    if (gid.length() == 0 || idx < 0 || total <= 0 || total > MIYO_CHUNK_MAX_COUNT) {
+                        continue;
+                    }
+                    String key = "g:" + gid;
+                    MiyoCleanGroup g = groups.get(key);
+                    if (g == null) {
+                        g = new MiyoCleanGroup();
+                        g.key = key;
+                        g.gid = gid;
+                        g.isChunk = true;
+                        g.total = total;
+                        groups.put(key, g);
+                    }
+                    if (g.total != total) g.invalid = true;
+                    if (!g.ids.contains(id)) g.ids.add(id);
+                    g.seen.add(idx);
+                    if (ts > g.ts) g.ts = ts;
+                } else if (env != null && hasAccounts(env)) {
+                    String key = "s:" + id;
+                    MiyoCleanGroup g = new MiyoCleanGroup();
+                    g.key = key;
+                    g.ids.add(id);
+                    g.ts = ts;
+                    g.complete = true;
+                    groups.put(key, g);
+                } else {
+                    // 损坏/截断的旧帖：单独成组，直接清理。
+                    String key = "x:" + id;
+                    MiyoCleanGroup g = new MiyoCleanGroup();
+                    g.key = key;
+                    g.ids.add(id);
+                    g.ts = ts;
+                    g.invalid = true;
+                    groups.put(key, g);
+                }
+            }
+            for (MiyoCleanGroup g : groups.values()) {
+                if (g.isChunk && !g.invalid && g.total > 0) {
+                    g.complete = g.seen.size() == g.total;
+                    for (int j = 0; j < g.total; j++) {
+                        if (!g.seen.contains(j)) { g.complete = false; break; }
+                    }
+                }
+            }
+            List<MiyoCleanGroup> list = new ArrayList<MiyoCleanGroup>(groups.values());
+            Collections.sort(list, new Comparator<MiyoCleanGroup>() {
+                public int compare(MiyoCleanGroup a, MiyoCleanGroup b) {
+                    return Long.compare(b.ts, a.ts);
+                }
+            });
+            int keptOtherValid = 0;
+            boolean keepIsChunk = false;
+            long keepTs = -1L;
+            for (MiyoCleanGroup g : list) {
+                if (groupMatchesKeep(g, keepGid, keepPostId)) {
+                    if (g.isChunk) keepIsChunk = true;
+                    if (g.ts > keepTs) keepTs = g.ts;
+                }
+            }
+            for (MiyoCleanGroup g : list) {
+                if (groupMatchesKeep(g, keepGid, keepPostId)) continue;
+                if (g.complete && !g.invalid) {
+                    // 另一台设备并发写入且比本次更新：保留它的整组快照，避免清理时把刚写入的新数据删掉。
+                    if (g.ts > keepTs) continue;
+                    if (!g.isChunk && !keepIsChunk && keptOtherValid < 1) {
+                        keptOtherValid++;
+                        continue;
+                    }
+                } else if (!g.invalid && !g.complete && now - g.ts < 10L * 60L * 1000L) {
+                    // 另一台设备可能正在分批上传，先给 10 分钟宽限。
+                    continue;
+                }
+                for (String id : g.ids) deleteOldMiyoPost(id);
+            }
+        } catch (Throwable ignored) { }
     }
 
     /** 读取云端唯一有效主桶（MIYO 云备份帖），按账号数据时间选最新快照；失败直接报错，不退回过期旧桶。 */
@@ -834,6 +1121,26 @@ public class CloudAccount {
         return out;
     }
 
+    private static final int SEAL_ZIP_THRESHOLD = 360000;
+
+    private static byte[] gzipBytes(byte[] raw) throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        try (GZIPOutputStream gz = new GZIPOutputStream(bos)) {
+            gz.write(raw);
+        }
+        return bos.toByteArray();
+    }
+
+    private static byte[] gunzipBytes(byte[] zip) throws Exception {
+        try (GZIPInputStream gz = new GZIPInputStream(new ByteArrayInputStream(zip))) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = gz.read(buf)) != -1) bos.write(buf, 0, n);
+            return bos.toByteArray();
+        }
+    }
+
     /** 加密快照；返回值里的字段会替换账号中的明文快照。 */
     private static void seal(JSONObject account, JSONObject snapshot,
                              String pwd, String salt) throws Exception {
@@ -843,11 +1150,16 @@ public class CloudAccount {
         Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
         cipher.init(Cipher.ENCRYPT_MODE,
                 new SecretKeySpec(key, 0, 32, "AES"), new IvParameterSpec(iv));
-        byte[] cipherText = cipher.doFinal(snapshot.toString().getBytes("UTF-8"));
+        // v440：快照接近单帖上限时先 gzip 再加密；新客户端会按 zip 标记解压，旧客户端读未压缩小快照不受影响。
+        byte[] plainBytes = snapshot.toString().getBytes("UTF-8");
+        boolean zipped = plainBytes.length > SEAL_ZIP_THRESHOLD;
+        if (zipped) plainBytes = gzipBytes(plainBytes);
+        byte[] cipherText = cipher.doFinal(plainBytes);
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(key, 32, 16, "HmacSHA256"));
         byte[] sig = mac.doFinal(concat(iv, cipherText));
         account.put("enc", 1);
+        if (zipped) account.put("zip", 1); else account.remove("zip");
         account.put("iv", Base64.encodeToString(iv, Base64.NO_WRAP));
         account.put("payload", Base64.encodeToString(cipherText, Base64.NO_WRAP));
         account.put("sig", Base64.encodeToString(sig, Base64.NO_WRAP));
@@ -875,6 +1187,7 @@ public class CloudAccount {
         cipher.init(Cipher.DECRYPT_MODE,
                 new SecretKeySpec(key, 0, 32, "AES"), new IvParameterSpec(iv));
         byte[] plain = cipher.doFinal(cipherText);
+        if (account.optInt("zip", 0) == 1) plain = gunzipBytes(plain);
         return new JSONObject(new String(plain, "UTF-8"));
     }
 
