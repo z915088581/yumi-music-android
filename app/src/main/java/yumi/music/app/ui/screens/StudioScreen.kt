@@ -7,6 +7,7 @@ import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -210,8 +211,11 @@ fun StudioScreen(
                         AnimatedContent(
                             targetState = EffectPresets.NAMES.getOrElse(effectIndex) { "原声直出" },
                             transitionSpec = {
-                                (fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 3 }) togetherWith
-                                    (fadeOut(tween(120)) + slideOutVertically(tween(180)) { -it / 4 })
+                                ContentTransform(
+                                    targetContentEnter = fadeIn(tween(150)) + slideInVertically(tween(180)) { it / 4 },
+                                    initialContentExit = fadeOut(tween(100)) + slideOutVertically(tween(140)) { -it / 5 },
+                                    sizeTransform = null,
+                                )
                             },
                             label = "effectName",
                         ) { name ->
@@ -478,8 +482,11 @@ private fun UpdateCard(number: String) {
             targetState = state,
             contentKey = { it::class },
             transitionSpec = {
-                (fadeIn(tween(220, delayMillis = 20)) + slideInVertically(tween(280)) { it / 10 }) togetherWith
-                    (fadeOut(tween(140)) + slideOutVertically(tween(180)) { -it / 12 })
+                ContentTransform(
+                    targetContentEnter = fadeIn(tween(160, delayMillis = 16)) + slideInVertically(tween(200)) { it / 12 },
+                    initialContentExit = fadeOut(tween(110)) + slideOutVertically(tween(150)) { -it / 14 },
+                    sizeTransform = null,
+                )
             },
             label = "update-state",
         ) { target ->

@@ -14,10 +14,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -44,18 +46,18 @@ fun YumiDialog(
         val anim = remember { Animatable(if (reduce || fullscreen) 1f else 0f) }
         LaunchedEffect(Unit) {
             if (anim.value < 1f) {
-                anim.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 360f))
+                anim.animateTo(1f, tween(150, easing = FastOutSlowInEasing))
             }
         }
         androidx.compose.foundation.layout.Box(
             Modifier.graphicsLayer {
-                val p = anim.value
-                alpha = p.coerceIn(0f, 1f)
+                val p = anim.value.coerceIn(0f, 1f)
+                alpha = p
                 if (!fullscreen) {
-                    val s = 0.88f + 0.12f * p
+                    val s = 0.94f + 0.06f * p
                     scaleX = s
                     scaleY = s
-                    translationY = (1f - p.coerceIn(0f, 1f)) * 22.dp.toPx()
+                    translationY = (1f - p) * 10.dp.toPx()
                 }
             },
         ) {
@@ -72,16 +74,18 @@ fun YumiDialog(
 fun Modifier.revealOnEnter(
     index: Int = 0,
     offsetY: Dp = 16.dp,
-    delayStepMs: Long = 42L,
+    delayStepMs: Long = 16L,
     initialScale: Float = 1f,
 ): Modifier {
+    // 只让列表最前面的少量条目入场，滚动时新回收重用的条目直接显示最终状态，
+    // 避免快速滑动时整屏都在跑弹簧动画造成掉帧。
+    if (index > 2) return this
     val reduce = rememberReduceMotion()
-    val anim = remember { Animatable(if (reduce) 1f else 0f) }
+    if (reduce) return this
+    val anim = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        if (anim.value < 1f) {
-            if (index > 0) delay(index.coerceAtMost(8) * delayStepMs)
-            anim.animateTo(1f, spring(dampingRatio = 0.88f, stiffness = 280f))
-        }
+        if (index > 0) delay(index * delayStepMs)
+        anim.animateTo(1f, tween(130, easing = FastOutSlowInEasing))
     }
     return this.graphicsLayer {
         val p = anim.value.coerceIn(0f, 1f)
@@ -110,21 +114,24 @@ fun Modifier.shimmer(alpha: Float = 0.10f): Modifier {
         ),
         label = "shimmerShift",
     )
-    return this.drawWithContent {
-        drawContent()
+    // 用 drawWithCache 复用同一支渐变画刷，只在画布上平移，避免每帧重新分配 Brush。
+    return this.drawWithCache {
         val w = size.width.coerceAtLeast(1f)
         val h = size.height.coerceAtLeast(1f)
-        val start = shift * w
-        drawRect(
-            Brush.linearGradient(
-                colors = listOf(
-                    Color.Transparent,
-                    Color.White.copy(alpha = alpha),
-                    Color.Transparent,
-                ),
-                start = Offset(start - w * 0.35f, 0f),
-                end = Offset(start + w * 0.35f, h),
+        val brush = Brush.linearGradient(
+            colors = listOf(
+                Color.Transparent,
+                Color.White.copy(alpha = alpha),
+                Color.Transparent,
             ),
+            start = Offset(-w * 0.35f, 0f),
+            end = Offset(w * 0.35f, h),
         )
+        onDrawWithContent {
+            drawContent()
+            translate(left = shift * w) {
+                drawRect(brush = brush, size = Size(w, h))
+            }
+        }
     }
 }

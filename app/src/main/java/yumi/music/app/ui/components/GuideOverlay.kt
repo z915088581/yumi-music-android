@@ -1,6 +1,7 @@
 package yumi.music.app.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -121,8 +122,11 @@ fun GuideOverlay(actions: Set<String>, onFinish: () -> Unit) {
         AnimatedContent(
             targetState = collapsed,
             transitionSpec = {
-                (fadeIn(tween(180)) + scaleIn(spring(dampingRatio = 0.78f, stiffness = 420f), initialScale = 0.92f)) togetherWith
-                    (fadeOut(tween(120)) + scaleOut(tween(150), targetScale = 0.94f))
+                ContentTransform(
+                    targetContentEnter = fadeIn(tween(150)) + scaleIn(tween(190), initialScale = 0.95f),
+                    initialContentExit = fadeOut(tween(100)) + scaleOut(tween(130), targetScale = 0.97f),
+                    sizeTransform = null,
+                )
             },
             label = "guide-mode",
         ) { isCollapsed ->

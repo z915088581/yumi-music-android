@@ -4,6 +4,9 @@ import android.os.Build
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.togetherWith
@@ -433,10 +436,13 @@ fun PlayerScreen(
                     contentKey = { it.id },
                     transitionSpec = {
                         val dir = if (trackDir >= 0) 1 else -1
-                        (slideInHorizontally(tween(300)) { full -> full * dir } +
-                            fadeIn(tween(220))) togetherWith
-                            (slideOutHorizontally(tween(260)) { full -> -full * dir / 2 } +
-                                fadeOut(tween(180)))
+                        ContentTransform(
+                            targetContentEnter = slideInHorizontally(tween(170, easing = FastOutSlowInEasing)) { full -> full * dir / 4 } +
+                                fadeIn(tween(120)),
+                            initialContentExit = slideOutHorizontally(tween(130, easing = FastOutLinearInEasing)) { full -> -full * dir / 6 } +
+                                fadeOut(tween(90)),
+                            sizeTransform = null,
+                        )
                     },
                     label = "player-track-swipe",
                 ) { currentSong ->
@@ -1093,25 +1099,15 @@ private fun LyricsPane(
     ) {
         itemsIndexed(lyrics) { index, line ->
             val isActive = index == active
-            val activeAmt by animateFloatAsState(
-                targetValue = if (isActive) 1f else 0f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
-                label = "lyricActive",
-            )
+            // 只用颜色过渡表现当前行，不再为每行歌词各建一个缩放图层，长歌词滑动更稳。
             val lineColor by animateColorAsState(
                 if (isActive) c.accent else c.textDim.copy(alpha = 0.55f),
-                tween(240),
+                tween(200),
                 label = "lyricColor",
             )
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .graphicsLayer {
-                        val s = 0.94f + 0.06f * activeAmt
-                        scaleX = s
-                        scaleY = s
-                        alpha = 0.58f + 0.42f * activeAmt
-                    }
                     .then(
                         if (onSeekLine != null) {
                             Modifier.clickable(

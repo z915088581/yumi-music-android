@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -601,8 +602,8 @@ private fun SquareTab(text: String, selected: Boolean, onClick: () -> Unit) {
     val border by animateColorAsState(if (selected) c.accent else c.hairline, tween(200), label = "miyoTabBorder")
     val tint by animateColorAsState(if (selected) c.accent else c.textDim, tween(200), label = "miyoTabTint")
     val scale by animateFloatAsState(
-        if (selected) 1.04f else 1f,
-        spring(dampingRatio = 0.58f, stiffness = 480f),
+        if (selected) 1.03f else 1f,
+        tween(120),
         label = "miyoTabScale",
     )
     Box(
@@ -714,12 +715,12 @@ private fun FeedCard(
     onComment: () -> Unit,
 ) {
     val c = yumiColors
-    val likeScale by animateFloatAsState(
-        if (liked) 1.22f else 1f,
-        spring(dampingRatio = 0.42f, stiffness = 560f),
-        label = "miyoLikeScale",
+    val likeSize by animateDpAsState(
+        if (liked) 19.dp else 17.dp,
+        tween(100),
+        label = "miyoLikeSize",
     )
-    val likeTint by animateColorAsState(if (liked) c.ember else c.textDim, tween(180), label = "miyoLikeTint")
+    val likeTint by animateColorAsState(if (liked) c.ember else c.textDim, tween(160), label = "miyoLikeTint")
     Column(
         modifier.fillMaxWidth().yumiPanel(22.dp)
             .border(1.dp, c.hairline, RoundedCornerShape(22.dp))
@@ -778,24 +779,10 @@ private fun FeedCard(
                     if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     null,
                     tint = likeTint,
-                    modifier = Modifier
-                        .size(17.dp)
-                        .graphicsLayer {
-                            scaleX = likeScale
-                            scaleY = likeScale
-                        },
+                    modifier = Modifier.size(likeSize),
                 )
                 Spacer(Modifier.width(5.dp))
-                AnimatedContent(
-                    targetState = post.likes + if (liked) 1 else 0,
-                    transitionSpec = {
-                        (fadeIn(tween(160)) + slideInVertically(tween(220)) { it / 2 }) togetherWith
-                            (fadeOut(tween(120)))
-                    },
-                    label = "miyoLikeCount",
-                ) { count ->
-                    Text("$count", style = MaterialTheme.typography.labelMedium, color = likeTint)
-                }
+                Text("${post.likes + if (liked) 1 else 0}", style = MaterialTheme.typography.labelMedium, color = likeTint)
             }
             Spacer(Modifier.width(14.dp))
             Text(

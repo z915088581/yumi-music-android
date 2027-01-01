@@ -2,6 +2,7 @@ package yumi.music.app.ui.components
 
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -257,8 +258,11 @@ private fun ShareOption(
         AnimatedContent(
             targetState = busy,
             transitionSpec = {
-                (fadeIn(tween(160)) + scaleIn(tween(200), initialScale = 0.55f)) togetherWith
-                    (fadeOut(tween(110)) + scaleOut(tween(140), targetScale = 0.6f))
+                ContentTransform(
+                    targetContentEnter = fadeIn(tween(140)) + scaleIn(tween(170), initialScale = 0.6f),
+                    initialContentExit = fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.65f),
+                    sizeTransform = null,
+                )
             },
             label = "shareBusy",
         ) { loading ->

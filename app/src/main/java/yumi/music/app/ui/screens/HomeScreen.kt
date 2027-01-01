@@ -2,6 +2,8 @@ package yumi.music.app.ui.screens
 
 import android.content.Intent
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -411,9 +413,11 @@ private fun HeroCard(
             targetState = song,
             contentKey = { "${it.source}-${it.id}" },
             transitionSpec = {
-                (fadeIn(tween(320)) + androidx.compose.animation.scaleIn(
-                    tween(420), initialScale = 1.05f,
-                )) togetherWith fadeOut(tween(200))
+                ContentTransform(
+                    targetContentEnter = fadeIn(tween(170)) + scaleIn(tween(210), initialScale = 1.02f),
+                    initialContentExit = fadeOut(tween(110)),
+                    sizeTransform = null,
+                )
             },
             modifier = Modifier.fillMaxSize(),
             label = "hero-cover",
@@ -443,8 +447,11 @@ private fun HeroCard(
             targetState = song,
             contentKey = { "${it.source}-${it.id}" },
             transitionSpec = {
-                (fadeIn(tween(260)) + slideInHorizontally(tween(320)) { it / 8 }) togetherWith
-                    (fadeOut(tween(160)) + slideOutHorizontally(tween(220)) { -it / 10 })
+                ContentTransform(
+                    targetContentEnter = fadeIn(tween(130)) + slideInHorizontally(tween(160)) { it / 14 },
+                    initialContentExit = fadeOut(tween(90)) + slideOutHorizontally(tween(120)) { -it / 16 },
+                    sizeTransform = null,
+                )
             },
             modifier = Modifier.align(Alignment.BottomStart).padding(15.dp),
             label = "hero-text",
@@ -618,31 +625,33 @@ private fun PlaylistCard(
 @Composable
 private fun HomeSkeleton(wide: Boolean, modifier: Modifier = Modifier) {
     val c = yumiColors
-    Column(modifier.fillMaxWidth()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            repeat(if (wide) 4 else 2) {
+    Box(modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                repeat(if (wide) 4 else 2) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(150.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .yumiPanel(22.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            repeat(3) {
                 Box(
                     Modifier
-                        .weight(1f)
-                        .height(150.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .yumiPanel(22.dp)
-                        .shimmer(),
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp)
+                        .height(56.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .yumiPanel(16.dp, solid = c.surface),
                 )
             }
         }
-        Spacer(Modifier.height(16.dp))
-        repeat(3) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 6.dp)
-                    .height(56.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .yumiPanel(16.dp, solid = c.surface)
-                    .shimmer(),
-            )
-        }
+        // 整块骨架屏只跑一支流光动画，不再给每个占位卡片各开一条无限动画。
+        Box(Modifier.matchParentSize().shimmer())
     }
 }
 

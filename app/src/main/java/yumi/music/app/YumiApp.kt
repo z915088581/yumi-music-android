@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -326,12 +327,14 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                                 contentKey = { it },
                                 transitionSpec = {
                                     val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                                    (fadeIn(tween(220, delayMillis = 30)) +
-                                        slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it * dir / 10 } +
-                                        scaleIn(tween(320, easing = FastOutSlowInEasing), initialScale = 0.985f)) togetherWith
-                                        (fadeOut(tween(150)) +
-                                            slideOutHorizontally(tween(220, easing = FastOutLinearInEasing)) { -it * dir / 16 } +
-                                            scaleOut(tween(200), targetScale = 0.99f))
+                                    // 整页切换不做缩放（整屏缩放需要额外大图层，低端机容易掉帧），只保留轻量淡入位移。
+                                    ContentTransform(
+                                        targetContentEnter = fadeIn(tween(120)) +
+                                            slideInHorizontally(tween(150, easing = FastOutSlowInEasing)) { it * dir / 24 },
+                                        initialContentExit = fadeOut(tween(80)) +
+                                            slideOutHorizontally(tween(110, easing = FastOutLinearInEasing)) { -it * dir / 36 },
+                                        sizeTransform = null,
+                                    )
                                 },
                                 label = "tab-switch",
                             ) { currentTab ->
@@ -368,10 +371,10 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
             AnimatedVisibility(
                 visible = detail != null,
                 modifier = Modifier.windowInsetsPadding(contentInsets),
-                enter = slideInHorizontally(tween(360, easing = FastOutSlowInEasing)) { it / 3 } +
-                    fadeIn(tween(240)) + scaleIn(tween(360, easing = FastOutSlowInEasing), initialScale = 0.96f),
-                exit = slideOutHorizontally(tween(260, easing = FastOutLinearInEasing)) { it / 4 } +
-                    fadeOut(tween(180)) + scaleOut(tween(220), targetScale = 0.98f),
+                enter = slideInHorizontally(tween(190, easing = FastOutSlowInEasing)) { it / 6 } +
+                    fadeIn(tween(130)),
+                exit = slideOutHorizontally(tween(150, easing = FastOutLinearInEasing)) { it / 8 } +
+                    fadeOut(tween(100)),
             ) {
                 val d = detail
                 if (d != null) {
@@ -410,10 +413,10 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
             // 全屏播放页
             AnimatedVisibility(
                 visible = showPlayer,
-                enter = slideInVertically(tween(420, easing = FastOutSlowInEasing)) { it / 4 } +
-                    fadeIn(tween(260)) + scaleIn(tween(420, easing = FastOutSlowInEasing), initialScale = 0.96f),
-                exit = slideOutVertically(tween(300, easing = FastOutLinearInEasing)) { it / 4 } +
-                    fadeOut(tween(200)) + scaleOut(tween(260), targetScale = 0.97f),
+                enter = slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 6 } +
+                    fadeIn(tween(140)),
+                exit = slideOutVertically(tween(160, easing = FastOutLinearInEasing)) { it / 8 } +
+                    fadeOut(tween(110)),
             ) {
                 CompositionLocalProvider(LocalPlayerBackdrop provides contentBackdrop) {
                 PlayerScreen(
@@ -448,10 +451,10 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
 
             AnimatedVisibility(
                 visible = showTrash,
-                enter = slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it / 3 } +
-                    fadeIn(tween(220)) + scaleIn(tween(320, easing = FastOutSlowInEasing), initialScale = 0.97f),
-                exit = slideOutHorizontally(tween(240, easing = FastOutLinearInEasing)) { it / 4 } +
-                    fadeOut(tween(180)) + scaleOut(tween(220), targetScale = 0.98f),
+                enter = slideInHorizontally(tween(180, easing = FastOutSlowInEasing)) { it / 6 } +
+                    fadeIn(tween(120)),
+                exit = slideOutHorizontally(tween(140, easing = FastOutLinearInEasing)) { it / 8 } +
+                    fadeOut(tween(90)),
             ) {
                 TrashScreen(
                     state = trashState,

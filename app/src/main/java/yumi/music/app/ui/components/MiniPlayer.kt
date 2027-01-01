@@ -1,6 +1,7 @@
 package yumi.music.app.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
@@ -179,8 +180,11 @@ fun MiniPlayer(
                         targetState = song,
                         contentKey = { "${it.source}-${it.id}" },
                         transitionSpec = {
-                            (fadeIn(tween(200)) + slideInHorizontally(tween(260)) { it / 5 }) togetherWith
-                                (fadeOut(tween(130)) + slideOutHorizontally(tween(180)) { -it / 6 })
+                            ContentTransform(
+                                targetContentEnter = fadeIn(tween(120)) + slideInHorizontally(tween(150)) { it / 10 },
+                                initialContentExit = fadeOut(tween(80)) + slideOutHorizontally(tween(100)) { -it / 12 },
+                                sizeTransform = null,
+                            )
                         },
                         label = "mini-song",
                     ) { current ->

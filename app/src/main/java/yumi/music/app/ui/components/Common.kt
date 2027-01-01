@@ -1,6 +1,7 @@
 package yumi.music.app.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.togetherWith
@@ -128,7 +129,7 @@ fun CoverArt(
                 model = remember(url) {
                     ImageRequest.Builder(context)
                         .data(url)
-                        .crossfade(240)
+                        .crossfade(140)
                         .build()
                 },
                 contentDescription = null,
@@ -302,9 +303,11 @@ fun AnimatedPlayPauseIcon(
         targetState = playing,
         modifier = modifier,
         transitionSpec = {
-            (fadeIn(tween(150)) +
-                scaleIn(spring(dampingRatio = 0.52f, stiffness = 520f), initialScale = 0.55f)) togetherWith
-                (fadeOut(tween(110)) + scaleOut(tween(150), targetScale = 0.62f))
+            ContentTransform(
+                targetContentEnter = fadeIn(tween(130)) + scaleIn(tween(170), initialScale = 0.62f),
+                initialContentExit = fadeOut(tween(90)) + scaleOut(tween(120), targetScale = 0.68f),
+                sizeTransform = null,
+            )
         },
         label = "play-pause-icon",
     ) { isPlaying ->
@@ -340,8 +343,8 @@ fun FavoriteIconButton(
             return@LaunchedEffect
         }
         pop.snapTo(1f)
-        pop.animateTo(1.42f, tween(110, easing = FastOutSlowInEasing))
-        pop.animateTo(1f, spring(dampingRatio = 0.34f, stiffness = 460f))
+        pop.animateTo(1.34f, tween(90, easing = FastOutSlowInEasing))
+        pop.animateTo(1f, spring(dampingRatio = 0.58f, stiffness = 520f))
     }
     Box(modifier.graphicsLayer {
         scaleX = pop.value

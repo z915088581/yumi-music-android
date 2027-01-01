@@ -1651,7 +1651,7 @@ private fun Segmented(
         val slot = maxWidth / labels.size
         val offset by animateDpAsState(
             targetValue = slot * selected,
-            animationSpec = spring(dampingRatio = 0.76f, stiffness = 460f),
+            animationSpec = tween(150),
             label = "segIndicator",
         )
         Box(
@@ -1668,13 +1668,8 @@ private fun Segmented(
                 val active = index == selected
                 val textColor by animateColorAsState(
                     if (active) c.accentInk else c.textDim,
-                    tween(200),
+                    tween(130),
                     label = "segText",
-                )
-                val scale by animateFloatAsState(
-                    if (active) 1f else 0.94f,
-                    spring(dampingRatio = 0.6f, stiffness = 520f),
-                    label = "segScale",
                 )
                 Box(
                     modifier = Modifier
@@ -1693,10 +1688,6 @@ private fun Segmented(
                         text = label,
                         style = MaterialTheme.typography.labelLarge,
                         color = textColor,
-                        modifier = Modifier.graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                        },
                     )
                 }
             }

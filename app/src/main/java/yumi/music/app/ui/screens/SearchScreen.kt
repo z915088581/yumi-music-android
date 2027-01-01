@@ -2,6 +2,7 @@ package yumi.music.app.ui.screens
 
 import android.content.Intent
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
@@ -407,9 +408,14 @@ fun SearchScreen(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             transitionSpec = {
                 val dir = if (targetState > initialState) 1 else -1
-                (fadeIn(tween(220, delayMillis = 30)) +
-                    slideInHorizontally(tween(300)) { it * dir / 8 }) togetherWith
-                    (fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { -it * dir / 12 })
+                // 结果区高度随标签变化很大，关闭默认的尺寸过渡，避免整块列表逐帧重排。
+                ContentTransform(
+                    targetContentEnter = fadeIn(tween(110)) +
+                        slideInHorizontally(tween(140)) { it * dir / 24 },
+                    initialContentExit = fadeOut(tween(80)) +
+                        slideOutHorizontally(tween(100)) { -it * dir / 30 },
+                    sizeTransform = null,
+                )
             },
             label = "search-tab-content",
         ) { targetTab ->
@@ -592,18 +598,20 @@ fun SearchScreen(
 
 @Composable
 private fun SearchSkeleton(wide: Boolean, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth()) {
-        repeat(5) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = if (wide) 40.dp else 20.dp, vertical = 6.dp)
-                    .height(58.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(yumiColors.surface)
-                    .shimmer(),
-            )
+    Box(modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth()) {
+            repeat(5) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = if (wide) 40.dp else 20.dp, vertical = 6.dp)
+                        .height(58.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(yumiColors.surface),
+                )
+            }
         }
+        Box(Modifier.matchParentSize().shimmer())
     }
 }
 
