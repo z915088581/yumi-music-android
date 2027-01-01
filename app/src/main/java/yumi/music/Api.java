@@ -457,18 +457,46 @@ public class Api {
         return out;
     }
 
-    /** 歌单详情 -> 歌曲列表（官方直连优先） */
+    /**
+     * 歌单详情 -> 歌曲列表（官方直连优先）。
+     * 旧版 /api/playlist/detail 会直接返回完整 tracks；新版 /api/v6/playlist/detail
+     * 在未登录/风控下可能只给前 60 首或直接 -462，所以优先走旧接口，数量不足再用新版 trackIds 补齐。
+     */
     public static List<Song> getPlaylistDetail(final long id) throws Exception {
         return retryOnce(new java.util.concurrent.Callable<List<Song>>() {
             public List<Song> call() throws Exception {
+        List<Song> best = new ArrayList<Song>();
+        int expected = -1;
+        // 1) 旧版原生接口：未登录也能直接拿到完整 tracks（实测 200+ 首榜单一次返回）。
+        try {
+            String oldBody = Http.getOfficial(OFFICIAL + "/api/playlist/detail?id=" + id);
+            JSONObject oldRoot = new JSONObject(oldBody);
+            JSONObject oldPl = oldRoot.optJSONObject("result");
+            if (oldPl == null) oldPl = oldRoot.optJSONObject("playlist");
+            if (oldPl != null) {
+                expected = oldPl.optInt("trackCount", -1);
+                List<Song> oldList = parseSongs(oldPl.optJSONArray("tracks"));
+                if (!oldList.isEmpty()) best = oldList;
+            }
+        } catch (Exception e) { /* 继续尝试新版 */ }
+        // 旧接口已拿到超过 60 首就视为完整结果（歌单里已下架歌曲会让 trackCount 略大于实际可用数），
+        // 不要为了几首已下架曲目再等一次可能被风控拖慢的新版接口。
+        if (!best.isEmpty() && (expected <= 0 || best.size() >= expected || best.size() > 60)) return best;
+
+        // 2) 新版接口：tracks 不完整时按 trackIds 批量 song/detail 补全。
         try {
             String s = Http.getOfficial(OFFICIAL + "/api/v6/playlist/detail?id=" + id + "&n=1000");
             List<Song> list = parsePlaylistDetailSongs(s);
-            if (list.size() > 0) return list;
-        } catch (Exception e) { /* 回落代理 */ }
-        String u = OFFICIAL + "/api/v6/playlist/detail?id=" + id;
-        String t = httpGet(u);
-        return parsePlaylistDetailSongs(t);
+            if (list.size() > best.size()) best = list;
+        } catch (Exception e) { /* 回落旧接口结果或再试一次 */ }
+        if (!best.isEmpty() && (expected <= 0 || best.size() >= expected || best.size() > 60)) return best;
+        try {
+            String u = OFFICIAL + "/api/v6/playlist/detail?id=" + id;
+            String t = httpGet(u);
+            List<Song> list = parsePlaylistDetailSongs(t);
+            if (list.size() > best.size()) best = list;
+        } catch (Exception e) { /* 保留已有结果 */ }
+        return best;
             }
         });
     }
@@ -476,6 +504,7 @@ public class Api {
     private static List<Song> parsePlaylistDetailSongs(String t) throws Exception {
         JSONObject root = new JSONObject(t);
         JSONObject pl = root.optJSONObject("playlist");
+        if (pl == null) pl = root.optJSONObject("result");
         if (pl == null) return new ArrayList<Song>();
         JSONArray tracks = pl.optJSONArray("tracks");
         List<Song> base = tracks == null ? new ArrayList<Song>() : parseSongs(tracks);

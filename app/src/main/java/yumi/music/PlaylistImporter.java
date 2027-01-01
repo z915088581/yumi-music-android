@@ -105,10 +105,18 @@ public final class PlaylistImporter {
     private static String neteaseName(long id) {
         try {
             JSONObject root = new JSONObject(Http.getOfficial(
+                    Api.OFFICIAL + "/api/playlist/detail?id=" + id));
+            JSONObject pl = root.optJSONObject("result");
+            if (pl == null) pl = root.optJSONObject("playlist");
+            String n = pl == null ? "" : pl.optString("name", "");
+            if (n.length() > 0) return cleanName(n);
+        } catch (Throwable ignored) { }
+        try {
+            JSONObject root = new JSONObject(Http.getOfficial(
                     Api.OFFICIAL + "/api/v6/playlist/detail?id=" + id + "&n=1"));
             JSONObject pl = root.optJSONObject("playlist");
             String n = pl == null ? "" : pl.optString("name", "");
-            return n.length() == 0 ? "网易云歌单 " + id : n;
+            return n.length() == 0 ? "网易云歌单 " + id : cleanName(n);
         } catch (Throwable t) {
             return "网易云歌单 " + id;
         }

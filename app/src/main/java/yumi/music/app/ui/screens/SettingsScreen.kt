@@ -744,6 +744,9 @@ fun SteeringPanel() {
                     shrinkTowards = Alignment.Top,
                 ),
             ) {
+                // AnimatedVisibility 自身不会像 Column 一样纵向排布多个子项；
+                // 必须整体包一层 Column，否则展开后的所有内容会叠在同一位置。
+                Column(Modifier.fillMaxWidth()) {
             Spacer(Modifier.height(16.dp))
             Text(
                 text = "协议",
@@ -860,6 +863,7 @@ fun SteeringPanel() {
             TipRow("车机 F1–F10", "加装方控、老车机常见。F1 上一首、F2 播放暂停、F3 下一首、F4/F5 音量。")
             TipRow("未知键", "记录时显示「未知键」也能绑定，右侧数字就是原始 keyCode，可对照车机协议。")
             TipRow("生效范围", "方控接管在应用前台最可靠；切到后台后，标准媒体键仍由系统 MediaSession 处理。")
+                }
             }
         }
     }
