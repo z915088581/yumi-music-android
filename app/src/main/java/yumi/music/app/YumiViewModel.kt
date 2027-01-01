@@ -243,6 +243,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     private var cloudSyncJob: Job? = null
     private val cloudSyncMutex = Mutex()
     private var lastCloudSyncWarnAt = 0L
+    private var lastCloudPullWarnAt = 0L
     private var cloudPullJob: Job? = null
     private var cloudAvatarJob: Job? = null
 
@@ -419,7 +420,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     private fun pullCloudIfPossible() {
         val id = _account.value.id
         if (!_account.value.loggedIn || id.isBlank()) return
-        // 头像走 YUMI 云备份的独立云资料通道，不等待慢速 JSON 桶，也不依赖会话密码。
+        // 头像走 YUMI 云备份的独立云资料通道，不等待主快照，也不依赖会话密码。
         syncCloudAvatar(id)
         if (cloudSessionPwd.isBlank()) return
         val pwd = cloudSessionPwd
@@ -427,16 +428,34 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         cloudPullJob?.cancel()
         cloudPullJob = viewModelScope.launch {
             val ctx = getApplication<Application>()
+            // 拉取用只读 pull：不再走 login，避免登录设备绑定把整份旧 root 回写云端。
             val result = withContext(Dispatchers.IO) {
-                runCatching { CloudAccount.login(ctx, id, pwd) }.getOrNull()
+                runCatching { CloudAccount.pull(id, pwd) }.getOrNull()
             }
-            if (result == null || !result.isOk || result.account == null) return@launch
+            if (result == null || !result.isOk || result.account == null) {
+                val now = System.currentTimeMillis()
+                if (result != null && now - lastCloudPullWarnAt > 20000L) {
+                    lastCloudPullWarnAt = now
+                    val msg = when (result.status) {
+                        CloudAccount.BAD_PASSWORD -> "拉取云端失败：密码校验未通过，请重新登录"
+                        CloudAccount.NO_ACCOUNT -> "拉取云端失败：云端找不到这个账号"
+                        else -> "拉取云端失败：云服务连接异常，稍后会自动重试"
+                    }
+                    _messages.tryEmit(msg)
+                }
+                return@launch
+            }
             val merged = withContext(Dispatchers.IO) {
                 CloudAccount.mergeSnapshots(ScopedLibraryData.read(ctx, id), result.account)
             }
             val needPushProfile = listOf("nick", "avatar", "phone", "bio", "region", "prefs").any {
                 merged.optString(it, "") != result.account.optString(it, "")
             }
+            // 本机有云端没有的收藏/歌单/最近播放（例如此前推送失败、或云端被旧快照覆盖）时，
+            // 拉取合并后自动补推一次，把云端修复成最新并集，不能只合并到本机就结束。
+            val needPushLibrary = !CloudAccount.sameFavContent(merged, result.account) ||
+                !CloudAccount.sameRecentContent(merged, result.account) ||
+                !CloudAccount.samePlaylistContent(merged, result.account)
             if (generation != libraryGeneration) return@launch
             withContext(Dispatchers.IO) { ScopedLibraryData.apply(ctx, id, merged) }
             refreshLibrary()
@@ -444,8 +463,8 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             if (_account.value.id == id) {
                 _account.value = readAccountState().copy(message = _account.value.message)
             }
-            // 上次云端写入失败（如头像上传时存储节点不可用）时，拉到新入口后自动补推。
-            if (needPushProfile) scheduleCloudSync(800L)
+            // 上次云端写入失败（如头像上传时存储节点不可用）或云端快照落后时，拉到新入口后自动补推。
+            if (needPushProfile || needPushLibrary) scheduleCloudSync(800L)
         }
     }
 

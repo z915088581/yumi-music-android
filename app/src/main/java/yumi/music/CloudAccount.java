@@ -300,46 +300,42 @@ public class CloudAccount {
     }
 
     private static JSONObject readViaMiyo(int timeoutMs) throws Exception {
-        String raw = timeoutMs > 0
-                ? Http.getStringFast(withTs(MIYO_READ_URL), timeoutMs)
-                : Http.getString(withTs(MIYO_READ_URL));
+        int budget = timeoutMs > 0 ? timeoutMs : 25000;
+        String raw = Http.getStringFastGzip(withTs(MIYO_READ_URL), budget);
         JSONObject feedRoot = new JSONObject(raw);
         JSONArray feed = feedRoot.optJSONArray("feed");
         if (feed == null) throw new Exception("miyo feed missing");
-        // v436：不再只赌最新一条。上传超时可能留下半截/损坏的帖，
-        // 依次回退到更旧的备份，避免一次坏帖就让整个云同步失败。
-        long beforeTs = Long.MAX_VALUE;
+        // v438：不能按“最新帖子时间”选快照。旧设备登录/本地重建可能把一份旧快照复制成新帖，
+        // 它的帖子时间最新但账号数据更旧；必须按账号 updated 选数据最新的快照，帖子时间只做平手兜底。
+        JSONObject best = null;
+        long bestDataTs = Long.MIN_VALUE;
+        int bestCount = -1;
+        long bestPostTs = -1L;
         Exception last = null;
-        for (int attempt = 0; attempt < feed.length(); attempt++) {
-            String bestImage = null;
-            long bestTs = -1;
-            for (int i = 0; i < feed.length(); i++) {
-                JSONObject post = feed.optJSONObject(i);
-                if (post == null || !MIYO_UID.equals(post.optString("uid"))) continue;
-                String image = post.optString("image", "");
-                if (!image.startsWith(MIYO_IMAGE_PREFIX)) continue;
-                long ts = post.optLong("ts", 0);
-                if (ts >= beforeTs) continue;
-                if (ts > bestTs) { bestTs = ts; bestImage = image; }
-            }
-            if (bestImage == null) break;
-            try {
-                String svgB64 = bestImage.substring(MIYO_IMAGE_PREFIX.length());
-                String svg = new String(Base64.decode(svgB64, Base64.NO_WRAP), "UTF-8");
-                int start = svg.indexOf("<!--");
-                int end = svg.indexOf("-->", start + 4);
-                if (start < 0 || end < 0) throw new Exception("miyo svg payload missing");
-                String payload = svg.substring(start + 4, end)
-                        .replace("\n", "").replace("\r", "").trim();
-                JSONObject root = extractObject(new String(
-                        Base64.decode(payload, Base64.NO_WRAP), "UTF-8"));
-                if (root != null && hasAccounts(root)) return root;
+        for (int i = 0; i < feed.length(); i++) {
+            JSONObject post = feed.optJSONObject(i);
+            if (post == null || !MIYO_UID.equals(post.optString("uid", ""))) continue;
+            String image = post.optString("image", "");
+            if (!image.startsWith(MIYO_IMAGE_PREFIX)) continue;
+            JSONObject root = decodeMiyoAccountPost(post);
+            if (root == null) {
                 last = new Exception("miyo root bad json");
-            } catch (Exception e) {
-                last = e;
+                continue;
             }
-            beforeTs = bestTs;
+            long dataTs = rootUpdated(root);
+            int count = accounts(root).length();
+            long postTs = post.optLong("ts", 0L);
+            if (best == null
+                    || dataTs > bestDataTs
+                    || (dataTs == bestDataTs && (count > bestCount
+                    || (count == bestCount && postTs > bestPostTs)))) {
+                best = root;
+                bestDataTs = dataTs;
+                bestCount = count;
+                bestPostTs = postTs;
+            }
         }
+        if (best != null && hasAccounts(best)) return best;
         throw last != null ? last : new Exception("miyo 云备份帖不存在");
     }
 
@@ -499,27 +495,22 @@ public class CloudAccount {
         }
     }
 
-    /** 读取桶 root：并行读取所有入口，选账号数据最新的一份，避免读到旧镜像。 */
+    /** 读取云端唯一有效主桶（MIYO 云备份帖），按账号数据时间选最新快照；失败直接报错，不退回过期旧桶。 */
     private static JSONObject readRoot() throws Exception {
-        Exception httpError = null;
-        JSONObject root = null;
-        try {
-            // 推送前只认 MIYO 主桶：旧镜像已停在 12-16 且读取要 10~25 秒，
-            // 每次都等它们会把一次收藏同步拖到半分钟，用户连点收藏时任务反复被取消，看起来就是不同步。
-            if (MIYO_READ_URL.startsWith("http")) {
-                try {
-                    JSONObject m = readViaMiyo(20000);
-                    if (m != null && hasAccounts(m)) root = m;
-                } catch (Exception e) {
-                    YLog.log("cloud miyo read failed: " + e.getClass().getSimpleName());
-                }
+        Exception last = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                JSONObject m = readViaMiyo(attempt == 0 ? 25000 : 30000);
+                if (m != null && hasAccounts(m)) return prepareRoot(m, null);
+            } catch (Exception e) {
+                last = e;
+                YLog.log("cloud miyo read failed(" + (attempt + 1) + "/2): " + e.getClass().getSimpleName());
             }
-            if (root == null) root = readRootParallel();
-        } catch (Exception e) {
-            httpError = e;
-            YLog.log("cloud read failed: " + e.getClass().getSimpleName());
+            if (attempt == 0) {
+                try { Thread.sleep(500L); } catch (InterruptedException ignored) { }
+            }
         }
-        return prepareRoot(root, httpError);
+        return prepareRoot(null, last);
     }
 
     private static long rootUpdated(JSONObject root) {
@@ -540,15 +531,7 @@ public class CloudAccount {
      * 旧版串行兜底在弱网下要等 4 个超时叠满（30 秒+），这里总预算 8 秒。
      */
     private static JSONObject readRootFast() throws Exception {
-        Exception httpError = null;
-        JSONObject root = null;
-        try {
-            root = readRootParallel();
-        } catch (Exception e) {
-            httpError = e;
-            YLog.log("cloud fast read failed: " + e.getClass().getSimpleName());
-        }
-        return prepareRoot(root, httpError);
+        return readRoot();
     }
 
     /** 云桶响应慢且偶发 503：GET 放宽超时并重试，避免读不到最新桶就退回旧镜像。 */
@@ -652,17 +635,8 @@ public class CloudAccount {
         return root;
     }
 
-    /** 读取结果收口：空账号表用本机备份恢复，缺失账号用上一次好备份补齐。 */
+    /** 读取结果收口：缺失账号用上一次好备份补齐；读取失败直接上报，绝不用本机旧备份反向覆盖云端。 */
     private static JSONObject prepareRoot(JSONObject root, Exception httpError) throws Exception {
-        if (root == null && hasAccounts(loadLocalBackup())) {
-            root = loadLocalBackup();
-            try {
-                writeRoot(root);
-                YLog.log("cloud miyo 无备份帖，已用本机账号重建");
-            } catch (Throwable t) {
-                YLog.log("cloud miyo 重建失败 " + t.getClass().getSimpleName());
-            }
-        }
         if (root == null) throw httpError != null ? httpError : new Exception("cloud read failed");
         if (hasAccounts(root)) {
             // v387：先用“上一次好备份”补齐缺失账号再落新备份。
@@ -695,57 +669,43 @@ public class CloudAccount {
     }
 
     /** 写回云端；优先 HTTPS JSON，失败再切 API，HTTP 只作最后兜底。云快照本身已用密码派生的 AES 加密。 */
-    /** 写 MIYO 前先并一次云端最新账号，防止本机读到的是容量小的旧 JSON 桶而漏掉新注册账号。 */
-    private static void mergeLatestMiyoAccounts(JSONObject root) {
-        try {
-            JSONObject latest = readViaMiyo(20000);
-            if (latest == null || !hasAccounts(latest)) return;
-            JSONObject dst = accounts(root);
-            JSONObject src = accounts(latest);
-            int added = 0;
-            Iterator<String> keys = src.keys();
-            while (keys.hasNext()) {
-                String k = keys.next();
-                if (!dst.has(k)) {
-                    dst.put(k, src.opt(k));
-                    added++;
-                }
+    /** 写 MIYO 前必须成功读到云端最新快照，并补齐缺失账号/用更新时间更新的账号，避免用旧根覆盖云端。 */
+    private static void mergeLatestMiyoAccounts(JSONObject root) throws Exception {
+        JSONObject latest = readViaMiyo(25000);
+        if (latest == null || !hasAccounts(latest)) throw new Exception("cloud latest unavailable");
+        JSONObject dst = accounts(root);
+        JSONObject src = accounts(latest);
+        int added = 0;
+        int refreshed = 0;
+        Iterator<String> keys = src.keys();
+        while (keys.hasNext()) {
+            String k = keys.next();
+            JSONObject sa = src.optJSONObject(k);
+            JSONObject da = dst.optJSONObject(k);
+            if (da == null && sa != null) {
+                dst.put(k, new JSONObject(sa.toString()));
+                added++;
+            } else if (da != null && sa != null && sa.optLong("updated", 0L) > da.optLong("updated", 0L)) {
+                dst.put(k, new JSONObject(sa.toString()));
+                refreshed++;
             }
-            mergeMissing(root, latest, "phones");
-            mergeMissing(root, latest, "deviceCodes");
-            root.put("accounts", dst);
-            if (added > 0) YLog.log("cloud merge: 写入前补齐 " + added + " 个云端新账号");
-        } catch (Throwable ignored) { }
+        }
+        mergeMissing(root, latest, "phones");
+        mergeMissing(root, latest, "deviceCodes");
+        root.put("accounts", dst);
+        if (added > 0 || refreshed > 0) {
+            YLog.log("cloud merge: 写入前补齐 " + added + " 个账号，更新 " + refreshed + " 个较新账号");
+        }
     }
 
     private static void writeRoot(JSONObject root) throws Exception {
         JSONObject safe = guardRootForWrite(root);
         mergeLatestMiyoAccounts(safe);
         saveLocalBackup(safe);
-        Exception httpError = null;
-        if (MIYO_WRITE_URL.startsWith("http")) {
-            try {
-                writeViaMiyo(safe);
-                saveLocalBackup(safe);
-                return;
-            } catch (Exception e) {
-                httpError = e;
-                YLog.log("cloud miyo write failed: " + e.getClass().getSimpleName());
-            }
-        }
-        // 先写容量更大的 Extendsclass，再写 pandakit；两头都写成功时任意入口读取都不会落后。
-        String[] writeUrls = {READ_URL_ALT, WRITE_URL, READ_URL_ALT_OLD};
-        for (String url : writeUrls) {
-            try {
-                cloudPut(url, safe.toString());
-                saveLocalBackup(safe);
-                return;
-            } catch (Exception e) {
-                if (httpError == null) httpError = e;
-                YLog.log("cloud json write failed: " + e.getClass().getSimpleName());
-            }
-        }
-        if (httpError != null) throw httpError;
+        if (!MIYO_WRITE_URL.startsWith("http")) throw new Exception("cloud write endpoint missing");
+        // 只写 MIYO 主桶：旧 JSON 桶已经停更，写过去会造成“本机以为成功、其它设备永远读不到”的分裂状态。
+        writeViaMiyo(safe);
+        saveLocalBackup(safe);
     }
 
     private static JSONObject extractObject(String raw) {
@@ -1706,7 +1666,7 @@ public class CloudAccount {
         Result r = new Result();
         try {
             String raw = idOrPhone == null ? "" : idOrPhone.trim();
-            JSONObject root = readRootFast();
+            JSONObject root = readRoot();
             JSONObject all = accounts(root);
             String uid;
             boolean byPhone = raw.matches("\\d{11}");
@@ -1749,17 +1709,9 @@ public class CloudAccount {
             String nick = data.optString("nick", "");
             if (nick.length() == 0) nick = a.optString("nickPub", uid);
             data.put("nick", nick);
-            // 登录过就记下本机指纹，之后这台设备可以在“账号中心 → 找回”里重置密码。
-            // 已绑定过的设备不再为一次登录额外上传整份云 root，否则登录要多等一次 400KB 写入。
-            try {
-                if (!deviceKnown(ctx, a, uid)) {
-                    touchDevice(a, deviceKey(ctx));
-                    bindDeviceCode(root, deviceRecoveryCode(ctx), deviceKey(ctx), uid);
-                    all.put(key(uid), a);
-                    root.put("accounts", all);
-                    writeRoot(root);
-                }
-            } catch (Throwable ignored) { }
+            // 登录是只读操作：以前未绑定设备会在这里把整份 root 回写云端，
+            // 若读到的快照不是最新就会把旧快照复制成新帖，反而遮住其它设备刚同步的数据。
+            // 设备找回功能已停用，不再在登录时写云。
             r.status = OK;
             r.id = uid;
             r.nick = nick;
@@ -2093,6 +2045,33 @@ public class CloudAccount {
     public static boolean sameRecentContent(JSONObject a, JSONObject b) {
         if (a == null || b == null) return a == b;
         return keysOf(a.optString("recent", "")).equals(keysOf(b.optString("recent", "")));
+    }
+
+    private static String sortedKeysOf(String raw) {
+        java.util.TreeSet<String> sorted = new java.util.TreeSet<String>(keysOf(raw));
+        return sorted.toString();
+    }
+
+    /** 歌单名、每个歌单内歌曲集合（按跨源身份）一致时返回 true。 */
+    public static boolean samePlaylistContent(JSONObject a, JSONObject b) {
+        if (a == null || b == null) return a == b;
+        try {
+            java.util.TreeSet<String> an = new java.util.TreeSet<String>(splitNames(a.optString("playlists", "")));
+            java.util.TreeSet<String> bn = new java.util.TreeSet<String>(splitNames(b.optString("playlists", "")));
+            if (!an.equals(bn)) return false;
+            JSONObject ad = parseObject(a.optString("plData", "{}"));
+            JSONObject bd = parseObject(b.optString("plData", "{}"));
+            for (String n : an) {
+                JSONArray aa = ad.optJSONArray(n);
+                JSONArray ba = bd.optJSONArray(n);
+                String ak = sortedKeysOf(aa == null ? "[]" : aa.toString());
+                String bk = sortedKeysOf(ba == null ? "[]" : ba.toString());
+                if (!ak.equals(bk)) return false;
+            }
+            return true;
+        } catch (Throwable t) {
+            return a.toString().equals(b.toString());
+        }
     }
 
     /** 最近播放按歌曲 id 并集去重，按播放时间倒序，最多 50 首。 */

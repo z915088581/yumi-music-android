@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.zip.GZIPInputStream;
 
 /** 使用平台 HTTPS，避免业务调用覆盖系统的证书或主机名校验。 */
 public class Http {
@@ -90,6 +91,12 @@ public class Http {
                 timeoutMs, timeoutMs);
     }
 
+    /** 云备份 feed 较大：请求 gzip 并解压，移动网络下可少传约三分之一体积。 */
+    public static String getStringFastGzip(String urlStr, int timeoutMs) throws Exception {
+        return requestOnce(urlStr, "GET", null, false, null,
+                timeoutMs, timeoutMs, false, true);
+    }
+
     /** 通用请求：失败自动重试一次（车机 WiFi 弱/首次握手慢时，重试能救回大半请求） */
     private static String request(String urlStr, String method, String body, boolean official)
             throws Exception {
@@ -126,12 +133,18 @@ public class Http {
 
     private static String requestOnce(String urlStr, String method, String body, boolean official,
                                       String referer, int connectMs, int readMs) throws Exception {
-        return requestOnce(urlStr, method, body, official, referer, connectMs, readMs, false);
+        return requestOnce(urlStr, method, body, official, referer, connectMs, readMs, false, false);
     }
 
     private static String requestOnce(String urlStr, String method, String body, boolean official,
                                       String referer, int connectMs, int readMs, boolean gateway)
             throws Exception {
+        return requestOnce(urlStr, method, body, official, referer, connectMs, readMs, gateway, false);
+    }
+
+    private static String requestOnce(String urlStr, String method, String body, boolean official,
+                                      String referer, int connectMs, int readMs, boolean gateway,
+                                      boolean gzip) throws Exception {
         Transport.Configure prepare = (c, original) -> {
             c.setConnectTimeout(connectMs);
             c.setReadTimeout(readMs);
@@ -140,6 +153,7 @@ public class Http {
             c.setRequestProperty("User-Agent", UA);
             c.setRequestProperty("Cache-Control", "no-cache, no-store, must-revalidate");
             c.setRequestProperty("Pragma", "no-cache");
+            if (gzip) c.setRequestProperty("Accept-Encoding", "gzip");
             if (original && referer != null && !referer.isEmpty()) c.setRequestProperty("Referer", referer);
             if (original && official) {
                 c.setRequestProperty("Referer", "https://music.163.com/");
@@ -166,10 +180,16 @@ public class Http {
             int status = conn.getResponseCode();
             if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            try (InputStream is = conn.getInputStream()) {
-                byte[] buf = new byte[4096];
+            String encoding = conn.getContentEncoding();
+            InputStream raw = conn.getInputStream();
+            InputStream is = raw;
+            if (encoding != null && encoding.toLowerCase().contains("gzip")) {
+                is = new GZIPInputStream(raw);
+            }
+            try (InputStream in = is) {
+                byte[] buf = new byte[8192];
                 int n;
-                while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
+                while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
             }
             return new String(bos.toByteArray(), "UTF-8");
         } finally {
