@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
@@ -43,6 +44,7 @@ import yumi.music.app.TrashUiState
 import yumi.music.app.data.TrashPlaylistInfo
 import yumi.music.app.data.TrashSongInfo
 import yumi.music.app.design.liquidClickable
+import yumi.music.app.design.revealOnEnter
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
 import yumi.music.app.ui.components.CoverArt
@@ -78,7 +80,10 @@ fun TrashScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.revealOnEnter(index = 0, initialScale = 0.98f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Box(
                         Modifier
                             .size(42.dp)
@@ -116,6 +121,7 @@ fun TrashScreen(
                     EmptyState(
                         title = "回收站是空的",
                         subtitle = "删除的歌单或从歌单移除的歌曲会先来到这里，可随时找回",
+                        modifier = Modifier.revealOnEnter(index = 1, initialScale = 0.98f),
                     )
                 }
             }
@@ -126,12 +132,18 @@ fun TrashScreen(
                         "已删除歌单 · ${state.playlists.size}",
                         style = MaterialTheme.typography.labelLarge,
                         color = c.textDim,
-                        modifier = Modifier.padding(top = 6.dp, start = 4.dp),
+                        modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+                            .revealOnEnter(index = 1, offsetY = 8.dp),
                     )
                 }
-                items(state.playlists, key = { it.id }) { item ->
+                itemsIndexed(state.playlists, key = { _, it -> it.id }) { index, item ->
                     TrashPlaylistCard(
                         item,
+                        modifier = Modifier.animateItem().revealOnEnter(
+                            index = index + 2,
+                            offsetY = 8.dp,
+                            initialScale = 0.98f,
+                        ),
                         onRestore = { onRestorePlaylist(item.id) },
                         onPurge = { pendingPurge = item.id to ("歌单「${item.name.ifBlank { "未命名歌单" }}」") },
                     )
@@ -144,12 +156,18 @@ fun TrashScreen(
                         "已删除歌曲 · ${state.songs.size}",
                         style = MaterialTheme.typography.labelLarge,
                         color = c.textDim,
-                        modifier = Modifier.padding(top = 6.dp, start = 4.dp),
+                        modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+                            .revealOnEnter(index = 1, offsetY = 8.dp),
                     )
                 }
-                items(state.songs, key = { it.id }) { item ->
+                itemsIndexed(state.songs, key = { _, it -> it.id }) { index, item ->
                     TrashSongCard(
                         item,
+                        modifier = Modifier.animateItem().revealOnEnter(
+                            index = index + 2,
+                            offsetY = 8.dp,
+                            initialScale = 0.98f,
+                        ),
                         onRestore = { onRestoreSong(item.id) },
                         onPurge = { pendingPurge = item.id to ("歌曲「${item.song.name.ifBlank { "未知曲目" }}」") },
                     )
@@ -239,10 +257,11 @@ private fun TrashPlaylistCard(
     item: TrashPlaylistInfo,
     onRestore: () -> Unit,
     onPurge: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val c = yumiColors
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .yumiPanel(18.dp, solid = c.surface)
             .border(1.dp, c.hairline, RoundedCornerShape(18.dp))
@@ -289,10 +308,11 @@ private fun TrashSongCard(
     item: TrashSongInfo,
     onRestore: () -> Unit,
     onPurge: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val c = yumiColors
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .yumiPanel(18.dp, solid = c.surface)
             .border(1.dp, c.hairline, RoundedCornerShape(18.dp))

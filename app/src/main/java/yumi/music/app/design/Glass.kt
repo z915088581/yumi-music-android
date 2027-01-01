@@ -330,6 +330,25 @@ fun Modifier.yumiPanel(
 }
 
 /**
+ * 底部弹层的通透玻璃面板：与播放页音效/队列弹层保持同一套折射、模糊与浅色液态填充。
+ * 非玻璃主题下退回实色面板，避免透明底看不清。
+ */
+@Composable
+fun Modifier.glassSheetSurface(
+    radius: Dp = 30.dp,
+    tint: Color = Color.Transparent,
+): Modifier {
+    val c = yumiColors
+    if (!LocalGlassEnabled.current) return this.background(c.surface)
+    val ambient = if (tint == Color.Transparent) c.accent.copy(alpha = 0.85f) else tint
+    return this
+        .liquidGlass(c.isDark, radius, 1.1f, ambient)
+        .background(
+            if (c.isDark) c.surface.copy(alpha = 0.46f) else Color.White.copy(alpha = 0.58f),
+        )
+}
+
+/**
  * 玻璃 + 弹簧点击的手感组合：按下内缩、表面泛白，松开回弹。
  * 页面里的玻璃按钮 / 卡片直接用它，就不需要再单独写 clickable。
  */

@@ -46,7 +46,7 @@ fun YumiDialog(
         val anim = remember { Animatable(if (reduce || fullscreen) 1f else 0f) }
         LaunchedEffect(Unit) {
             if (anim.value < 1f) {
-                anim.animateTo(1f, tween(150, easing = FastOutSlowInEasing))
+                anim.animateTo(1f, tween(170, easing = FastOutSlowInEasing))
             }
         }
         androidx.compose.foundation.layout.Box(
@@ -54,10 +54,10 @@ fun YumiDialog(
                 val p = anim.value.coerceIn(0f, 1f)
                 alpha = p
                 if (!fullscreen) {
-                    val s = 0.94f + 0.06f * p
+                    val s = 0.93f + 0.07f * p
                     scaleX = s
                     scaleY = s
-                    translationY = (1f - p) * 10.dp.toPx()
+                    translationY = (1f - p) * 12.dp.toPx()
                 }
             },
         ) {
@@ -76,16 +76,17 @@ fun Modifier.revealOnEnter(
     offsetY: Dp = 16.dp,
     delayStepMs: Long = 16L,
     initialScale: Float = 1f,
+    key: Any? = null,
 ): Modifier {
     // 只让列表最前面的少量条目入场，滚动时新回收重用的条目直接显示最终状态，
-    // 避免快速滑动时整屏都在跑弹簧动画造成掉帧。
-    if (index > 2) return this
+    // 避免快速滑动时整屏都在跑弹簧动画造成掉帧。key 变化（如切换分栏）时重新入场。
+    if (index > 5) return this
     val reduce = rememberReduceMotion()
     if (reduce) return this
-    val anim = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
+    val anim = remember(key) { Animatable(0f) }
+    LaunchedEffect(key) {
         if (index > 0) delay(index * delayStepMs)
-        anim.animateTo(1f, tween(130, easing = FastOutSlowInEasing))
+        anim.animateTo(1f, tween(120, easing = FastOutSlowInEasing))
     }
     return this.graphicsLayer {
         val p = anim.value.coerceIn(0f, 1f)

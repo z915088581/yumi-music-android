@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -77,6 +78,8 @@ import kotlinx.coroutines.launch
 import yumi.music.BuildConfig
 import yumi.music.EffectPresets
 import yumi.music.app.data.SourceOption
+import yumi.music.app.design.LocalGlassEnabled
+import yumi.music.app.design.glassSheetSurface
 import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.revealOnEnter
 import yumi.music.app.design.themeAccents
@@ -311,16 +314,19 @@ fun StudioScreen(
     }
 
     if (effectSheet) {
+        val glassSheet = LocalGlassEnabled.current
         ModalBottomSheet(
             onDismissRequest = { effectSheet = false },
             sheetState = effectSheetState,
-            containerColor = c.surface,
+            containerColor = if (glassSheet) Color.Transparent else c.surface,
             contentColor = c.text,
         ) {
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .glassSheetSurface(30.dp)
                     .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
                     .padding(horizontal = 20.dp)
                     .padding(top = 16.dp, bottom = 28.dp),
             ) {

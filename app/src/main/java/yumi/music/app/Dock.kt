@@ -150,7 +150,12 @@ internal fun DockPickerDialog(
                     Modifier
                         .clip(RoundedCornerShape(50))
                         .border(1.dp, c.hairline, RoundedCornerShape(50))
-                        .clickable(onClick = onDismiss)
+                        .liquidClickable(
+                            onClick = onDismiss,
+                            pressedScale = 0.93f,
+                            glow = 0.06f,
+                            radius = 50.dp,
+                        )
                         .padding(horizontal = 12.dp, vertical = 7.dp),
                 ) {
                     Text("关闭", style = MaterialTheme.typography.labelMedium, color = c.textDim)
@@ -166,13 +171,29 @@ internal fun DockPickerDialog(
                     ) {
                         row.forEach { style ->
                             val selected = style == current
+                            val cardBorder by animateColorAsState(
+                                if (selected) c.accent else c.hairline,
+                                tween(170),
+                                label = "dockPickBorder",
+                            )
+                            val cardBg by animateColorAsState(
+                                if (selected) c.accent.copy(alpha = 0.10f) else Color.Transparent,
+                                tween(170),
+                                label = "dockPickBg",
+                            )
+                            val labelTint by animateColorAsState(
+                                if (selected) c.accent else c.textDim,
+                                tween(170),
+                                label = "dockPickLabel",
+                            )
                             Column(
                                 Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(14.dp))
+                                    .background(cardBg)
                                     .border(
                                         1.5.dp,
-                                        if (selected) c.accent else c.hairline,
+                                        cardBorder,
                                         RoundedCornerShape(14.dp),
                                     )
                                     .liquidClickable(
@@ -194,7 +215,12 @@ internal fun DockPickerDialog(
                                             .height(96.dp)
                                             .clip(RoundedCornerShape(8.dp)),
                                     )
-                                    if (selected) {
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = selected,
+                                        enter = fadeIn(tween(140)) + scaleIn(tween(170), initialScale = 0.6f),
+                                        exit = fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.7f),
+                                        modifier = Modifier.align(Alignment.TopStart),
+                                    ) {
                                         Text(
                                             "已选",
                                             style = MaterialTheme.typography.labelSmall.copy(
@@ -203,7 +229,6 @@ internal fun DockPickerDialog(
                                             ),
                                             color = c.accentInk,
                                             modifier = Modifier
-                                                .align(Alignment.TopStart)
                                                 .padding(3.dp)
                                                 .clip(RoundedCornerShape(5.dp))
                                                 .background(c.accent)
@@ -215,7 +240,7 @@ internal fun DockPickerDialog(
                                 Text(
                                     style.label,
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    color = if (selected) c.accent else c.textDim,
+                                    color = labelTint,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )

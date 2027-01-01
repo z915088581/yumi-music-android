@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * 触感动效（Motion）。
@@ -66,11 +67,13 @@ fun rememberReduceMotion(): Boolean {
 fun rememberPressSource(): MutableInteractionSource = remember { MutableInteractionSource() }
 
 /**
- * 点击确认后的动效。`pulse` 每加一次代表一次真实 onClick；
- * 滚动、拖拽、长按都不会增加 pulse，所以不会闪。
+ * 点击确认后的动效。
+ * - 按住超过 48ms 才慢慢浮起玻璃高光与浅描边，快速滑动列表不会闪；
+ * - 点击确认后 85ms 果冻回弹，并从按压点扩散一圈通透的玻璃涟漪；
+ * - 所有动画值只在绘制层读取，不触发重组，也不创建逐帧子图层。
  *
  * @param pressedScale 兼容旧调用点，用 1 - 这个值推导下压深度，限制在 4%–10%。
- * @param glow 主题色光晕浓度；0 表示只要形变不要颜色。
+ * @param glow 主题色/玻璃高光浓度；0 表示只保留基础通透反馈。
  */
 @Composable
 fun Modifier.pressScale(
@@ -85,10 +88,14 @@ fun Modifier.pressScale(
     val c = yumiColors
     val pressed by source.collectIsPressedAsState()
     val depth = (1f - pressedScale).coerceIn(0.04f, 0.10f)
-    val effectiveGlow = if (glow <= 0f) 0f else maxOf(glow, 0.10f)
+    val baseGlow = if (glow <= 0f) 0.05f else glow.coerceIn(0.05f, 0.16f)
+    // 列表行只用较淡的玻璃反馈，避免长列表出现大片亮斑
+    val strength = if (fillEnabled) 1f else 0.42f
+    val showAmount = (baseGlow / 0.06f).coerceIn(0.7f, 1.6f) * strength
+
     val bounce = remember { Animatable(0f) }
-    // 选框：按下时从控件内部向外展开到边缘，松手再收回
-    val frame = remember { Animatable(0f) }
+    val hold = remember { Animatable(0f) }
+    val ripple = remember { Animatable(0f) }
     var pressPoint by remember { mutableStateOf<Offset?>(null) }
 
     LaunchedEffect(source) {
@@ -103,62 +110,95 @@ fun Modifier.pressScale(
     LaunchedEffect(pulse) {
         if (pulse == 0 || reduce) return@LaunchedEffect
         bounce.snapTo(0f)
-        bounce.animateTo(1f, tween(90, easing = FastOutSlowInEasing))
+        ripple.snapTo(0f)
+        launch {
+            ripple.animateTo(1f, tween(360, easing = FastOutSlowInEasing))
+        }
+        bounce.animateTo(1f, tween(85, easing = FastOutSlowInEasing))
         bounce.animateTo(
             targetValue = 0f,
-            animationSpec = spring(dampingRatio = 0.32f, stiffness = 460f),
+            animationSpec = spring(dampingRatio = 0.34f, stiffness = 440f),
         )
     }
 
     LaunchedEffect(pressed) {
         if (reduce) {
-            frame.snapTo(0f)
+            hold.snapTo(0f)
             return@LaunchedEffect
         }
         if (pressed) {
-            // 滑动会在几十毫秒内取消 pressed；选框还没展开就被收掉，不会闪白块
-            delay(55)
-            frame.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 560f))
+            // 滑动会在这几十毫秒内取消 pressed；按住才展开通透玻璃按压态
+            delay(48)
+            hold.animateTo(1f, tween(130, easing = FastOutSlowInEasing))
         } else {
-            frame.animateTo(0f, tween(130, easing = LinearOutSlowInEasing))
+            hold.animateTo(0f, tween(140, easing = LinearOutSlowInEasing))
         }
     }
 
     return this
         .graphicsLayer {
             val b = bounce.value
-            // 只在点击确认后形变，滑动时完全静止
-            scaleX = 1f - depth * b * 0.78f
-            scaleY = 1f - depth * b
-            translationY = depth * b * 14.dp.toPx()
+            val h = hold.value
+            // 按压缩放 + 点击确认后的果冻回弹，只在点击时产生位移
+            val pressedShrink = depth * h * 0.55f
+            scaleX = 1f - pressedShrink - depth * b * 0.65f
+            scaleY = 1f - depth * h * 0.42f - depth * b
+            translationY = depth * b * 10.dp.toPx()
         }
         .drawWithContent {
             drawContent()
-            val f = frame.value
-            if (f > 0.001f) {
-                // 虚线选框从内部滑到边缘；浅色主题用深墨色，避免再出现“白色亮边”
-                val inset = (1f - f) * 7.dp.toPx()
-                val frameWidth = (size.width - inset * 2f).coerceAtLeast(1f)
-                val frameHeight = (size.height - inset * 2f).coerceAtLeast(1f)
-                val frameColor = if (c.isDark) {
-                    c.accent.copy(alpha = 0.62f * f)
-                } else {
-                    c.text.copy(alpha = 0.48f * f)
-                }
+            if (reduce) return@drawWithContent
+            val corner = CornerRadius(radius.toPx(), radius.toPx())
+
+            // 按压态：通透玻璃填充 + 浅色描边，只在按住时出现
+            val h = hold.value
+            if (h > 0.001f) {
                 drawRoundRect(
-                    color = frameColor,
-                    topLeft = Offset(inset, inset),
-                    size = Size(frameWidth, frameHeight),
-                    cornerRadius = CornerRadius(
-                        (radius.toPx() - inset).coerceAtLeast(0f),
+                    brush = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = 0.16f * h * showAmount),
+                        0.55f to Color.White.copy(alpha = 0.035f * h * showAmount),
+                        1f to if (c.isDark) {
+                            c.accent.copy(alpha = 0.10f * h * showAmount)
+                        } else {
+                            Color.White.copy(alpha = 0.015f * h)
+                        },
                     ),
-                    style = Stroke(
-                        width = 1.4.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(
-                            floatArrayOf(6.dp.toPx(), 4.dp.toPx()),
-                        0f,
+                    size = size,
+                    cornerRadius = corner,
+                )
+                drawRoundRect(
+                    color = c.accent.copy(alpha = (if (c.isDark) 0.40f else 0.24f) * h * showAmount),
+                    topLeft = Offset(0.5f, 0.5f),
+                    size = Size((size.width - 1f).coerceAtLeast(0f), (size.height - 1f).coerceAtLeast(0f)),
+                    cornerRadius = corner,
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+            }
+
+            // 点击确认后：从按压点扩散的玻璃涟漪
+            val rp = ripple.value
+            if (rp > 0.001f && rp < 0.999f) {
+                val center = pressPoint ?: Offset(size.width / 2f, size.height / 2f)
+                val maxRadius = kotlin.math.hypot(size.width.toDouble(), size.height.toDouble())
+                    .toFloat()
+                    .coerceAtLeast(1f) * 0.72f
+                val currentRadius = maxRadius * (0.18f + 0.82f * rp)
+                val fade = (1f - rp) * (1f - rp)
+                val highlight = if (c.isDark) Color.White else c.accent
+                val body = if (c.isDark) c.accent else Color.White
+                val alpha = (0.24f + baseGlow * 1.5f) * fade * strength
+                drawRoundRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            highlight.copy(alpha = alpha.coerceIn(0f, 0.36f)),
+                            body.copy(alpha = (alpha * 0.42f).coerceIn(0f, 0.18f)),
+                            Color.Transparent,
                         ),
+                        center = center,
+                        radius = currentRadius,
                     ),
+                    size = size,
+                    cornerRadius = corner,
                 )
             }
         }

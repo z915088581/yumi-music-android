@@ -11,6 +11,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -18,6 +19,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -435,7 +438,11 @@ private fun MiyoSquareScreen(
                             SquareTab("好友 ${friends.size}", tab == 1) { tab = 1 }
                             SquareTab("消息 ${friends.size}", tab == 2) { tab = 2 }
                             Spacer(Modifier.weight(1f))
-                            if (tab == 0) {
+                            AnimatedVisibility(
+                                visible = tab == 0,
+                                enter = fadeIn(tween(160)) + scaleIn(tween(180), initialScale = 0.86f),
+                                exit = fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.88f),
+                            ) {
                                 Box(
                                     Modifier.clip(RoundedCornerShape(50))
                                         .yumiPanel(50.dp)
@@ -477,7 +484,11 @@ private fun MiyoSquareScreen(
                             }
                             if (otherOnline.isEmpty()) {
                                 item(key = "friends-empty") {
-                                    GlassEmpty("还没有在线好友", "去搜索里找找同频的人，或者等待同好上线")
+                                    GlassEmpty(
+                                        "还没有在线好友",
+                                        "去搜索里找找同频的人，或者等待同好上线",
+                                        modifier = Modifier.revealOnEnter(index = 0, offsetY = 10.dp),
+                                    )
                                 }
                             } else {
                                 itemsIndexed(otherOnline, key = { _, it -> "friend-${it.id}" }) { index, user ->
@@ -501,7 +512,11 @@ private fun MiyoSquareScreen(
                         else -> {
                             if (friends.isEmpty()) {
                                 item(key = "msg-empty") {
-                                    GlassEmpty("消息列表还是空的", "添加好友或点用户「私信」后，对话会出现在这里并跟随账号云同步")
+                                    GlassEmpty(
+                                        "消息列表还是空的",
+                                        "添加好友或点用户「私信」后，对话会出现在这里并跟随账号云同步",
+                                        modifier = Modifier.revealOnEnter(index = 0, offsetY = 10.dp),
+                                    )
                                 }
                             } else {
                                 itemsIndexed(friends, key = { _, it -> "msg-${it.id}" }) { index, user ->
@@ -838,10 +853,10 @@ private fun MessageRow(
 }
 
 @Composable
-private fun GlassEmpty(title: String, subtitle: String) {
+private fun GlassEmpty(title: String, subtitle: String, modifier: Modifier = Modifier) {
     val c = yumiColors
     Column(
-        Modifier.fillMaxWidth().padding(top = 40.dp, bottom = 30.dp),
+        modifier.fillMaxWidth().padding(top = 40.dp, bottom = 30.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("♪", style = MaterialTheme.typography.displaySmall, color = c.accent.copy(alpha = 0.7f))
@@ -914,7 +929,11 @@ private fun SearchUserPanel(
             }
             if (data.isEmpty() && !loading) {
                 item(key = "search-empty") {
-                    GlassEmpty("没有匹配的用户", if (query.isBlank()) "输入昵称试试看" else "换个关键词，或者试试 ID 数字")
+                    GlassEmpty(
+                        "没有匹配的用户",
+                        if (query.isBlank()) "输入昵称试试看" else "换个关键词，或者试试 ID 数字",
+                        modifier = Modifier.revealOnEnter(index = 0, offsetY = 10.dp),
+                    )
                 }
             }
             items(data, key = { "su-${it.id}" }) { user ->

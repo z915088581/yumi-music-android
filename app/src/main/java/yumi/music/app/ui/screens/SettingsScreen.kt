@@ -1,11 +1,20 @@
 package yumi.music.app.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,6 +69,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import yumi.music.app.design.LocalGlassEnabled
+import yumi.music.app.design.glassSheetSurface
 import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
@@ -283,10 +294,11 @@ fun SettingsScreen(
 
     if (pickerOpen && pending != null) {
         val key = pending!!
+        val glassSheet = LocalGlassEnabled.current
         ModalBottomSheet(
             onDismissRequest = { pickerOpen = false; pending = null },
             sheetState = sheetState,
-            containerColor = c.background,
+            containerColor = if (glassSheet) Color.Transparent else c.surface,
             contentColor = c.text,
         ) {
             ActionPicker(
@@ -305,6 +317,7 @@ fun SettingsScreen(
                     pickerOpen = false
                     pending = null
                 },
+                modifier = Modifier.glassSheetSurface(30.dp),
             )
         }
     }
@@ -318,16 +331,29 @@ private fun ProtocolRow(
     onClick: () -> Unit,
 ) {
     val c = yumiColors
+    val rowBg by animateColorAsState(
+        if (selected) c.accent.copy(alpha = 0.12f) else Color.Transparent,
+        tween(180),
+        label = "protocolRowBg",
+    )
+    val rowBorder by animateColorAsState(
+        if (selected) c.accent.copy(alpha = 0.5f) else c.hairline,
+        tween(180),
+        label = "protocolRowBorder",
+    )
+    val dotBorder by animateColorAsState(
+        if (selected) c.accent else c.textFaint,
+        tween(180),
+        label = "protocolDotBorder",
+    )
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(
-                if (selected) c.accent.copy(alpha = 0.12f) else Color.Transparent,
-            )
+            .background(rowBg)
             .border(
                 width = 1.dp,
-                color = if (selected) c.accent.copy(alpha = 0.5f) else c.hairline,
+                color = rowBorder,
                 shape = RoundedCornerShape(16.dp),
             )
             .liquidClickable(
@@ -345,12 +371,16 @@ private fun ProtocolRow(
                 .clip(CircleShape)
                 .border(
                     1.dp,
-                    if (selected) c.accent else c.textFaint,
+                    dotBorder,
                     CircleShape,
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            if (selected) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = selected,
+                enter = fadeIn(tween(140)) + scaleIn(tween(170), initialScale = 0.4f),
+                exit = fadeOut(tween(110)) + scaleOut(tween(120), targetScale = 0.4f),
+            ) {
                 Box(
                     Modifier
                         .size(7.dp)
@@ -496,13 +526,14 @@ private fun ActionPicker(
     current: SwcAction?,
     onPick: (SwcAction) -> Unit,
     onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val c = yumiColors
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 8.dp),
+            .padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 24.dp),
     ) {
         Label("记录到按键")
         Spacer(Modifier.height(6.dp))
@@ -522,15 +553,29 @@ private fun ActionPicker(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             SwcAction.entries.forEach { action ->
+                val selected = action == current
+                val optionBg by animateColorAsState(
+                    if (selected) c.accent.copy(alpha = 0.15f) else c.surface.copy(alpha = 0.55f),
+                    tween(180),
+                    label = "swcOptionBg",
+                )
+                val optionBorder by animateColorAsState(
+                    if (selected) c.accent.copy(alpha = 0.55f) else c.hairline,
+                    tween(180),
+                    label = "swcOptionBorder",
+                )
+                val optionText by animateColorAsState(
+                    if (selected) c.accent else c.text,
+                    tween(180),
+                    label = "swcOptionText",
+                )
                 Column(
                     Modifier
                         .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            if (action == current) c.accent.copy(alpha = 0.15f) else c.surface.copy(alpha = 0.55f),
-                        )
+                        .background(optionBg)
                         .border(
                             1.dp,
-                            if (action == current) c.accent.copy(alpha = 0.5f) else c.hairline,
+                            optionBorder,
                             RoundedCornerShape(14.dp),
                         )
                         .liquidClickable(
@@ -544,7 +589,7 @@ private fun ActionPicker(
                     Text(
                         text = action.label,
                         style = MaterialTheme.typography.titleSmall,
-                        color = if (action == current) c.accent else c.text,
+                        color = optionText,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
@@ -688,7 +733,17 @@ fun SteeringPanel() {
                     onClick = { expanded = !expanded },
                 )
             }
-            if (expanded) {
+            AnimatedVisibility(
+                visible = expanded,
+                enter = fadeIn(tween(180)) + expandVertically(
+                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                    expandFrom = Alignment.Top,
+                ),
+                exit = fadeOut(tween(120)) + shrinkVertically(
+                    animationSpec = tween(180, easing = FastOutSlowInEasing),
+                    shrinkTowards = Alignment.Top,
+                ),
+            ) {
             Spacer(Modifier.height(16.dp))
             Text(
                 text = "协议",
@@ -815,10 +870,11 @@ fun SteeringPanel() {
 
     if (pickerOpen && pending != null) {
         val key = pending!!
+        val glassSheet = LocalGlassEnabled.current
         ModalBottomSheet(
             onDismissRequest = { pickerOpen = false; pending = null },
             sheetState = sheetState,
-            containerColor = c.background,
+            containerColor = if (glassSheet) Color.Transparent else c.surface,
             contentColor = c.text,
         ) {
             ActionPicker(
@@ -837,6 +893,7 @@ fun SteeringPanel() {
                     pickerOpen = false
                     pending = null
                 },
+                modifier = Modifier.glassSheetSurface(30.dp),
             )
         }
     }

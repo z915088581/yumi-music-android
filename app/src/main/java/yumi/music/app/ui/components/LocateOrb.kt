@@ -1,7 +1,9 @@
 package yumi.music.app.ui.components
 
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -19,6 +21,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -49,7 +56,47 @@ fun LocateOrb(
         animationSpec = spring(dampingRatio = 0.55f, stiffness = 800f),
         label = "locateOrbScale",
     )
-    Box(modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
+    // 长按切换底栏样式时，在按钮外圈走一圈通透进度环：按住 1.5 秒满圈即触发
+    val hold = animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = if (pressed) tween(1500, easing = LinearEasing) else tween(140),
+        label = "locateHoldProgress",
+    )
+    Box(
+        modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .drawBehind {
+                val p = hold.value.coerceIn(0f, 1f)
+                if (p <= 0.001f) return@drawBehind
+                val stroke = 2.dp.toPx()
+                val radius = size.minDimension / 2f - 1.dp.toPx()
+                val topLeft = Offset(center.x - radius, center.y - radius)
+                val arcSize = Size(radius * 2f, radius * 2f)
+                drawCircle(
+                    color = c.hairline.copy(alpha = 0.55f),
+                    radius = radius,
+                    style = Stroke(width = stroke),
+                )
+                drawArc(
+                    color = c.accent.copy(alpha = 0.16f),
+                    startAngle = -90f,
+                    sweepAngle = 360f * p,
+                    useCenter = false,
+                    style = Stroke(width = stroke * 2.6f, cap = StrokeCap.Round),
+                    topLeft = topLeft,
+                    size = arcSize,
+                )
+                drawArc(
+                    color = c.accent,
+                    startAngle = -90f,
+                    sweepAngle = 360f * p,
+                    useCenter = false,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                    topLeft = topLeft,
+                    size = arcSize,
+                )
+            },
+    ) {
         Box(
             Modifier
                 .size(48.dp)

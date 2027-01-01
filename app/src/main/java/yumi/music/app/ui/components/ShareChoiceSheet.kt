@@ -115,6 +115,10 @@ fun ShareChoiceSheet(
                     if (glass) {
                         Modifier
                             .liquidGlass(c.isDark, 28.dp, 1f)
+                            .background(
+                                if (c.isDark) c.surface.copy(alpha = 0.44f)
+                                else Color.White.copy(alpha = 0.56f),
+                            )
                             .padding(top = 8.dp)
                     } else {
                         Modifier

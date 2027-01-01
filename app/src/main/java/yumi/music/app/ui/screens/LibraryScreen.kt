@@ -8,7 +8,14 @@ import android.net.Uri
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -319,12 +326,13 @@ fun MineScreen(
                         EmptyState(
                             title = "还没有收藏",
                             subtitle = "在歌曲右侧点一下爱心，它就会留在这里",
-                            modifier = Modifier.revealOnEnter(index = 1, initialScale = 0.98f),
+                            modifier = Modifier.revealOnEnter(index = 1, initialScale = 0.98f, key = section),
                         )
                     }
                 } else {
                     item {
                         ListActionBar(
+                            modifier = Modifier.revealOnEnter(index = 1, initialScale = 0.98f, key = section),
                             text = "全部播放 · ${state.favorites.size} 首",
                             onClick = { onPlay(state.favorites, 0) },
                             trailing = "全部下载",
@@ -437,6 +445,7 @@ fun MineScreen(
                             modifier = Modifier.animateItem().revealOnEnter(
                                 index = idx.coerceAtMost(8),
                                 offsetY = 10.dp,
+                                key = section,
                             ),
                             selected = favKey(song) in favSelected,
                             onToggleSelect = if (favManage) {
@@ -504,7 +513,11 @@ fun MineScreen(
                 val columns = if (wide) 4 else 2
                 val cells: List<PlaylistInfo?> = listOf(null) + state.playlists
                 itemsIndexed(cells.chunked(columns)) { rowIndex, row ->
-                    Column(Modifier.revealOnEnter(index = rowIndex, offsetY = 12.dp, initialScale = 0.98f)) {
+                    Column(
+                        Modifier
+                            .animateItem()
+                            .revealOnEnter(index = rowIndex, offsetY = 12.dp, initialScale = 0.98f, key = section),
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -544,7 +557,7 @@ fun MineScreen(
                         EmptyState(
                             title = "还没有下载",
                             subtitle = "长按歌曲或在大播放页点下载图标，离线也能听",
-                            modifier = Modifier.revealOnEnter(index = 1, initialScale = 0.98f),
+                            modifier = Modifier.revealOnEnter(index = 1, initialScale = 0.98f, key = section),
                         )
                     }
                 } else {
@@ -586,6 +599,7 @@ fun MineScreen(
                     if (downloads.songs.isNotEmpty()) {
                         item {
                             ListActionBar(
+                                modifier = Modifier.revealOnEnter(index = 1, initialScale = 0.98f, key = section),
                                 text = "全部播放 · ${downloads.songs.size} 首",
                                 onClick = { onPlay(downloads.songs, 0) },
                                 trailing = "清空",
@@ -613,6 +627,7 @@ fun MineScreen(
                                         modifier = Modifier.animateItem().revealOnEnter(
                                             index = downloads.songs.indexOf(song).coerceIn(0, 8),
                                             offsetY = 10.dp,
+                                            key = section,
                                         ),
                                         onTap = {
                                             val i = downloads.songs.indexOf(song)
@@ -622,14 +637,13 @@ fun MineScreen(
                                         onLongPress = { onLongPress(song) },
                                     )
                                 }
-                                IconButton(onClick = { onDeleteDownload(song) }) {
-                                    Icon(
-                                        Icons.Rounded.DeleteOutline,
-                                        contentDescription = "删除下载",
-                                        tint = c.textFaint,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
+                                RoundIconButton(
+                                    icon = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "删除下载",
+                                    size = 36.dp,
+                                    tint = c.textFaint,
+                                    onClick = { onDeleteDownload(song) },
+                                )
                             }
                         }
                     }
@@ -641,14 +655,18 @@ fun MineScreen(
                         EmptyState(
                             title = "最近很安静",
                             subtitle = "播放过的歌会自动出现在这里",
-                            modifier = Modifier.revealOnEnter(index = 1, initialScale = 0.98f),
+                            modifier = Modifier.revealOnEnter(index = 1, initialScale = 0.98f, key = section),
                         )
                     }
                 } else {
                     item {
-                        ListActionBar(text = "播放最近 · ${state.recent.size} 首", onClick = {
-                            onPlay(state.recent, 0)
-                        }, trailing = "清空", onTrailing = onClearRecent)
+                        ListActionBar(
+                            modifier = Modifier.revealOnEnter(index = 1, initialScale = 0.98f, key = section),
+                            text = "播放最近 · ${state.recent.size} 首",
+                            onClick = { onPlay(state.recent, 0) },
+                            trailing = "清空",
+                            onTrailing = onClearRecent,
+                        )
                     }
                     items(state.recent, key = { "recent-${it.source}-${it.sid}-${it.id}" }) { song ->
                         SongRow(
@@ -660,6 +678,7 @@ fun MineScreen(
                             modifier = Modifier.animateItem().revealOnEnter(
                                 index = state.recent.indexOf(song).coerceIn(0, 8),
                                 offsetY = 10.dp,
+                                key = section,
                             ),
                             onTap = {
                                 val i = state.recent.indexOf(song)
@@ -842,7 +861,18 @@ private fun ProfileCard(
             Column(
                 Modifier
                     .weight(1f)
-                    .then(if (account.loggedIn) Modifier.clickable(enabled = true, onClick = onEdit) else Modifier),
+                    .then(
+                        if (account.loggedIn) {
+                            Modifier.liquidClickable(
+                                onClick = onEdit,
+                                pressedScale = 0.98f,
+                                glow = 0.04f,
+                                radius = 16.dp,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
             ) {
                 Text(
                     text = if (account.loggedIn) account.nick else "未登录",
@@ -1046,6 +1076,7 @@ private fun AuthDialog(
                 .fillMaxWidth()
                 .yumiPanel(26.dp, solid = c.surface)
                 .border(1.dp, c.hairline, RoundedCornerShape(26.dp))
+                .animateContentSize(tween(180))
                 .padding(22.dp),
         ) {
             Text(
@@ -1070,35 +1101,49 @@ private fun AuthDialog(
                 },
             )
             Spacer(Modifier.height(14.dp))
-            if (tab == 0) {
-                AuthField(
-                    value = identifier,
-                    onValueChange = { identifier = it.filter { ch -> ch.isDigit() }.take(11) },
-                    placeholder = "8 位云账号 ID / 11 位手机号",
-                    keyboardType = KeyboardType.Number,
-                )
-            } else {
-                AuthField(
-                    value = nick,
-                    onValueChange = { nick = it.take(20) },
-                    placeholder = "昵称（允许重名）",
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            AuthField(
-                value = pwd,
-                onValueChange = { pwd = it.take(64) },
-                placeholder = if (tab == 0) "密码" else "密码（至少 6 位）",
-                password = true,
-            )
-            if (tab == 1) {
-                Spacer(Modifier.height(10.dp))
-                AuthField(
-                    value = confirm,
-                    onValueChange = { confirm = it.take(64) },
-                    placeholder = "再输一次密码",
-                    password = true,
-                )
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    ContentTransform(
+                        targetContentEnter = fadeIn(tween(150)) + slideInHorizontally(tween(180)) { it / 10 },
+                        initialContentExit = fadeOut(tween(100)) + slideOutHorizontally(tween(140)) { -it / 10 },
+                        sizeTransform = null,
+                    )
+                },
+                label = "authTabFields",
+            ) { currentTab ->
+                Column {
+                    if (currentTab == 0) {
+                        AuthField(
+                            value = identifier,
+                            onValueChange = { identifier = it.filter { ch -> ch.isDigit() }.take(11) },
+                            placeholder = "8 位云账号 ID / 11 位手机号",
+                            keyboardType = KeyboardType.Number,
+                        )
+                    } else {
+                        AuthField(
+                            value = nick,
+                            onValueChange = { nick = it.take(20) },
+                            placeholder = "昵称（允许重名）",
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    AuthField(
+                        value = pwd,
+                        onValueChange = { pwd = it.take(64) },
+                        placeholder = if (currentTab == 0) "密码" else "密码（至少 6 位）",
+                        password = true,
+                    )
+                    if (currentTab == 1) {
+                        Spacer(Modifier.height(10.dp))
+                        AuthField(
+                            value = confirm,
+                            onValueChange = { confirm = it.take(64) },
+                            placeholder = "再输一次密码",
+                            password = true,
+                        )
+                    }
+                }
             }
             account.message?.let { message ->
                 Spacer(Modifier.height(10.dp))
@@ -1360,28 +1405,40 @@ private fun ProfileDialog(
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 )
             }
-            if (pwdOpen) {
-                Spacer(Modifier.height(8.dp))
-                AuthField(
-                    value = oldPwd,
-                    onValueChange = { oldPwd = it.take(64) },
-                    placeholder = "当前密码",
-                    password = true,
-                )
-                Spacer(Modifier.height(10.dp))
-                AuthField(
-                    value = newPwd,
-                    onValueChange = { newPwd = it.take(64) },
-                    placeholder = "新密码（至少 6 位）",
-                    password = true,
-                )
-                Spacer(Modifier.height(10.dp))
-                AuthField(
-                    value = confirm,
-                    onValueChange = { confirm = it.take(64) },
-                    placeholder = "再输一次新密码",
-                    password = true,
-                )
+            AnimatedVisibility(
+                visible = pwdOpen,
+                enter = fadeIn(tween(170)) + expandVertically(
+                    tween(210),
+                    expandFrom = Alignment.Top,
+                ),
+                exit = fadeOut(tween(110)) + shrinkVertically(
+                    tween(170),
+                    shrinkTowards = Alignment.Top,
+                ),
+            ) {
+                Column {
+                    Spacer(Modifier.height(8.dp))
+                    AuthField(
+                        value = oldPwd,
+                        onValueChange = { oldPwd = it.take(64) },
+                        placeholder = "当前密码",
+                        password = true,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    AuthField(
+                        value = newPwd,
+                        onValueChange = { newPwd = it.take(64) },
+                        placeholder = "新密码（至少 6 位）",
+                        password = true,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    AuthField(
+                        value = confirm,
+                        onValueChange = { confirm = it.take(64) },
+                        placeholder = "再输一次新密码",
+                        password = true,
+                    )
+                }
             }
             account.message?.let { message ->
                 Spacer(Modifier.height(10.dp))
@@ -1453,6 +1510,7 @@ private fun RecoverDialog(
                 .fillMaxWidth()
                 .yumiPanel(26.dp, solid = c.surface)
                 .border(1.dp, c.hairline, RoundedCornerShape(26.dp))
+                .animateContentSize(tween(180))
                 .padding(22.dp),
         ) {
             Text(
@@ -1564,33 +1622,54 @@ private fun compressAvatar(ctx: Context, uri: Uri): String? {
 @Composable
 private fun AuthTabs(selected: Int, onSelect: (Int) -> Unit) {
     val c = yumiColors
-    Row(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
+            .height(42.dp)
             .yumiPanel(14.dp, solid = c.surface)
             .padding(3.dp),
     ) {
-        listOf("登录", "注册").forEachIndexed { index, label ->
-            val active = selected == index
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(if (active) c.accent else Color.Transparent)
-                    .liquidClickable(
-                        onClick = { onSelect(index) },
-                        pressedScale = 0.95f,
-                        glow = 0.07f,
-                        radius = 11.dp,
-                    )
-                    .padding(vertical = 9.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (active) c.accentInk else c.textDim,
+        val slot = maxWidth / 2
+        val indicatorX by animateDpAsState(
+            targetValue = if (selected == 0) 0.dp else slot,
+            animationSpec = tween(190),
+            label = "authTabPill",
+        )
+        Box(
+            Modifier
+                .offset(x = indicatorX)
+                .width(slot)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(11.dp))
+                .background(c.accent),
+        )
+        Row(Modifier.fillMaxSize()) {
+            listOf("登录", "注册").forEachIndexed { index, label ->
+                val active = selected == index
+                val textColor by animateColorAsState(
+                    if (active) c.accentInk else c.textDim,
+                    tween(160),
+                    label = "authTabText",
                 )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(11.dp))
+                        .liquidClickable(
+                            onClick = { onSelect(index) },
+                            pressedScale = 0.95f,
+                            glow = 0.07f,
+                            radius = 11.dp,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = textColor,
+                    )
+                }
             }
         }
     }
@@ -1701,10 +1780,11 @@ private fun ListActionBar(
     onClick: () -> Unit,
     trailing: String? = null,
     onTrailing: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     val c = yumiColors
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1869,6 +1949,7 @@ private fun ImportPlaylistDialog(
                 .fillMaxWidth()
                 .yumiPanel(26.dp, solid = c.surface)
                 .border(1.dp, c.hairline, RoundedCornerShape(26.dp))
+                .animateContentSize(tween(180))
                 .padding(22.dp),
         ) {
             Text("导入歌单", style = MaterialTheme.typography.headlineSmall, color = c.text)
@@ -2000,6 +2081,7 @@ private fun CreatePlaylistDialog(
                 .fillMaxWidth()
                 .yumiPanel(26.dp, solid = c.surface)
                 .border(1.dp, c.hairline, RoundedCornerShape(26.dp))
+                .animateContentSize(tween(180))
                 .padding(22.dp),
         ) {
             Text("新建歌单", style = MaterialTheme.typography.headlineSmall, color = c.text)
@@ -2086,6 +2168,7 @@ private fun DeletePlaylistDialog(name: String, onDismiss: () -> Unit, onConfirm:
                 .fillMaxWidth()
                 .yumiPanel(26.dp, solid = c.surface)
                 .border(1.dp, c.hairline, RoundedCornerShape(26.dp))
+                .animateContentSize(tween(180))
                 .padding(22.dp),
         ) {
             Text("删除歌单？", style = MaterialTheme.typography.headlineSmall, color = c.text)

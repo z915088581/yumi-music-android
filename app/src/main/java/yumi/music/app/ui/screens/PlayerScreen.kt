@@ -1000,7 +1000,12 @@ private fun AlbumPane(
         Box(Modifier.fillMaxWidth()) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 44.dp)
-                    .clickable(onClickLabel = "全歌词", onClick = onOpenLyrics),
+                    .liquidClickable(
+                        onClick = onOpenLyrics,
+                        pressedScale = 0.985f,
+                        glow = 0.04f,
+                        radius = 22.dp,
+                    ),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
@@ -1396,6 +1401,7 @@ private fun QueueSheet(
                     Row(
                         Modifier
                             .fillMaxWidth()
+                            .revealOnEnter(index = index, offsetY = 8.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(rowBg)
                             .liquidClickable(
@@ -1488,7 +1494,12 @@ private fun NowLyricLine(
         color = if (line == null) c.textFaint else c.accent,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier.liquidClickable(
+            onClick = onClick,
+            pressedScale = 0.97f,
+            glow = 0.04f,
+            radius = 12.dp,
+        ),
     )
 }
 
