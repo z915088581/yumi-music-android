@@ -65,7 +65,9 @@ import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.revealOnEnter
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
+import yumi.music.app.playback.PlaybackProgress
 import yumi.music.app.playback.PlaybackUiState
+import kotlinx.coroutines.flow.StateFlow
 import yumi.music.app.ui.components.CoverArt
 import yumi.music.app.ui.components.EmptyState
 import yumi.music.app.ui.components.Label
@@ -81,6 +83,7 @@ import kotlinx.coroutines.launch
 fun CollectionDetailScreen(
     detail: CollectionDetail,
     player: PlaybackUiState,
+    progressFlow: StateFlow<PlaybackProgress>? = null,
     favorites: List<Song>,
     wide: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
@@ -376,6 +379,7 @@ fun CollectionDetailScreen(
 
         MiniPlayer(
             state = player,
+            progressFlow = progressFlow,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()

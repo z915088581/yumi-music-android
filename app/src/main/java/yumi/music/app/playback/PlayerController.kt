@@ -21,17 +21,24 @@ data class PlaybackUiState(
     val index: Int = -1,
     val playing: Boolean = false,
     val loading: Boolean = false,
+    val durationMs: Int = 0,
+    val mode: Int = MusicService.MODE_LIST,
+    val effectMode: Int = 0,
+)
+
+/**
+ * 播放进度单独高频更新。只让迷你播放器进度环、歌词与进度条这几个小区域订阅，
+ * 不再用 400ms 的进度刷新带着整棵界面树重组。
+ */
+data class PlaybackProgress(
     val positionMs: Int = 0,
     val durationMs: Int = 0,
     val bufferPercent: Int = 0,
-    val mode: Int = MusicService.MODE_LIST,
-    val effectMode: Int = 0,
 ) {
     val progress: Float
         get() {
-            val total = if (durationMs > 0) durationMs.toLong() else (song?.durationMs ?: 0L)
-            if (total <= 0) return 0f
-            return (positionMs.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+            if (durationMs <= 0) return 0f
+            return (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
         }
 }
 
@@ -55,6 +62,8 @@ class PlayerController(context: Context) {
 
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
+    private val _progress = MutableStateFlow(PlaybackProgress())
+    val progress: StateFlow<PlaybackProgress> = _progress.asStateFlow()
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -93,7 +102,11 @@ class PlayerController(context: Context) {
         override fun onServiceDisconnected(name: ComponentName?) {
             service = null
             bound = false
-            _state.value = _state.value.copy(connected = false, playing = false)
+            val current = _state.value
+            if (current.connected || current.playing) {
+                _state.value = current.copy(connected = false, playing = false)
+            }
+            if (_progress.value != PlaybackProgress()) _progress.value = PlaybackProgress()
         }
     }
 
@@ -121,7 +134,11 @@ class PlayerController(context: Context) {
             bound = false
             service = null
         }
-        _state.value = _state.value.copy(connected = false, playing = false)
+        val current = _state.value
+        if (current.connected || current.playing) {
+            _state.value = current.copy(connected = false, playing = false)
+        }
+        if (_progress.value != PlaybackProgress()) _progress.value = PlaybackProgress()
     }
 
     fun play(queue: List<Song>, index: Int) {
@@ -206,29 +223,43 @@ class PlayerController(context: Context) {
     private fun snapshot() {
         val svc = service
         if (svc == null) {
-            if (_state.value.connected) {
-                _state.value = _state.value.copy(connected = false, playing = false)
+            val current = _state.value
+            if (current.connected || current.playing) {
+                _state.value = current.copy(connected = false, playing = false)
             }
+            if (_progress.value != PlaybackProgress()) _progress.value = PlaybackProgress()
             return
         }
         val song = runCatching { svc.currentSong }.getOrNull()
-        // service.getList() 返回内部可变队列的引用，这里必须快照，
-        // 否则 UI 与 service 共用同一个 List，点歌回传时会把自己清空。
-        val queue = runCatching { svc.list.toList() }.getOrDefault(emptyList())
+        // service.getList() 返回内部可变队列的引用，这里必须快照，否则 UI 与 service
+        // 共用同一个 List，点歌回传时会把自己清空。内容没变时复用上一份列表，避免每 400ms 都分配。
+        val current = _state.value
+        val rawQueue = runCatching { svc.list }.getOrNull()
+        val queue = when {
+            rawQueue == null -> current.queue
+            current.queue.size == rawQueue.size && current.queue == rawQueue -> current.queue
+            else -> rawQueue.toList()
+        }
         val duration = runCatching { svc.realDuration }.getOrDefault(0)
             .let { if (it > 0) it else (song?.durationMs ?: 0L).toInt() }
-        _state.value = PlaybackUiState(
+        val next = PlaybackUiState(
             connected = true,
             song = song,
             queue = queue,
             index = runCatching { svc.index }.getOrDefault(-1),
             playing = runCatching { svc.isPlayRequested }.getOrDefault(false),
             loading = runCatching { svc.isLoading }.getOrDefault(false),
-            positionMs = runCatching { svc.position }.getOrDefault(0),
             durationMs = duration,
-            bufferPercent = runCatching { svc.bufferPercent }.getOrDefault(0),
             mode = runCatching { svc.mode }.getOrDefault(MusicService.MODE_LIST),
             effectMode = runCatching { svc.effectMode }.getOrDefault(0),
         )
+        // 进度不进入全局状态，否则播放中每 400ms 都会触发主界面、当前标签页和列表一起重组。
+        if (next != current) _state.value = next
+        val nextProgress = PlaybackProgress(
+            positionMs = runCatching { svc.position }.getOrDefault(0),
+            durationMs = duration,
+            bufferPercent = runCatching { svc.bufferPercent }.getOrDefault(0),
+        )
+        if (nextProgress != _progress.value) _progress.value = nextProgress
     }
 }

@@ -62,13 +62,16 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import yumi.music.app.design.LiquidSheen
 import yumi.music.app.design.LocalGlassEnabled
 import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.liquidGlass
 import yumi.music.app.design.seedTint
 import yumi.music.app.design.yumiColors
+import yumi.music.app.playback.PlaybackProgress
 import yumi.music.app.playback.PlaybackUiState
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -79,6 +82,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun MiniPlayer(
     state: PlaybackUiState,
+    progressFlow: StateFlow<PlaybackProgress>? = null,
     modifier: Modifier = Modifier,
     onOpen: () -> Unit,
     onToggle: () -> Unit,
@@ -105,11 +109,6 @@ fun MiniPlayer(
         val swipeThreshold = with(LocalDensity.current) { 52.dp.toPx() }
         var swipeTotal by remember { mutableFloatStateOf(0f) }
         val swipeScope = rememberCoroutineScope()
-        val progressAnim by animateFloatAsState(
-            targetValue = state.progress.coerceIn(0f, 1f),
-            animationSpec = tween(460),
-            label = "miniProgress",
-        )
         fun springBack() {
             swipeScope.launch {
                 animate(swipeTotal, 0f, animationSpec = spring(dampingRatio = 0.66f, stiffness = 460f)) { v, _ ->
@@ -223,57 +222,79 @@ fun MiniPlayer(
                         }
                     }
                 }
-                Box(
-                    Modifier.size(48.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        val stroke = 3.dp.toPx()
-                        val inset = stroke / 2f
-                        val arcSize = Size(size.width - stroke, size.height - stroke)
-                        drawArc(
-                            color = c.hairline.copy(alpha = 0.75f),
-                            startAngle = -90f,
-                            sweepAngle = 360f,
-                            useCenter = false,
-                            topLeft = Offset(inset, inset),
-                            size = arcSize,
-                            style = Stroke(stroke),
-                        )
-                        val p = progressAnim.coerceIn(0f, 1f)
-                        if (p > 0f) {
-                            drawArc(
-                                color = c.accent,
-                                startAngle = -90f,
-                                sweepAngle = 360f * p,
-                                useCenter = false,
-                                topLeft = Offset(inset, inset),
-                                size = arcSize,
-                                style = Stroke(stroke, cap = StrokeCap.Round),
-                            )
-                        }
-                    }
-                    Box(
-                        Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(c.accent)
-                            .liquidClickable(
-                                onClick = onToggle,
-                                pressedScale = 0.92f,
-                                glow = 0.08f,
-                                radius = 50.dp,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        AnimatedPlayPauseIcon(
-                            playing = state.playing,
-                            tint = c.accentInk,
-                            size = 20.dp,
-                        )
-                    }
-                }
+                MiniPlayRing(
+                    playing = state.playing,
+                    progressFlow = progressFlow,
+                    onToggle = onToggle,
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayRing(
+    playing: Boolean,
+    progressFlow: StateFlow<PlaybackProgress>?,
+    onToggle: () -> Unit,
+) {
+    val c = yumiColors
+    // 只让这枚小按钮订阅 400ms 进度，播放中不再带着迷你播放器整行重组。
+    val progressState = progressFlow?.collectAsStateWithLifecycle()
+    val target = progressState?.value?.progress?.coerceIn(0f, 1f) ?: 0f
+    val progressAnim by animateFloatAsState(
+        targetValue = target,
+        animationSpec = tween(420),
+        label = "miniProgress",
+    )
+    Box(
+        Modifier.size(48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = 3.dp.toPx()
+            val inset = stroke / 2f
+            val arcSize = Size(size.width - stroke, size.height - stroke)
+            drawArc(
+                color = c.hairline.copy(alpha = 0.75f),
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(stroke),
+            )
+            val p = progressAnim.coerceIn(0f, 1f)
+            if (p > 0f) {
+                drawArc(
+                    color = c.accent,
+                    startAngle = -90f,
+                    sweepAngle = 360f * p,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(stroke, cap = StrokeCap.Round),
+                )
+            }
+        }
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(c.accent)
+                .liquidClickable(
+                    onClick = onToggle,
+                    pressedScale = 0.92f,
+                    glow = 0.08f,
+                    radius = 50.dp,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedPlayPauseIcon(
+                playing = playing,
+                tint = c.accentInk,
+                size = 20.dp,
+            )
         }
     }
 }

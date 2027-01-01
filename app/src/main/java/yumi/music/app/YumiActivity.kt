@@ -149,6 +149,7 @@ class YumiActivity : ComponentActivity() {
 
     private fun performSwcAction(action: SwcAction) {
         val state = vm.player.state.value
+        val progress = vm.player.progress.value
         when (action) {
             SwcAction.PLAY_PAUSE -> vm.togglePlay()
             SwcAction.PLAY -> vm.player.resumePlayback()
@@ -163,13 +164,13 @@ class YumiActivity : ComponentActivity() {
             SwcAction.CYCLE_MODE -> vm.cycleMode()
             SwcAction.SEEK_FORWARD -> {
                 val duration = state.durationMs.coerceAtLeast(0)
-                val target = (state.positionMs + 15_000).let {
+                val target = (progress.positionMs + 15_000).let {
                     if (duration > 0) it.coerceAtMost(duration) else it
                 }
                 vm.seekTo(target)
             }
             SwcAction.SEEK_BACKWARD -> {
-                vm.seekTo((state.positionMs - 15_000).coerceAtLeast(0))
+                vm.seekTo((progress.positionMs - 15_000).coerceAtLeast(0))
             }
         }
     }

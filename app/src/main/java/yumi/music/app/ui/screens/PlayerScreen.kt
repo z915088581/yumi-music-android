@@ -86,6 +86,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -124,6 +125,7 @@ import yumi.music.app.design.yumiBackdrop
 import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.blur as backdropBlur
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -139,6 +141,7 @@ import yumi.music.app.design.revealOnEnter
 import yumi.music.app.design.seedTint
 import yumi.music.app.design.yumiColors
 import yumi.music.app.design.yumiPanel
+import yumi.music.app.playback.PlaybackProgress
 import yumi.music.app.playback.PlaybackUiState
 import yumi.music.app.ui.components.AnimatedPlayPauseIcon
 import yumi.music.app.ui.components.CoverArt
@@ -154,11 +157,13 @@ import yumi.music.app.ui.components.YumiPill
 import yumi.music.app.ui.components.formatTime
 import yumi.music.model.Lyric
 import yumi.music.model.Song
+import kotlinx.coroutines.flow.StateFlow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlayerScreen(
     state: PlaybackUiState,
+    progressFlow: StateFlow<PlaybackProgress>,
     lyrics: List<Lyric>,
     isFavorite: Boolean,
     wide: Boolean,
@@ -478,20 +483,16 @@ fun PlayerScreen(
                             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                                 if (maxHeight < 160.dp) {
                                     // 低矮窗口只显示当前一句；点歌名或唱片仍能打开完整歌词。
-                                    val line = lyrics.lastOrNull { it.time <= state.positionMs } ?: lyrics.firstOrNull()
-                                    Text(
-                                        text = line?.text?.ifBlank { "· · ·" } ?: "纯音乐，请欣赏",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = if (line == null) c.textFaint else c.accent,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.align(Alignment.Center)
-                                            .clickable { showFullLyrics = true },
+                                    NowLyricLine(
+                                        lyrics = lyrics,
+                                        progressFlow = progressFlow,
+                                        modifier = Modifier.align(Alignment.Center),
+                                        onClick = { showFullLyrics = true },
                                     )
                                 } else {
                                     LyricsPane(
                                         lyrics = lyrics,
-                                        positionMs = state.positionMs,
+                                        progressFlow = progressFlow,
                                         modifier = Modifier.fillMaxSize(),
                                         alignCenter = !wide,
                                         onSeekLine = { onSeek(it.toInt()) },
@@ -500,6 +501,7 @@ fun PlayerScreen(
                             }
                             Transport(
                                 state = state,
+                                progressFlow = progressFlow,
                                 onToggle = onToggle,
                                 onNext = animatedNext,
                                 onPrevious = animatedPrevious,
@@ -528,7 +530,7 @@ fun PlayerScreen(
                     song = s,
                     lyrics = lyrics,
                     state = state,
-                    positionMs = state.positionMs,
+                    progressFlow = progressFlow,
                     durationMs = if (state.durationMs > 0) state.durationMs.toInt()
                     else s.durationMs.toInt(),
                     isFavorite = isFavorite,
@@ -580,7 +582,7 @@ private fun FullLyricsOverlay(
     song: Song,
     lyrics: List<Lyric>,
     state: PlaybackUiState,
-    positionMs: Int,
+    progressFlow: StateFlow<PlaybackProgress>,
     durationMs: Int,
     isFavorite: Boolean,
     onSeek: (Int) -> Unit,
@@ -655,7 +657,7 @@ private fun FullLyricsOverlay(
             Spacer(Modifier.height(4.dp))
             LyricsPane(
                 lyrics = lyrics,
-                positionMs = positionMs,
+                progressFlow = progressFlow,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
@@ -669,8 +671,8 @@ private fun FullLyricsOverlay(
                     .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = formatTime(positionMs),
+                ProgressPositionText(
+                    progressFlow = progressFlow,
                     style = MaterialTheme.typography.labelMedium,
                     color = c.textDim,
                 )
@@ -683,6 +685,7 @@ private fun FullLyricsOverlay(
             }
             MiniPlayer(
                 state = state,
+                progressFlow = progressFlow,
                 modifier = Modifier.fillMaxWidth(),
                 onOpen = onClose,
                 onToggle = onToggle,
@@ -1039,7 +1042,7 @@ private fun AlbumPane(
 @Composable
 private fun LyricsPane(
     lyrics: List<Lyric>,
-    positionMs: Int,
+    progressFlow: StateFlow<PlaybackProgress>,
     modifier: Modifier = Modifier,
     alignCenter: Boolean,
     onSeekLine: ((Long) -> Unit)? = null,
@@ -1056,8 +1059,13 @@ private fun LyricsPane(
         }
         return
     }
-    val active = remember(lyrics, positionMs) {
-        lyrics.indexOfLast { it.time <= positionMs }.coerceAtLeast(0)
+    // 进度 400ms 更新一次，但只在当前歌词行真正变化时才重组歌词列表。
+    val progressState by progressFlow.collectAsStateWithLifecycle()
+    val active by remember(lyrics) {
+        derivedStateOf {
+            val pos = progressState.positionMs
+            lyrics.indexOfLast { it.time <= pos }.coerceAtLeast(0)
+        }
     }
     val listState = rememberLazyListState()
     val userScrolling = remember { mutableStateOf(false) }
@@ -1152,6 +1160,7 @@ private fun LyricsPane(
 @Composable
 private fun Transport(
     state: PlaybackUiState,
+    progressFlow: StateFlow<PlaybackProgress>,
     onToggle: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
@@ -1164,9 +1173,6 @@ private fun Transport(
     val c = yumiColors
     val duration = if (state.durationMs > 0) state.durationMs
     else (state.song?.durationMs ?: 0L).toInt()
-    var dragging by remember { mutableStateOf(false) }
-    var dragValue by remember { mutableFloatStateOf(0f) }
-    val progress = if (dragging) dragValue else state.progress
 
     val glass = LocalGlassEnabled.current
     Column(
@@ -1190,42 +1196,11 @@ private fun Transport(
             .padding(top = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Slider(
-            value = progress,
-            onValueChange = {
-                dragging = true
-                dragValue = it
-            },
-            onValueChangeFinished = {
-                dragging = false
-                onSeek((dragValue * duration).toInt())
-            },
-            colors = SliderDefaults.colors(
-                thumbColor = c.accent,
-                activeTrackColor = c.accent,
-                inactiveTrackColor = c.hairline,
-                activeTickColor = Color.Transparent,
-                inactiveTickColor = Color.Transparent,
-            ),
-            modifier = Modifier.fillMaxWidth(),
+        SeekProgressSection(
+            progressFlow = progressFlow,
+            durationMs = duration,
+            onSeek = onSeek,
         )
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-        ) {
-            Text(
-                text = formatTime(if (dragging) (dragValue * duration).toInt() else state.positionMs),
-                style = MaterialTheme.typography.labelMedium,
-                color = c.textDim,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = formatTime(duration),
-                style = MaterialTheme.typography.labelMedium,
-                color = c.textFaint,
-            )
-        }
         Spacer(Modifier.height(if (compact) 2.dp else 8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1474,5 +1449,98 @@ private fun QueueSheet(
             }
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+
+@Composable
+private fun ProgressPositionText(
+    progressFlow: StateFlow<PlaybackProgress>,
+    style: androidx.compose.ui.text.TextStyle,
+    color: Color,
+) {
+    val progressState by progressFlow.collectAsStateWithLifecycle()
+    Text(
+        text = formatTime(progressState.positionMs),
+        style = style,
+        color = color,
+    )
+}
+
+@Composable
+private fun NowLyricLine(
+    lyrics: List<Lyric>,
+    progressFlow: StateFlow<PlaybackProgress>,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val c = yumiColors
+    val progressState by progressFlow.collectAsStateWithLifecycle()
+    val line by remember(lyrics) {
+        derivedStateOf {
+            val pos = progressState.positionMs
+            lyrics.lastOrNull { it.time <= pos } ?: lyrics.firstOrNull()
+        }
+    }
+    Text(
+        text = line?.text?.ifBlank { "· · ·" } ?: "纯音乐，请欣赏",
+        style = MaterialTheme.typography.titleMedium,
+        color = if (line == null) c.textFaint else c.accent,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.clickable(onClick = onClick),
+    )
+}
+
+@Composable
+private fun SeekProgressSection(
+    progressFlow: StateFlow<PlaybackProgress>,
+    durationMs: Int,
+    onSeek: (Int) -> Unit,
+) {
+    val c = yumiColors
+    val progressState by progressFlow.collectAsStateWithLifecycle()
+    var dragging by remember { mutableStateOf(false) }
+    var dragValue by remember { mutableFloatStateOf(0f) }
+    val total = if (durationMs > 0) durationMs else progressState.durationMs
+    val progress = if (dragging) dragValue else progressState.progress
+    val shownPosition = if (dragging) (dragValue * total).toInt() else progressState.positionMs
+    Column(Modifier.fillMaxWidth()) {
+        Slider(
+            value = progress,
+            onValueChange = {
+                dragging = true
+                dragValue = it
+            },
+            onValueChangeFinished = {
+                dragging = false
+                onSeek((dragValue * total).toInt())
+            },
+            colors = SliderDefaults.colors(
+                thumbColor = c.accent,
+                activeTrackColor = c.accent,
+                inactiveTrackColor = c.hairline,
+                activeTickColor = Color.Transparent,
+                inactiveTickColor = Color.Transparent,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+        ) {
+            Text(
+                text = formatTime(shownPosition),
+                style = MaterialTheme.typography.labelMedium,
+                color = c.textDim,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = formatTime(total),
+                style = MaterialTheme.typography.labelMedium,
+                color = c.textFaint,
+            )
+        }
     }
 }

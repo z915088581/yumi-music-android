@@ -282,6 +282,7 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                                 if (wide || !dockStyle.hidesMiniPlayer) {
                                     MiniPlayer(
                                         state = player,
+                                        progressFlow = vm.player.progress,
                                         modifier = if (wide) {
                                             Modifier.padding(horizontal = 24.dp).padding(bottom = 14.dp)
                                         } else Modifier.padding(horizontal = 12.dp),
@@ -381,6 +382,7 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                     CollectionDetailScreen(
                         detail = d,
                         player = player,
+                        progressFlow = vm.player.progress,
                         favorites = library.favorites,
                         wide = wide,
                         bottomPadding = if (wide) 80.dp else 96.dp,
@@ -421,6 +423,7 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                 CompositionLocalProvider(LocalPlayerBackdrop provides contentBackdrop) {
                 PlayerScreen(
                     state = player,
+                    progressFlow = vm.player.progress,
                     lyrics = lyrics,
                     isFavorite = library.isFavorite(player.song),
                     wide = layout.splitPlayer,
