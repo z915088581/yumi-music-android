@@ -105,6 +105,11 @@ public class CloudAccount {
         public boolean isOk() { return OK.equals(status); }
     }
 
+    /** 写入过程中另一台设备更新了同一账号：放弃本次写入并从云端重新合并，避免静默覆盖丢更新。 */
+    private static final class CloudConflictException extends Exception {
+        CloudConflictException(String message) { super(message); }
+    }
+
     private static final String CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
     private CloudAccount() {
@@ -304,7 +309,7 @@ public class CloudAccount {
     }
 
     private static JSONObject readViaMiyo(int timeoutMs) throws Exception {
-        int budget = timeoutMs > 0 ? timeoutMs : 25000;
+        int budget = timeoutMs > 0 ? timeoutMs : 30000;
         String raw = Http.getStringFastGzip(withTs(MIYO_READ_URL), budget);
         JSONObject feedRoot = new JSONObject(raw);
         JSONArray feed = feedRoot.optJSONArray("feed");
@@ -821,7 +826,7 @@ public class CloudAccount {
         Exception last = null;
         for (int attempt = 0; attempt < 2; attempt++) {
             try {
-                JSONObject m = readViaMiyo(attempt == 0 ? 25000 : 30000);
+                JSONObject m = readViaMiyo(attempt == 0 ? 30000 : 36000);
                 if (m != null && hasAccounts(m)) return prepareRoot(m, null);
             } catch (Exception e) {
                 last = e;
@@ -990,12 +995,23 @@ public class CloudAccount {
     }
 
     /** 写回云端；优先 HTTPS JSON，失败再切 API，HTTP 只作最后兜底。云快照本身已用密码派生的 AES 加密。 */
-    /** 写 MIYO 前必须成功读到云端最新快照，并补齐缺失账号/用更新时间更新的账号，避免用旧根覆盖云端。 */
-    private static void mergeLatestMiyoAccounts(JSONObject root) throws Exception {
-        JSONObject latest = readViaMiyo(25000);
+    /**
+     * 写 MIYO 前必须成功读到云端最新快照，并补齐缺失账号/用更新时间更新的账号，避免用旧根覆盖云端。
+     *
+     * <p>v441：protectUid 非空时表示本次 push 的目标账号。该账号的条目绝不在这里被另一台设备的
+     * 云端条目替换：如果云端同账号比本次刚封好的条目更新，说明读取与写入之间另一台设备刚推过，
+     * 返回 true 让调用方重新读取云端、重新合并本地与远端后再写，而不是静默丢本次改动。</p>
+     */
+    private static boolean mergeLatestMiyoAccounts(JSONObject root, String protectUid) throws Exception {
+        JSONObject latest = readViaMiyo(32000);
         if (latest == null || !hasAccounts(latest)) throw new Exception("cloud latest unavailable");
         JSONObject dst = accounts(root);
         JSONObject src = accounts(latest);
+        String protectKey = null;
+        if (protectUid != null && protectUid.trim().length() > 0) {
+            try { protectKey = key(protectUid); } catch (Throwable ignored) { }
+        }
+        boolean conflict = false;
         int added = 0;
         int refreshed = 0;
         Iterator<String> keys = src.keys();
@@ -1003,6 +1019,16 @@ public class CloudAccount {
             String k = keys.next();
             JSONObject sa = src.optJSONObject(k);
             JSONObject da = dst.optJSONObject(k);
+            if (protectKey != null && protectKey.equals(k)) {
+                if (sa != null && da != null) {
+                    long su = sa.optLong("updated", 0L);
+                    long du = da.optLong("updated", 0L);
+                    String sp = sa.optString("payload", "");
+                    String dp = da.optString("payload", "");
+                    if (su > du || (su == du && !sp.equals(dp))) conflict = true;
+                }
+                continue;
+            }
             if (da == null && sa != null) {
                 dst.put(k, new JSONObject(sa.toString()));
                 added++;
@@ -1017,11 +1043,22 @@ public class CloudAccount {
         if (added > 0 || refreshed > 0) {
             YLog.log("cloud merge: 写入前补齐 " + added + " 个账号，更新 " + refreshed + " 个较新账号");
         }
+        return conflict;
     }
 
     private static void writeRoot(JSONObject root) throws Exception {
+        writeRoot(root, null, true);
+    }
+
+    private static void writeRoot(JSONObject root, String protectUid, boolean force) throws Exception {
         JSONObject safe = guardRootForWrite(root);
-        mergeLatestMiyoAccounts(safe);
+        boolean conflict = mergeLatestMiyoAccounts(safe, protectUid);
+        if (conflict && !force) {
+            throw new CloudConflictException("另一台设备刚刚同步了该账号，正在重新合并");
+        }
+        if (conflict) {
+            YLog.log("cloud conflict: 多次重试后仍并发更新，已写入包含本机改动的并集快照");
+        }
         saveLocalBackup(safe);
         if (!MIYO_WRITE_URL.startsWith("http")) throw new Exception("cloud write endpoint missing");
         // 只写 MIYO 主桶：旧 JSON 桶已经停更，写过去会造成“本机以为成功、其它设备永远读不到”的分裂状态。
@@ -2249,6 +2286,38 @@ public class CloudAccount {
                 + "|" + yumi.music.model.SongKey.norm(o.optString("artist", ""));
     }
 
+    /**
+     * v441：收藏用跨音源身份键。同一首歌在网易云 / QQ / 酷我收藏时严格 key 不同，
+     * 但本机展示会用 SongKey.same 去重成一首；如果云端合并与删除墓碑仍按严格 key，
+     * 一端取消收藏后另一端音源的重复记录会复活。收藏合并、墓碑与内容比较统一使用跨源键。
+     */
+    private static String favKey(JSONObject o) {
+        if (o == null) return "";
+        try {
+            yumi.music.model.Song s = new yumi.music.model.Song();
+            s.id = o.optLong("id");
+            s.source = o.optString("source", "netease");
+            s.sid = o.optString("sid", "");
+            s.name = o.optString("name", "");
+            s.artist = o.optString("artist", "");
+            String identity = yumi.music.model.SongKey.identity(s);
+            if (identity.length() > 0) return "x" + identity;
+        } catch (Throwable ignored) { }
+        return songKey(o);
+    }
+
+    private static java.util.HashSet<String> favKeysOf(String raw) {
+        java.util.HashSet<String> out = new java.util.HashSet<String>();
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray(raw == null || raw.length() == 0 ? "[]" : raw);
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o != null) out.add(favKey(o));
+            }
+        } catch (Throwable ignored) { }
+        return out;
+    }
+
     private static String mergeFavJson(String local, String remote, String deleted) {
         try {
             Map<String, Long> delAt = timesOf(deleted);
@@ -2258,7 +2327,7 @@ public class CloudAccount {
                 JSONArray la = new JSONArray(local == null || local.length() == 0 ? "[]" : local);
                 for (int i = 0; i < la.length(); i++) {
                     JSONObject lo = la.optJSONObject(i);
-                    if (lo != null) localKeys.add(songKey(lo));
+                    if (lo != null) localKeys.add(favKey(lo));
                 }
             } catch (Throwable ignored) { }
             long syntheticBase = System.currentTimeMillis();
@@ -2270,15 +2339,22 @@ public class CloudAccount {
                 for (int i = 0; i < arr.length(); i++) {
                     JSONObject o = arr.optJSONObject(i);
                     if (o == null) continue;
-                    String key = songKey(o);
+                    String key = favKey(o);
                     // v392：云端有、本机没有、又没时间戳的记录，视为刚同步过来的新收藏，
                     // 给一个置顶时间；不再按“本机在前、云端追加”落到列表底部。
                     if (si == 1 && !localKeys.contains(key) && o.optLong("at", 0) == 0) {
                         try { o.put("at", syntheticBase - i); } catch (Throwable ignored) { }
                     }
                     JSONObject old = merged.get(key);
-                    // 同一首歌两端都有时保留收藏时间较新的记录。
-                    if (old == null || o.optLong("at", 0) > old.optLong("at", 0)) {
+                    // 同一首歌两端都有时保留收藏时间较新的记录；跨音源重复收藏在这里合并成一条。
+                    if (old == null) {
+                        merged.put(key, o);
+                    } else if (o.optLong("at", 0) > old.optLong("at", 0)) {
+                        merged.put(key, o);
+                    } else if (o.optLong("at", 0) == old.optLong("at", 0)
+                            && "netease".equals(o.optString("source", ""))
+                            && !"netease".equals(old.optString("source", ""))) {
+                        // 同时间戳优先保留网易云条目，和本机默认播放源的记录保持一致。
                         merged.put(key, o);
                     }
                 }
@@ -2298,8 +2374,9 @@ public class CloudAccount {
             JSONArray out = new JSONArray();
             for (JSONObject o : ordered) {
                 if (o == null) continue;
-                String key = songKey(o);
+                String key = favKey(o);
                 Long deadAt = delAt.get(key);
+                if (deadAt == null) deadAt = delAt.get(songKey(o));
                 // 删除时间不早于收藏时间：删除优先；重新收藏更晚：允许复活。
                 if (deadAt != null && o.optLong("at", 0) <= deadAt.longValue()) continue;
                 out.put(o);
@@ -2320,9 +2397,9 @@ public class CloudAccount {
                 for (int i = 0; i < arr.length(); i++) {
                     JSONObject o = arr.optJSONObject(i);
                     if (o == null) continue;
-                    String key = songKey(o);
+                    String key = favKey(o);
                     JSONObject old = merged.get(key);
-                    // 同 key 的墓碑保留删除时间更晚的一条。
+                    // 同 key 的墓碑保留删除时间更晚的一条；跨音源重复墓碑合并成一条。
                     if (old == null || o.optLong("at", 0) >= old.optLong("at", 0)) {
                         merged.put(key, o);
                     }
@@ -2356,7 +2433,8 @@ public class CloudAccount {
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.optJSONObject(i);
                 if (o == null) continue;
-                Long favTime = favAt.get(songKey(o));
+                Long favTime = favAt.get(favKey(o));
+                if (favTime == null) favTime = favAt.get(songKey(o));
                 // 收藏时间晚于删除时间，说明用户重新收藏了，撤掉墓碑。
                 if (favTime != null && favTime.longValue() > o.optLong("at", 0)) continue;
                 out.put(o);
@@ -2374,10 +2452,13 @@ public class CloudAccount {
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.optJSONObject(i);
                 if (o == null) continue;
-                String key = songKey(o);
-                Long old = out.get(key);
                 long at = o.optLong("at", 0);
-                if (old == null || at > old.longValue()) out.put(key, at);
+                // 同时登记严格 key 与跨源 key：兼容旧版本写入的墓碑记录。
+                String[] keys = {favKey(o), songKey(o)};
+                for (String key : keys) {
+                    Long old = out.get(key);
+                    if (old == null || at > old.longValue()) out.put(key, at);
+                }
             }
         } catch (Throwable ignored) { }
         return out;
@@ -2385,8 +2466,8 @@ public class CloudAccount {
 
     public static boolean sameFavContent(JSONObject a, JSONObject b) {
         if (a == null || b == null) return a == b;
-        return keysOf(a.optString("fav", "")).equals(keysOf(b.optString("fav", "")))
-                && keysOf(a.optString("favDeleted", "[]")).equals(keysOf(b.optString("favDeleted", "[]")));
+        return favKeysOf(a.optString("fav", "")).equals(favKeysOf(b.optString("fav", "")))
+                && favKeysOf(a.optString("favDeleted", "[]")).equals(favKeysOf(b.optString("favDeleted", "[]")));
     }
 
     public static boolean sameRecentContent(JSONObject a, JSONObject b) {
@@ -2503,89 +2584,114 @@ public class CloudAccount {
     public static Result push(String id, String pwd, JSONObject snapshot,
                               boolean dirtyFav, boolean dirtyRecent, boolean dirtyPlaylist) {
         Result r = new Result();
-        try {
-            String uid = id == null ? "" : id.trim();
-            JSONObject root = readRoot();
-            JSONObject all = accounts(root);
-            JSONObject a = findAccount(all, uid);
-            if (a == null) {
-                r.status = NO_ACCOUNT;
+        String uid = id == null ? "" : id.trim();
+        final int maxAttempts = 3;
+        for (int attempt = 0; attempt < maxAttempts; attempt++) {
+            r = new Result();
+            try {
+                JSONObject root = readRoot();
+                JSONObject all = accounts(root);
+                JSONObject a = findAccount(all, uid);
+                if (a == null) {
+                    r.status = NO_ACCOUNT;
+                    return r;
+                }
+                String salt = a.optString("salt", "");
+                if (!a.optString("pwd", "").equals(hash(pwd, salt))) {
+                    r.status = BAD_PASSWORD;
+                    return r;
+                }
+                JSONObject remote = open(a, pwd);
+                if (remote == null) {
+                    r.status = CORRUPT;
+                    r.message = "云端数据校验失败，已阻止覆盖";
+                    return r;
+                }
+                JSONObject local = snapshot == null ? new JSONObject() : snapshot;
+                JSONObject data = new JSONObject();
+                Iterator<String> it = remote.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    data.put(k, remote.opt(k));
+                }
+
+                JSONObject merged = mergeSnapshots(local, data);
+                if (dirtyFav || !data.has("fav")) {
+                    // v374：推送也先与云端并集，绝不用本机列表覆盖另一台设备新增的收藏。
+                    data.put("fav", merged.optString("fav", ""));
+                    data.put("favDeleted", merged.optString("favDeleted", "[]"));
+                } else if (!data.has("favDeleted")) {
+                    data.put("favDeleted", local.optString("favDeleted", "[]"));
+                }
+                if (dirtyRecent || !data.has("recent")) {
+                    // 最近播放：本地刚播的放最前，再接云端已有记录。
+                    data.put("recent", mergeRecentJson(local.optString("recent", ""),
+                            data.optString("recent", "")));
+                }
+                if (dirtyPlaylist || !data.has("playlists")) {
+                    data.put("playlists", merged.optString("playlists", ""));
+                    data.put("plData", merged.optString("plData", "{}"));
+                    data.put("plCovers", merged.optString("plCovers", "{}"));
+                    data.put("plDeleted", merged.optString("plDeleted", ""));
+                    data.put("plDeletedAt", merged.optString("plDeletedAt", "{}"));
+                    data.put("plAddedAt", merged.optString("plAddedAt", "{}"));
+                    data.put("plSongsDeleted", merged.optString("plSongsDeleted", "{}"));
+                }
+                // 回收站与云端始终做并集：一端删除/找回，另一端打开回收站或同步后都能看到一致结果。
+                data.put("trash", merged.optString("trash", local.optString("trash", "")));
+                if (merged.has("social")) data.put("social", merged.optString("social", ""));
+
+                // 资料按 profileUpdated 合并：本机刚改的昵称/头像/简介/手机号能推到云端，
+                // 旧设备的旧资料不会反向覆盖新资料。
+                String mergedNick = merged.optString("nick", data.optString("nick", ""));
+                String mergedAvatar = merged.optString("avatar", data.optString("avatar", ""));
+                String mergedPhone = merged.optString("phone", data.optString("phone", ""));
+                data.put("nick", mergedNick);
+                data.put("avatar", mergedAvatar);
+                data.put("phone", mergedPhone);
+                data.put("bio", merged.optString("bio", data.optString("bio", "")));
+                data.put("profileUpdated", merged.optLong("profileUpdated", 0L));
+                data.put("profileTimes", merged.optString("profileTimes", ""));
+                if (mergedNick.length() > 0) a.put("nickPub", mergedNick);
+
+                long now = System.currentTimeMillis();
+                data.put("id", uid);
+                data.put("updated", now);
+                seal(a, data, pwd, salt);
+                a.put("updated", now);
+                all.put(key(uid), a);
+                root.put("accounts", all);
+                // 最后一次重试即使仍有并发更新也继续写入，保证本机刚封好的并集不丢；
+                // 前两次冲突则抛出后回到循环顶部，重新读取最新云端并重新与本地并集。
+                writeRoot(root, uid, attempt == maxAttempts - 1);
+                r.status = OK;
+                r.id = uid;
+                r.account = data;
+                r.message = "已加密同步到云端";
+                return r;
+            } catch (CloudConflictException ce) {
+                r.status = NETWORK;
+                r.message = "另一台设备刚刚同步，正在重新合并";
+                YLog.log("cloud push conflict: 第 " + (attempt + 1) + " 次尝试遇到并发更新");
+                if (attempt < maxAttempts - 1) {
+                    try { Thread.sleep(220L + attempt * 260L); }
+                    catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        r.message = "同步被中断，请重试";
+                        return r;
+                    }
+                }
+            } catch (Exception e) {
+                r.status = NETWORK;
+                r.message = e.getClass().getSimpleName()
+                        + (e.getMessage() == null || e.getMessage().length() == 0
+                        ? "" : " · " + e.getMessage());
                 return r;
             }
-            String salt = a.optString("salt", "");
-            if (!a.optString("pwd", "").equals(hash(pwd, salt))) {
-                r.status = BAD_PASSWORD;
-                return r;
-            }
-            JSONObject remote = open(a, pwd);
-            if (remote == null) {
-                r.status = CORRUPT;
-                r.message = "云端数据校验失败，已阻止覆盖";
-                return r;
-            }
-            JSONObject local = snapshot == null ? new JSONObject() : snapshot;
-            JSONObject data = new JSONObject();
-            Iterator<String> it = remote.keys();
-            while (it.hasNext()) {
-                String k = it.next();
-                data.put(k, remote.opt(k));
-            }
-
-            JSONObject merged = mergeSnapshots(local, data);
-            if (dirtyFav || !data.has("fav")) {
-                // v374：推送也先与云端并集，绝不用本机列表覆盖另一台设备新增的收藏。
-                data.put("fav", merged.optString("fav", ""));
-                data.put("favDeleted", merged.optString("favDeleted", "[]"));
-            } else if (!data.has("favDeleted")) {
-                data.put("favDeleted", local.optString("favDeleted", "[]"));
-            }
-            if (dirtyRecent || !data.has("recent")) {
-                // 最近播放：本地刚播的放最前，再接云端已有记录。
-                data.put("recent", mergeRecentJson(local.optString("recent", ""),
-                        data.optString("recent", "")));
-            }
-            if (dirtyPlaylist || !data.has("playlists")) {
-                data.put("playlists", merged.optString("playlists", ""));
-                data.put("plData", merged.optString("plData", "{}"));
-                data.put("plCovers", merged.optString("plCovers", "{}"));
-                data.put("plDeleted", merged.optString("plDeleted", ""));
-                data.put("plDeletedAt", merged.optString("plDeletedAt", "{}"));
-                data.put("plAddedAt", merged.optString("plAddedAt", "{}"));
-                data.put("plSongsDeleted", merged.optString("plSongsDeleted", "{}"));
-            }
-            // 回收站与云端始终做并集：一端删除/找回，另一端打开回收站或同步后都能看到一致结果。
-            data.put("trash", merged.optString("trash", local.optString("trash", "")));
-            if (merged.has("social")) data.put("social", merged.optString("social", ""));
-
-            // 资料按 profileUpdated 合并：本机刚改的昵称/头像/简介/手机号能推到云端，
-            // 旧设备的旧资料不会反向覆盖新资料。
-            String mergedNick = merged.optString("nick", data.optString("nick", ""));
-            String mergedAvatar = merged.optString("avatar", data.optString("avatar", ""));
-            String mergedPhone = merged.optString("phone", data.optString("phone", ""));
-            data.put("nick", mergedNick);
-            data.put("avatar", mergedAvatar);
-            data.put("phone", mergedPhone);
-            data.put("bio", merged.optString("bio", data.optString("bio", "")));
-            data.put("profileUpdated", merged.optLong("profileUpdated", 0L));
-            data.put("profileTimes", merged.optString("profileTimes", ""));
-            if (mergedNick.length() > 0) a.put("nickPub", mergedNick);
-
-            data.put("id", uid);
-            data.put("updated", System.currentTimeMillis());
-            seal(a, data, pwd, salt);
-            a.put("updated", System.currentTimeMillis());
-            all.put(key(uid), a);
-            root.put("accounts", all);
-            writeRoot(root);
-            r.status = OK;
-            r.id = uid;
-            r.account = data;
-            r.message = "已加密同步到云端";
-        } catch (Exception e) {
-            r.status = NETWORK;
-            r.message = e.getClass().getSimpleName()
-                    + (e.getMessage() == null || e.getMessage().length() == 0
-                    ? "" : " · " + e.getMessage());
+        }
+        r.status = NETWORK;
+        if (r.message == null || r.message.length() == 0) {
+            r.message = "多设备同时同步冲突，请稍后重试";
         }
         return r;
     }
