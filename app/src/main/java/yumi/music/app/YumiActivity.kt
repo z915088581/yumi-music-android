@@ -135,11 +135,17 @@ class YumiActivity : ComponentActivity() {
         super.onStart()
         vm.player.start()
         vm.player.refresh()
+        vm.setAppForeground(true)
     }
 
     override fun onResume() {
         super.onResume()
         vm.refreshCloudOnResume()
+    }
+
+    override fun onStop() {
+        vm.setAppForeground(false)
+        super.onStop()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

@@ -159,6 +159,7 @@ fun MineScreen(
     onOpenSettings: () -> Unit = {},
     onOpenTrash: () -> Unit = {},
     onOpenMiyo: () -> Unit = {},
+    onSyncCloud: () -> Unit = {},
     onFavoritesSort: (Int) -> Unit = {},
     onFavoriteMove: (Int, Int) -> Unit = { _, _ -> },
     onRemoveFavorites: (List<Song>) -> Unit = {},
@@ -307,6 +308,7 @@ fun MineScreen(
                         showProfile = true
                     },
                     onOpenMiyo = onOpenMiyo,
+                    onSyncCloud = onSyncCloud,
                 )
             }
             Spacer(Modifier.height(16.dp))
@@ -803,6 +805,7 @@ private fun ProfileCard(
     onLogout: () -> Unit,
     onEdit: () -> Unit,
     onOpenMiyo: () -> Unit = {},
+    onSyncCloud: () -> Unit = {},
 ) {
     val c = yumiColors
     Box(
@@ -812,6 +815,7 @@ private fun ProfileCard(
             .border(1.dp, c.hairline, RoundedCornerShape(24.dp))
             .padding(18.dp),
     ) {
+        Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val avatar = remember(account.avatar) { decodeAvatar(account.avatar) }
             Box(
@@ -932,6 +936,23 @@ private fun ProfileCard(
                     AccountPill("注册", filled = false, onClick = onRegister)
                 }
             }
+        }
+        if (account.loggedIn) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "云端双向同步 · 自动拉取云端改动并上传本机改动",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.textFaint,
+                    modifier = Modifier.weight(1f),
+                )
+                AccountPill("立即同步", filled = false, onClick = onSyncCloud)
+            }
+        }
         }
     }
 }

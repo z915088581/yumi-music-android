@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -241,9 +242,15 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     private val _guideActions = MutableStateFlow<Set<String>>(emptySet())
     val guideActions: StateFlow<Set<String>> = _guideActions.asStateFlow()
     private var cloudSyncJob: Job? = null
-    private val cloudSyncMutex = Mutex()
+    /** 云快照拉取/推送共用一把锁，避免前台轮询和上传同时改同一份快照。 */
+    private val cloudOpMutex = Mutex()
     private var lastCloudSyncWarnAt = 0L
     private var lastCloudPullWarnAt = 0L
+    private var lastCloudPwdWarnAt = 0L
+    private var lastCloudPullRequestAt = 0L
+    private var cloudBurstUntil = 0L
+    @Volatile private var appInForeground = false
+    private var cloudAutoJob: Job? = null
     private var cloudPullJob: Job? = null
     private var cloudAvatarJob: Job? = null
 
@@ -309,6 +316,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         if (next == Tab.Library) {
             refreshLibrary()
             if (!_account.value.busy) _account.value = readAccountState().copy(message = _account.value.message)
+            cloudBurstUntil = System.currentTimeMillis() + 30_000L
             pullCloudIfPossible()
         }
     }
@@ -349,6 +357,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         refreshTrash()
         _showTrash.value = true
         // 打开回收站先拉一次云端快照并合并，保证另一台设备的删除/找回记录能看到
+        cloudBurstUntil = System.currentTimeMillis() + 30_000L
         pullCloudIfPossible()
     }
 
@@ -412,42 +421,136 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- 云端多端同步 ----------------
 
-    /** 回到前台或进入「我的」时拉一次云端，账号资料/歌单/收藏一起刷新。 */
+    /** Activity 在前台/后台时通知 ViewModel，自动双向同步只在前台运行。 */
+    fun setAppForeground(visible: Boolean) {
+        appInForeground = visible
+        if (visible) {
+            ensureCloudAutoLoop()
+        } else {
+            cloudAutoJob?.cancel()
+            cloudAutoJob = null
+        }
+    }
+
+    /** 回到前台或进入「我的」时立刻拉一次云端，并短时提高自动拉取频率。 */
     fun refreshCloudOnResume() {
+        cloudBurstUntil = System.currentTimeMillis() + 60_000L
+        ensureCloudAutoLoop()
         pullCloudIfPossible()
     }
 
+    /**
+     * 恢复旧版那种“本机改动上传 + 云端改动自动拉取”的双向同步：
+     * 前台时定时只读拉云端，合并到本机；本机有云端没有的内容时自动补推。
+     */
+    private fun ensureCloudAutoLoop() {
+        if (cloudAutoJob?.isActive == true) return
+        cloudAutoJob = viewModelScope.launch {
+            while (isActive) {
+                delay(cloudPollDelayMs())
+                if (!appInForeground) continue
+                if (!_account.value.loggedIn || _account.value.id.isBlank()) continue
+                if (cloudSessionPwd.isBlank()) {
+                    warnCloudSessionInvalid(false)
+                    continue
+                }
+                if (cloudOpMutex.isLocked) continue
+                performCloudPull(manual = false)
+            }
+        }
+    }
+
+    private fun cloudPollDelayMs(): Long =
+        if (System.currentTimeMillis() < cloudBurstUntil) 8_000L else 25_000L
+
+    private fun warnCloudSessionInvalid(manual: Boolean) {
+        val now = System.currentTimeMillis()
+        if (!manual && now - lastCloudPwdWarnAt < 60_000L) return
+        lastCloudPwdWarnAt = now
+        _messages.tryEmit(
+            if (manual) "云同步会话已失效，请退出云账号后重新登录"
+            else "云同步未启用：登录会话已失效，请退出云账号后重新登录",
+        )
+    }
+
+    /** 手动同步入口：立即拉取云端并补传本机新增内容。 */
+    fun forceCloudSync() {
+        val acct = _account.value
+        if (!acct.loggedIn || acct.id.isBlank()) {
+            _messages.tryEmit("请先登录云账号")
+            return
+        }
+        if (cloudSessionPwd.isBlank()) {
+            warnCloudSessionInvalid(true)
+            return
+        }
+        cloudBurstUntil = System.currentTimeMillis() + 60_000L
+        if (cloudPullJob?.isActive == true || cloudOpMutex.isLocked) {
+            _messages.tryEmit("正在同步，请稍候…")
+            return
+        }
+        cloudPullJob = viewModelScope.launch { performCloudPull(manual = true) }
+    }
+
     private fun pullCloudIfPossible() {
-        val id = _account.value.id
-        if (!_account.value.loggedIn || id.isBlank()) return
+        val acct = _account.value
+        val id = acct.id
+        if (!acct.loggedIn || id.isBlank()) return
         // 头像走 YUMI 云备份的独立云资料通道，不等待主快照，也不依赖会话密码。
         syncCloudAvatar(id)
-        if (cloudSessionPwd.isBlank()) return
+        if (cloudSessionPwd.isBlank()) {
+            warnCloudSessionInvalid(false)
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (now - lastCloudPullRequestAt < 900L) return
+        lastCloudPullRequestAt = now
+        if (cloudPullJob?.isActive == true) return
+        cloudPullJob = viewModelScope.launch { performCloudPull(manual = false) }
+    }
+
+    private suspend fun performCloudPull(manual: Boolean): Boolean {
+        val acct = _account.value
+        val id = acct.id
+        if (!acct.loggedIn || id.isBlank()) return false
         val pwd = cloudSessionPwd
-        val generation = libraryGeneration
-        cloudPullJob?.cancel()
-        cloudPullJob = viewModelScope.launch {
+        if (pwd.isBlank()) {
+            warnCloudSessionInvalid(manual)
+            return false
+        }
+        if (!cloudOpMutex.tryLock()) {
+            if (manual) _messages.tryEmit("正在同步，请稍候…")
+            return false
+        }
+        try {
+            if (manual) _messages.tryEmit("正在同步云端数据…")
             val ctx = getApplication<Application>()
             // 拉取用只读 pull：不再走 login，避免登录设备绑定把整份旧 root 回写云端。
             val result = withContext(Dispatchers.IO) {
                 runCatching { CloudAccount.pull(id, pwd) }.getOrNull()
             }
+            if (!_account.value.loggedIn || _account.value.id != id) return false
             if (result == null || !result.isOk || result.account == null) {
                 val now = System.currentTimeMillis()
-                if (result != null && now - lastCloudPullWarnAt > 20000L) {
+                if (manual || (result != null && now - lastCloudPullWarnAt > 20_000L)) {
                     lastCloudPullWarnAt = now
-                    val msg = when (result.status) {
+                    val msg = when (result?.status) {
                         CloudAccount.BAD_PASSWORD -> "拉取云端失败：密码校验未通过，请重新登录"
                         CloudAccount.NO_ACCOUNT -> "拉取云端失败：云端找不到这个账号"
                         else -> "拉取云端失败：云服务连接异常，稍后会自动重试"
                     }
                     _messages.tryEmit(msg)
                 }
-                return@launch
+                return false
             }
+            val generation = libraryGeneration
+            val local = withContext(Dispatchers.IO) { ScopedLibraryData.read(ctx, id) }
             val merged = withContext(Dispatchers.IO) {
-                CloudAccount.mergeSnapshots(ScopedLibraryData.read(ctx, id), result.account)
+                CloudAccount.mergeSnapshots(local, result.account)
             }
+            if (!_account.value.loggedIn || _account.value.id != id) return false
+            if (generation != libraryGeneration) return false
+            val changed = libraryContentChanged(local, merged)
             val needPushProfile = listOf("nick", "avatar", "phone", "bio", "region", "prefs").any {
                 merged.optString(it, "") != result.account.optString(it, "")
             }
@@ -456,16 +559,32 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             val needPushLibrary = !CloudAccount.sameFavContent(merged, result.account) ||
                 !CloudAccount.sameRecentContent(merged, result.account) ||
                 !CloudAccount.samePlaylistContent(merged, result.account)
-            if (generation != libraryGeneration) return@launch
-            withContext(Dispatchers.IO) { ScopedLibraryData.apply(ctx, id, merged) }
-            refreshLibrary()
-            refreshTrash()
-            if (_account.value.id == id) {
-                _account.value = readAccountState().copy(message = _account.value.message)
+            if (changed) {
+                withContext(Dispatchers.IO) { ScopedLibraryData.apply(ctx, id, merged) }
+                refreshLibrary()
+                refreshTrash()
+                if (_account.value.id == id) {
+                    _account.value = readAccountState().copy(message = _account.value.message)
+                }
             }
+            if (manual) _messages.tryEmit(
+                if (needPushProfile || needPushLibrary) "云端已合并，正在补传本机新增内容"
+                else "云端同步完成",
+            )
             // 上次云端写入失败（如头像上传时存储节点不可用）或云端快照落后时，拉到新入口后自动补推。
-            if (needPushProfile || needPushLibrary) scheduleCloudSync(800L)
+            if (needPushProfile || needPushLibrary) scheduleCloudSync(600L)
+            return true
+        } finally {
+            cloudOpMutex.unlock()
         }
+    }
+
+    private fun libraryContentChanged(local: JSONObject, merged: JSONObject): Boolean {
+        if (!CloudAccount.sameFavContent(local, merged) ||
+            !CloudAccount.sameRecentContent(local, merged) ||
+            !CloudAccount.samePlaylistContent(local, merged)) return true
+        val keys = listOf("nick", "avatar", "phone", "bio", "region", "prefs", "trash", "social", "plCovers")
+        return keys.any { local.optString(it, "") != merged.optString(it, "") }
     }
 
     /**
@@ -571,33 +690,48 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
      * 推送前 CloudAccount.push 会先与云端并集，不会覆盖另一台设备的新改动。
      */
     private fun scheduleCloudSync(delayMs: Long = 700L) {
-        val id = _account.value.id
-        if (!_account.value.loggedIn || id.isBlank() || cloudSessionPwd.isBlank()) return
+        val acct = _account.value
+        if (!acct.loggedIn || acct.id.isBlank()) return
+        if (cloudSessionPwd.isBlank()) {
+            warnCloudSessionInvalid(false)
+            return
+        }
+        val id = acct.id
         val pwd = cloudSessionPwd
         val generation = libraryGeneration
         cloudSyncJob?.cancel()
         cloudSyncJob = viewModelScope.launch {
             delay(delayMs)
             val ctx = getApplication<Application>()
-            val snapshot = withContext(Dispatchers.IO) { ScopedLibraryData.read(ctx, id) }
+            val preSnap = withContext(Dispatchers.IO) {
+                runCatching { ScopedLibraryData.read(ctx, id) }.getOrNull()
+            } ?: return@launch
             // 头像上传失败后，后续同步时自动补传（包含清空头像）。
-            val localAvatar = snapshot.optString("avatar", "").trim()
+            val localAvatar = preSnap.optString("avatar", "").trim()
             val hasSynced = withContext(Dispatchers.IO) { CloudAvatar.hasSynced(ctx, id) }
             val synced = withContext(Dispatchers.IO) { CloudAvatar.syncedAvatar(ctx, id) }
             if (hasSynced && localAvatar != synced) {
-                launch { pushCloudAvatar(ctx, id, snapshot.optString("nick", ""), localAvatar) }
+                launch { pushCloudAvatar(ctx, id, preSnap.optString("nick", ""), localAvatar) }
             }
             val result = withContext(Dispatchers.IO) {
-                // 旧的同步任务被取消时 IO 阻塞调用未必立刻中断；串行化避免两次推桶互相覆盖。
-                cloudSyncMutex.withLock {
+                // 与前台自动拉取共用一把锁，避免拉取和上传同时改同一份云端快照；
+                // 推送前重新读一次本机快照，保证刚发生的收藏/歌单改动也被带上。
+                cloudOpMutex.withLock {
+                    val snapshot = runCatching { ScopedLibraryData.read(ctx, id) }.getOrNull()
+                        ?: return@withLock null
                     runCatching { CloudAccount.push(id, pwd, snapshot, true, true, true) }.getOrNull()
                 }
             }
             if (generation != libraryGeneration) return@launch
             if (result != null && result.isOk && result.account != null) {
-                withContext(Dispatchers.IO) { ScopedLibraryData.apply(ctx, id, result.account) }
-                refreshLibrary()
-                refreshTrash()
+                if (_account.value.loggedIn && _account.value.id == id) {
+                    withContext(Dispatchers.IO) { ScopedLibraryData.apply(ctx, id, result.account) }
+                    refreshLibrary()
+                    refreshTrash()
+                    if (_account.value.id == id) {
+                        _account.value = readAccountState().copy(message = _account.value.message)
+                    }
+                }
             } else if (result != null) {
                 val now = System.currentTimeMillis()
                 if (now - lastCloudSyncWarnAt > 20000L) {

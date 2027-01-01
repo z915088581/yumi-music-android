@@ -698,6 +698,7 @@ private fun AppContent(
             onDownloadSongs = vm::downloadSongs,
             onOpenSettings = onOpenSettings,
             onOpenTrash = vm::openTrash,
+            onSyncCloud = vm::forceCloudSync,
             onOpenMiyo = {
                 vm.noteGuideAction("miyo")
                 runCatching {

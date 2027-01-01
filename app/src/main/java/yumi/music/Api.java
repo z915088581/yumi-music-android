@@ -5,6 +5,10 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.net.URLEncoder;
+import java.math.BigInteger;
+import javax.crypto.Cipher;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -479,9 +483,7 @@ public class Api {
                 if (!oldList.isEmpty()) best = oldList;
             }
         } catch (Exception e) { /* 继续尝试新版 */ }
-        // 旧接口已拿到超过 60 首就视为完整结果（歌单里已下架歌曲会让 trackCount 略大于实际可用数），
-        // 不要为了几首已下架曲目再等一次可能被风控拖慢的新版接口。
-        if (!best.isEmpty() && (expected <= 0 || best.size() >= expected || best.size() > 60)) return best;
+        if (playlistLooksComplete(best, expected)) return best;
 
         // 2) 新版接口：tracks 不完整时按 trackIds 批量 song/detail 补全。
         try {
@@ -489,16 +491,96 @@ public class Api {
             List<Song> list = parsePlaylistDetailSongs(s);
             if (list.size() > best.size()) best = list;
         } catch (Exception e) { /* 回落旧接口结果或再试一次 */ }
-        if (!best.isEmpty() && (expected <= 0 || best.size() >= expected || best.size() > 60)) return best;
+        if (playlistLooksComplete(best, expected)) return best;
         try {
             String u = OFFICIAL + "/api/v6/playlist/detail?id=" + id;
             String t = httpGet(u);
             List<Song> list = parsePlaylistDetailSongs(t);
             if (list.size() > best.size()) best = list;
         } catch (Exception e) { /* 保留已有结果 */ }
+        if (playlistLooksComplete(best, expected)) return best;
+
+        // 3) 普通 v6 可能被风控为 -462 或把 trackCount/tracks 一起截成 60 首；
+        //    走网易云网页端同款 weapi 签名接口（带 os=pc Cookie）拿完整 trackIds/tracks。
+        try {
+            List<Song> list = fetchPlaylistDetailWeapi(id, expected);
+            if (list.size() > best.size()) best = list;
+        } catch (Exception e) { /* 保留已有结果 */ }
+        if (playlistLooksComplete(best, expected)) return best;
         return best;
             }
         });
+    }
+
+    /** 60 首是网易云未登录/风控接口最常见的截断值；即使 trackCount 也被写成 60 也再试一次兜底接口。 */
+    private static boolean playlistLooksComplete(List<Song> list, int expected) {
+        if (list == null || list.isEmpty()) return false;
+        if (expected > 0) {
+            if (list.size() < expected) return false;
+            if (expected == 60 && list.size() == 60) return false;
+            return true;
+        }
+        return list.size() > 60;
+    }
+
+    private static List<Song> fetchPlaylistDetailWeapi(long id, int expected) throws Exception {
+        List<Song> best = new ArrayList<Song>();
+        JSONObject payload = new JSONObject();
+        payload.put("id", id);
+        payload.put("n", 1000);
+        payload.put("s", 8);
+        String[] paths = {
+                "/weapi/v6/playlist/detail",
+                "/weapi/v3/playlist/detail",
+                "/weapi/playlist/detail",
+        };
+        for (int i = 0; i < paths.length; i++) {
+            try {
+                String body = weapiPost(paths[i], payload, 20000);
+                List<Song> got = parsePlaylistDetailSongs(body);
+                if (got.size() > best.size()) best = got;
+                if (expected > 0 ? best.size() >= expected : best.size() > 60) break;
+            } catch (Exception ignored) { /* 尝试下一条 weapi 路径 */ }
+        }
+        return best;
+    }
+
+    private static final String WEAPI_IV = "0102030405060708";
+    private static final String WEAPI_FIXED_KEY = "0CoJUm6Qyw8W8jud";
+    private static final String WEAPI_PUB_MOD =
+            "00e0b509f6259df8642dbc35662901477df22677ec152b5ff68ace615bb7b725152b3ab17a876aea8a5aa76d2e417629ec4ee341f56135fccf695280104e0312ecbda92557c93870114af6c9d05c4f7f0c3685b7a46bee255932575cce10b424d813cfe4875d3e82047b97ddef52741d546b8e289dc6935b3ece0462db0a22b8e7";
+
+    private static String weapiPost(String path, JSONObject payload, int timeoutMs) throws Exception {
+        byte[] raw = payload.toString().getBytes("UTF-8");
+        String first = weapiAes(raw, WEAPI_FIXED_KEY.getBytes("UTF-8"));
+        String secret = weapiSecret();
+        String params = weapiAes(first.getBytes("UTF-8"), secret.getBytes("UTF-8"));
+        byte[] secBytes = secret.getBytes("UTF-8");
+        byte[] rev = new byte[secBytes.length];
+        for (int i = 0; i < secBytes.length; i++) rev[i] = secBytes[secBytes.length - 1 - i];
+        BigInteger enc = new BigInteger(1, rev).modPow(
+                new BigInteger("010001", 16), new BigInteger(WEAPI_PUB_MOD, 16));
+        String encSecKey = enc.toString(16);
+        while (encSecKey.length() < 256) encSecKey = "0" + encSecKey;
+        String form = "params=" + URLEncoder.encode(params, "UTF-8")
+                + "&encSecKey=" + URLEncoder.encode(encSecKey, "UTF-8");
+        return Http.postOfficialWeapi(OFFICIAL + path, form, timeoutMs);
+    }
+
+    private static String weapiSecret() {
+        String chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        java.security.SecureRandom rnd = new java.security.SecureRandom();
+        StringBuilder sb = new StringBuilder(16);
+        for (int i = 0; i < 16; i++) sb.append(chars.charAt(rnd.nextInt(chars.length())));
+        return sb.toString();
+    }
+
+    private static String weapiAes(byte[] data, byte[] key) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
+        cipher.init(Cipher.ENCRYPT_MODE,
+                new SecretKeySpec(key, "AES"),
+                new IvParameterSpec(WEAPI_IV.getBytes("UTF-8")));
+        return android.util.Base64.encodeToString(cipher.doFinal(data), android.util.Base64.NO_WRAP);
     }
 
     private static List<Song> parsePlaylistDetailSongs(String t) throws Exception {
@@ -511,8 +593,7 @@ public class Api {
         JSONArray trackIds = pl.optJSONArray("trackIds");
         if (trackIds == null || trackIds.length() == 0) return base;
 
-        // v2.10.15：playlist/detail 的 tracks 只给前几首（未登录时常为 10/60），
-        // 完整曲目在 trackIds。按 trackIds 顺序补齐缺失歌曲，导入不再被截断。
+        // playlist/detail 的 tracks 可能只给前 10/60 首，完整曲目顺序在 trackIds。
         LinkedHashSet<Long> order = new LinkedHashSet<Long>();
         for (int i = 0; i < trackIds.length(); i++) {
             JSONObject o = trackIds.optJSONObject(i);

@@ -305,12 +305,13 @@ public class CloudAccount {
         JSONObject feedRoot = new JSONObject(raw);
         JSONArray feed = feedRoot.optJSONArray("feed");
         if (feed == null) throw new Exception("miyo feed missing");
-        // v438：不能按“最新帖子时间”选快照。旧设备登录/本地重建可能把一份旧快照复制成新帖，
-        // 它的帖子时间最新但账号数据更旧；必须按账号 updated 选数据最新的快照，帖子时间只做平手兜底。
-        JSONObject best = null;
-        long bestDataTs = Long.MIN_VALUE;
-        int bestCount = -1;
-        long bestPostTs = -1L;
+        // v439：每条备份帖都可能只有部分账号是最新（两台设备并发上传、旧设备重建）。
+        // 不能只挑“整帖时间最新”或“某个账号 updated 最大”的整份 root；改为逐账号取全部备份帖里
+        // updated 最新的条目，再合并 phones/deviceCodes，避免另一台设备用旧快照遮住某个账号的新数据。
+        JSONObject mergedAccounts = new JSONObject();
+        List<JSONObject> roots = new ArrayList<JSONObject>();
+        JSONObject newestShell = null;
+        long newestPostTs = -1L;
         Exception last = null;
         for (int i = 0; i < feed.length(); i++) {
             JSONObject post = feed.optJSONObject(i);
@@ -322,21 +323,54 @@ public class CloudAccount {
                 last = new Exception("miyo root bad json");
                 continue;
             }
-            long dataTs = rootUpdated(root);
-            int count = accounts(root).length();
+            roots.add(root);
             long postTs = post.optLong("ts", 0L);
-            if (best == null
-                    || dataTs > bestDataTs
-                    || (dataTs == bestDataTs && (count > bestCount
-                    || (count == bestCount && postTs > bestPostTs)))) {
-                best = root;
-                bestDataTs = dataTs;
-                bestCount = count;
-                bestPostTs = postTs;
+            if (postTs > newestPostTs) {
+                newestPostTs = postTs;
+                newestShell = root;
+            }
+            JSONObject all = accounts(root);
+            Iterator<String> keys = all.keys();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                JSONObject entry = all.optJSONObject(k);
+                if (entry == null) continue;
+                JSONObject existing = mergedAccounts.optJSONObject(k);
+                if (existing == null || newerAccountEntry(entry, existing)) {
+                    try { mergedAccounts.put(k, new JSONObject(entry.toString())); }
+                    catch (Exception ignored) { }
+                }
             }
         }
-        if (best != null && hasAccounts(best)) return best;
-        throw last != null ? last : new Exception("miyo 云备份帖不存在");
+        if (mergedAccounts.length() == 0) {
+            throw last != null ? last : new Exception("miyo 云备份帖不存在");
+        }
+        JSONObject out;
+        try {
+            out = newestShell == null ? new JSONObject() : new JSONObject(newestShell.toString());
+        } catch (Exception e) {
+            out = new JSONObject();
+        }
+        out.put("accounts", mergedAccounts);
+        for (JSONObject root : roots) {
+            mergeMissing(out, root, "phones");
+            mergeMissing(out, root, "deviceCodes");
+        }
+        return hasAccounts(out) ? out : prepareRoot(out, null);
+    }
+
+    /** 同账号在多个备份帖里都有条目：updated 新者胜；updated 相同时取密文 payload 更长者。 */
+    private static boolean newerAccountEntry(JSONObject candidate, JSONObject current) {
+        long cu = candidate == null ? 0L : candidate.optLong("updated", 0L);
+        long ou = current == null ? 0L : current.optLong("updated", 0L);
+        if (cu != ou) return cu > ou;
+        int cl = candidate == null ? 0 : candidate.optString("payload", "").length();
+        int ol = current == null ? 0 : current.optString("payload", "").length();
+        if (cl != ol) return cl > ol;
+        // 最后以密文内容变化作为兜底，保证不会因为相同时间戳漏掉新写入。
+        String cs = candidate == null ? "" : candidate.optString("payload", "");
+        String os = current == null ? "" : current.optString("payload", "");
+        return cs.length() > 0 && !cs.equals(os);
     }
 
     private static String miyoPostId() {

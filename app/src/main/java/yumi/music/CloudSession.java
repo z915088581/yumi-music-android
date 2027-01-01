@@ -28,7 +28,7 @@ public final class CloudSession {
             sp.edit()
                     .putString(KEY1, encrypt(pwd, material1(ctx)))
                     .putString(KEY2, encrypt(pwd, material2(ctx)))
-                    .apply();
+                    .commit();
         } catch (Throwable ignored) { }
     }
 

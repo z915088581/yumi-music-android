@@ -45,6 +45,49 @@ public class Http {
         return request(urlStr, "POST", formBody, true, null);
     }
 
+    /** 网易云 weapi 加密接口：带 os=pc Cookie 与正确来源头，用于普通 v6 被风控限 60 首时取完整歌单。 */
+    public static String postOfficialWeapi(String urlStr, String formBody, int timeoutMs)
+            throws Exception {
+        Transport.Configure prepare = (c, original) -> {
+            c.setConnectTimeout(timeoutMs);
+            c.setReadTimeout(timeoutMs);
+            c.setRequestMethod("POST");
+            c.setUseCaches(false);
+            c.setRequestProperty("User-Agent", UA);
+            c.setRequestProperty("Referer", "https://music.163.com/");
+            c.setRequestProperty("Origin", "https://music.163.com");
+            c.setRequestProperty("Cookie", "os=pc; appver=2.9.7");
+            c.setRequestProperty("Accept", "application/json, text/plain, */*");
+            c.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.8,en;q=0.6");
+            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+        };
+        HttpURLConnection conn = Transport.openHttps(new URL(urlStr));
+        try {
+            prepare.apply(conn, true);
+            conn.setDoOutput(true);
+            try (java.io.OutputStream os = conn.getOutputStream()) {
+                os.write(formBody.getBytes("UTF-8"));
+            }
+            int status = conn.getResponseCode();
+            if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            InputStream raw = conn.getInputStream();
+            String encoding = conn.getContentEncoding();
+            InputStream is = raw;
+            if (encoding != null && encoding.toLowerCase().contains("gzip")) {
+                is = new GZIPInputStream(raw);
+            }
+            try (InputStream in = is) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
+            }
+            return new String(bos.toByteArray(), "UTF-8");
+        } finally {
+            conn.disconnect();
+        }
+    }
+
     /** v393：播放取链专用的短超时单次 POST。官方接口在弱网/风控下会拖 25 秒×2，
      *  首点 VIP 歌不能等这么久；这里只给 4.5 秒连接 + 5.5 秒读取，失败立刻跨源回退。 */
     public static String postOfficialFast(String urlStr, String formBody, int timeoutMs)
