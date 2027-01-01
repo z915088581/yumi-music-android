@@ -371,13 +371,19 @@ public class CloudAccount {
         } catch (Throwable ignored) { }
     }
 
-    /** v434：把 root 塞进 1×1 透明 SVG 注释再发 MIYO 帖；只保留最新一条。 */
+    /** MIYO 服务端会把超过 1,200,000 字符的 image 截断，截断后的备份帖无法解码。 */
+    private static final int MIYO_IMAGE_SAFE_MAX = 1150000;
+
+    /** 把 root 塞进 1×1 透明 SVG 注释再发 MIYO 帖；超限直接失败回退其它桶，绝不发残帖。 */
     private static void writeViaMiyo(JSONObject root) throws Exception {
         String payload = Base64.encodeToString(root.toString().getBytes("UTF-8"), Base64.NO_WRAP);
         String svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"><!--"
                 + payload + "--></svg>";
         String data = MIYO_IMAGE_PREFIX
                 + Base64.encodeToString(svg.getBytes("UTF-8"), Base64.NO_WRAP);
+        if (data.length() > MIYO_IMAGE_SAFE_MAX) {
+            throw new Exception("miyo backup too large: " + data.length());
+        }
         JSONObject body = new JSONObject();
         body.put("uid", MIYO_UID);
         body.put("nick", "YUMI 云同步");
@@ -388,13 +394,23 @@ public class CloudAccount {
         String newId = null;
         try {
             JSONObject post = new JSONObject(resp).optJSONObject("post");
-            if (post != null) newId = post.optString("id", "");
-        } catch (Throwable ignored) { }
+            if (post != null) {
+                newId = post.optString("id", "");
+                String savedImage = post.optString("image", "");
+                if (savedImage.length() > 0 && savedImage.length() != data.length()) {
+                    // 服务端已截断：删掉这条损坏备份并失败，让上层回退其它桶，避免下次读到残帖。
+                    deleteOldMiyoPost(newId);
+                    throw new Exception("miyo backup truncated: " + savedImage.length());
+                }
+            }
+        } catch (Exception e) {
+            if (e.getMessage() != null && e.getMessage().startsWith("miyo backup truncated")) throw e;
+        }
         String oldId = miyoPostId();
         if (newId != null && newId.length() > 0) saveMiyoPostId(newId);
-        // 不能只删 SharedPreferences 里记住的上一条：上传超时/重复登录会留下多条
-        // 400KB 的云备份帖，把 MIYO bootstrap 撑到几 MB。首次升级扫一遍全部旧帖，
-        // 之后每次只删上一条，避免每次同步都下载整份 feed。
+        // 不能只删 SharedPreferences 里记住的上一条：上传超时/重复登录会留下多条云备份帖。
+        // 升级后首次成功上传扫一遍全部旧帖（只保留最新 3 条有效快照），
+        // 之后每次只删本机上一条，避免每次同步都下载整份 feed。
         if (!miyoSwept()) {
             deleteOldMiyoPosts(newId);
             markMiyoSwept();
@@ -408,7 +424,7 @@ public class CloudAccount {
         if (ctx == null) return true;
         try {
             return ctx.getSharedPreferences(GUARD_PREFS, Context.MODE_PRIVATE)
-                    .getBoolean("miyo_swept_v436", false);
+                    .getBoolean("miyo_swept_v437", false);
         } catch (Throwable t) { return true; }
     }
 
@@ -417,25 +433,70 @@ public class CloudAccount {
         if (ctx == null) return;
         try {
             ctx.getSharedPreferences(GUARD_PREFS, Context.MODE_PRIVATE)
-                    .edit().putBoolean("miyo_swept_v436", true).apply();
+                    .edit().putBoolean("miyo_swept_v437", true).apply();
         } catch (Throwable ignored) { }
     }
 
-    /** v435：清掉所有非最新的云备份帖，只保留刚写入的 keepId。 */
+    /** 解码一条云备份帖；损坏/截断/不含账号表时返回 null。 */
+    private static JSONObject decodeMiyoAccountPost(JSONObject post) {
+        try {
+            if (post == null || !MIYO_UID.equals(post.optString("uid", ""))) return null;
+            String image = post.optString("image", "");
+            if (!image.startsWith(MIYO_IMAGE_PREFIX)) return null;
+            String svgB64 = image.substring(MIYO_IMAGE_PREFIX.length());
+            String svg = new String(Base64.decode(svgB64, Base64.NO_WRAP), "UTF-8");
+            int start = svg.indexOf("<!--");
+            int end = svg.indexOf("-->", start + 4);
+            if (start < 0 || end < 0) return null;
+            String payload = svg.substring(start + 4, end)
+                    .replace("\n", "").replace("\r", "").trim();
+            JSONObject root = extractObject(new String(
+                    Base64.decode(payload, Base64.NO_WRAP), "UTF-8"));
+            return (root != null && hasAccounts(root)) ? root : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /** 清理损坏备份与多余旧帖：只保留最新的 keepCount 条有效快照，其余全部删除。 */
     private static void deleteOldMiyoPosts(String keepId) {
         if (keepId == null || keepId.length() == 0) return;
         try {
             String raw = Http.getString(withTs(MIYO_READ_URL));
             JSONArray feed = new JSONObject(raw).optJSONArray("feed");
             if (feed == null) return;
+            MiYoPost[] posts = new MiYoPost[feed.length()];
+            int n = 0;
             for (int i = 0; i < feed.length(); i++) {
                 JSONObject post = feed.optJSONObject(i);
                 if (post == null || !MIYO_UID.equals(post.optString("uid", ""))) continue;
-                String id = post.optString("id", "");
-                if (id.length() == 0 || id.equals(keepId)) continue;
-                deleteOldMiyoPost(id);
+                if (post.optString("id", "").length() == 0) continue;
+                posts[n++] = new MiYoPost(post);
+            }
+            java.util.Arrays.sort(posts, 0, n, (a, b) -> Long.compare(b.ts, a.ts));
+            int keptOtherValid = 0;
+            for (int i = 0; i < n; i++) {
+                MiYoPost p = posts[i];
+                if (p.id.equals(keepId)) continue;
+                boolean valid = decodeMiyoAccountPost(p.post) != null;
+                if (valid && keptOtherValid < 2) {
+                    keptOtherValid++;
+                    continue;
+                }
+                deleteOldMiyoPost(p.id);
             }
         } catch (Throwable ignored) { }
+    }
+
+    private static final class MiYoPost {
+        final JSONObject post;
+        final String id;
+        final long ts;
+        MiYoPost(JSONObject p) {
+            post = p;
+            id = p.optString("id", "");
+            ts = p.optLong("ts", 0);
+        }
     }
 
     /** 读取桶 root：并行读取所有入口，选账号数据最新的一份，避免读到旧镜像。 */
@@ -443,7 +504,17 @@ public class CloudAccount {
         Exception httpError = null;
         JSONObject root = null;
         try {
-            root = readRootParallel();
+            // 推送前只认 MIYO 主桶：旧镜像已停在 12-16 且读取要 10~25 秒，
+            // 每次都等它们会把一次收藏同步拖到半分钟，用户连点收藏时任务反复被取消，看起来就是不同步。
+            if (MIYO_READ_URL.startsWith("http")) {
+                try {
+                    JSONObject m = readViaMiyo(20000);
+                    if (m != null && hasAccounts(m)) root = m;
+                } catch (Exception e) {
+                    YLog.log("cloud miyo read failed: " + e.getClass().getSimpleName());
+                }
+            }
+            if (root == null) root = readRootParallel();
         } catch (Exception e) {
             httpError = e;
             YLog.log("cloud read failed: " + e.getClass().getSimpleName());
@@ -516,7 +587,7 @@ public class CloudAccount {
     private static JSONObject readRootParallel() throws Exception {
         List<java.util.concurrent.Callable<JSONObject>> tasks = new ArrayList<>();
         if (MIYO_READ_URL.startsWith("http")) {
-            tasks.add(() -> readViaMiyo(12000));
+            tasks.add(() -> readViaMiyo(20000));
         }
         tasks.add(() -> parseCloudRoot(cloudGet(READ_URL, 20000),
                 "jsonbin"));
@@ -627,7 +698,7 @@ public class CloudAccount {
     /** 写 MIYO 前先并一次云端最新账号，防止本机读到的是容量小的旧 JSON 桶而漏掉新注册账号。 */
     private static void mergeLatestMiyoAccounts(JSONObject root) {
         try {
-            JSONObject latest = readViaMiyo(12000);
+            JSONObject latest = readViaMiyo(20000);
             if (latest == null || !hasAccounts(latest)) return;
             JSONObject dst = accounts(root);
             JSONObject src = accounts(latest);
@@ -1203,6 +1274,8 @@ public class CloudAccount {
                 if (s == null) continue;
                 JSONObject o = new JSONObject();
                 o.put("id", s.id);
+                o.put("source", s.source == null || s.source.length() == 0 ? "netease" : s.source);
+                o.put("sid", s.sid == null ? "" : s.sid);
                 o.put("name", s.name == null ? "" : s.name);
                 o.put("artist", s.artist == null ? "" : s.artist);
                 o.put("album", s.album == null ? "" : s.album);
@@ -1866,8 +1939,15 @@ public class CloudAccount {
     /** 收藏数组按歌曲 id 并集去重；坏数据时保留较新的本机串。 */
     private static String songKey(JSONObject o) {
         long id = o.optLong("id");
-        return id != 0 ? ("i" + id) : ("n" + o.optString("name", "")
-                + "|" + o.optString("artist", ""));
+        if (id != 0) {
+            String src = o.optString("source", "");
+            if (src.length() == 0) src = "netease";
+            // 不同音源的数字 id 会撞车（网易云 / QQ / 酷我各有各的编号），必须把音源带上，
+            // 否则云端合并会把另一平台的同编号收藏当成重复项覆盖掉。
+            return "i" + src + ":" + id;
+        }
+        return "n" + yumi.music.model.SongKey.norm(o.optString("name", ""))
+                + "|" + yumi.music.model.SongKey.norm(o.optString("artist", ""));
     }
 
     private static String mergeFavJson(String local, String remote, String deleted) {

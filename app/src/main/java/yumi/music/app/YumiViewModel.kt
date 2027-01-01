@@ -241,6 +241,8 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     private val _guideActions = MutableStateFlow<Set<String>>(emptySet())
     val guideActions: StateFlow<Set<String>> = _guideActions.asStateFlow()
     private var cloudSyncJob: Job? = null
+    private val cloudSyncMutex = Mutex()
+    private var lastCloudSyncWarnAt = 0L
     private var cloudPullJob: Job? = null
     private var cloudAvatarJob: Job? = null
 
@@ -567,13 +569,27 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                 launch { pushCloudAvatar(ctx, id, snapshot.optString("nick", ""), localAvatar) }
             }
             val result = withContext(Dispatchers.IO) {
-                runCatching { CloudAccount.push(id, pwd, snapshot, true, true, true) }.getOrNull()
+                // 旧的同步任务被取消时 IO 阻塞调用未必立刻中断；串行化避免两次推桶互相覆盖。
+                cloudSyncMutex.withLock {
+                    runCatching { CloudAccount.push(id, pwd, snapshot, true, true, true) }.getOrNull()
+                }
             }
             if (generation != libraryGeneration) return@launch
             if (result != null && result.isOk && result.account != null) {
                 withContext(Dispatchers.IO) { ScopedLibraryData.apply(ctx, id, result.account) }
                 refreshLibrary()
                 refreshTrash()
+            } else if (result != null) {
+                val now = System.currentTimeMillis()
+                if (now - lastCloudSyncWarnAt > 20000L) {
+                    lastCloudSyncWarnAt = now
+                    val msg = when (result.status) {
+                        CloudAccount.BAD_PASSWORD -> "云同步失败：账号密码校验未通过，请重新登录"
+                        CloudAccount.NO_ACCOUNT -> "云同步失败：云端找不到这个账号"
+                        else -> "收藏同步失败：云端暂时不可用，稍后会自动重试"
+                    }
+                    _messages.tryEmit(msg)
+                }
             }
         }
     }

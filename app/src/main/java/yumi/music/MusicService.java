@@ -315,7 +315,7 @@ public class MusicService extends Service {
                 fs = new FavoritesStore(this);
                 favStore = fs;
             }
-            if (fs.isFav(s.id)) fs.remove(s.id); else fs.add(s);
+            if (fs.isFav(s)) fs.remove(s); else fs.add(s);
             updateStatusNotification(true);
         } catch (Throwable ignored) { }
     }
@@ -1259,7 +1259,7 @@ public class MusicService extends Service {
                     isPlayRequested() ? IconFactory.PAUSE : IconFactory.PLAY,
                     isPlayRequested() ? "暂停" : "播放", 102, CMD_TOGGLE);
             Notification.Action next = mediaAction(IconFactory.NEXT, "下一曲", 103, CMD_NEXT);
-            boolean faved = favStore != null && s != null && favStore.isFav(s.id);
+            boolean faved = favStore != null && s != null && favStore.isFav(s);
             Notification.Action fav = mediaAction(faved ? IconFactory.HEART : IconFactory.HEART_OUTLINE,
                     faved ? "取消收藏" : "收藏", 104, CMD_FAVORITE);
             b.setSmallIcon(R.drawable.ic_stat_music)
@@ -1414,7 +1414,7 @@ public class MusicService extends Service {
             String key = (s == null ? "-" : String.valueOf(s.id)) + "|"
                     + isPlayRequested() + "|" + (pos / 1000) + "|" + currentLyricLine()
                     + "|" + statusBarPluginOn() + "|" + notifStyle() + "|" + appUiVisible
-                    + "|" + (s != null && favStore != null && favStore.isFav(s.id));
+                    + "|" + (s != null && favStore != null && favStore.isFav(s));
             if (!force && key.equals(lastNotifKey)) return;
             lastNotifKey = key;
             Notification n = buildStatusNotification();

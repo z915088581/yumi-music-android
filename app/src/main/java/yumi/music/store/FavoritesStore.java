@@ -40,6 +40,15 @@ public class FavoritesStore {
         return false;
     }
 
+    /** 跨音源判重：不同平台的数字 id 可能相同，不能只按 id 判断是否已收藏。 */
+    public boolean isFav(Song song) {
+        if (song == null) return false;
+        for (Song x : getAll()) {
+            if (sameSong(x, song)) return true;
+        }
+        return false;
+    }
+
     public void add(Song s) {
         if (s == null) return;
         List<Song> all = getAll();
@@ -50,6 +59,24 @@ public class FavoritesStore {
         s.addedAt = System.currentTimeMillis();
         all.add(0, s);
         save(all);
+    }
+
+    /** 只取消当前这首歌（按跨源身份），不会误删另一平台上同数字 id 的收藏。 */
+    public void remove(Song song) {
+        if (song == null) return;
+        List<Song> all = getAll();
+        List<Song> out = new ArrayList<Song>();
+        Song removed = null;
+        for (Song x : all) {
+            if (sameSong(x, song)) {
+                if (removed == null) removed = x;
+                removed = x;
+            } else {
+                out.add(x);
+            }
+        }
+        if (removed != null) markDeleted(removed);
+        save(out);
     }
 
     public void remove(long id) {
@@ -119,14 +146,22 @@ public class FavoritesStore {
     private static String safe(String s) { return s == null ? "" : s; }
 
     private static String songKey(Song s) {
-        if (s.id != 0) return "i" + s.id;
-        return "n" + safe(s.name) + "|" + safe(s.artist);
+        if (s.id != 0) {
+            String src = s.source == null || s.source.length() == 0 ? "netease" : s.source;
+            return "i" + src + ":" + s.id;
+        }
+        return "n" + SongKey.norm(s.name) + "|" + SongKey.norm(s.artist);
     }
 
     private static String songKey(JSONObject o) {
         long id = o.optLong("id");
-        return id != 0 ? ("i" + id) : ("n" + o.optString("name", "")
-                + "|" + o.optString("artist", ""));
+        if (id != 0) {
+            String src = o.optString("source", "");
+            if (src.length() == 0) src = "netease";
+            return "i" + src + ":" + id;
+        }
+        return "n" + SongKey.norm(o.optString("name", ""))
+                + "|" + SongKey.norm(o.optString("artist", ""));
     }
 
     private static JSONObject songToJson(Song s) throws Exception {

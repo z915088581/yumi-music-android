@@ -83,14 +83,14 @@ class MusicRepository(context: Context) {
     }
 
     fun isFavorite(song: Song): Boolean = synchronized(lock) {
-        runCatching { favorites.isFav(song.id) }.getOrDefault(false)
+        runCatching { favorites.isFav(song) }.getOrDefault(false)
     }
 
     /** @return 操作后是否已收藏 */
     fun toggleFavorite(song: Song): Boolean = synchronized(lock) {
         val now = runCatching {
-            if (favorites.isFav(song.id)) {
-                favorites.remove(song.id)
+            if (favorites.isFav(song)) {
+                favorites.remove(song)
                 false
             } else {
                 favorites.add(song)
@@ -124,7 +124,7 @@ class MusicRepository(context: Context) {
             var added = 0
             songs.forEach { song ->
                 runCatching {
-                    if (!favorites.isFav(song.id)) {
+                    if (!favorites.isFav(song)) {
                         favorites.add(song)
                         added++
                     }

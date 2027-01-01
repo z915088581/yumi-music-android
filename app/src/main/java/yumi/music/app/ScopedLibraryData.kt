@@ -3,6 +3,8 @@ package yumi.music.app
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import yumi.music.model.Song
+import yumi.music.model.SongKey
 import yumi.music.store.LibraryScope
 import yumi.music.store.PlaylistStore
 import yumi.music.store.TrashStore
@@ -19,7 +21,7 @@ internal object ScopedLibraryData {
         val covers = JSONObject()
         for (name in playlists.names()) {
             val raw = data.getString("songs_$name", "").orEmpty()
-            if (raw.isNotEmpty()) runCatching { songs.put(name, JSONArray(raw)) }
+            if (raw.isNotEmpty()) runCatching { songs.put(name, compactSongs(raw)) }
             val cover = playlists.coverOf(name)
             if (!cover.isNullOrEmpty()) covers.put(name, cover)
         }
@@ -30,8 +32,10 @@ internal object ScopedLibraryData {
         val avatar = session.getString("avatar_$owner", "").orEmpty()
             .ifBlank { acct.getString("avatar", "").orEmpty() }
         return JSONObject()
-            .put("fav", pref("yumi_favs"))
-            .put("recent", pref("yumi_recent"))
+            // 云快照只带用户真正看得到的收藏/最近播放；旧版本可能把同一首歌的多个音源重复写进本地，
+            // 原样上传会把快照撑得很大（MIYO 备份图上限 1.2M 字符，超了会被截断导致同步回退到旧快照）。
+            .put("fav", compactSongs(pref("yumi_favs")))
+            .put("recent", compactSongs(pref("yumi_recent")))
             .put("favDeleted", pref("yumi_fav_deleted", "[]"))
             .put("playlists", playlists.namesString())
             .put("plDeleted", playlists.deletedString())
@@ -50,6 +54,30 @@ internal object ScopedLibraryData {
             .put("prefs", acct.getString("prefs", "").orEmpty())
             .put("profileUpdated", acct.getLong("profile_updated", 0L))
             .put("profileTimes", acct.getString("profile_times", "").orEmpty())
+    }
+
+    /** 按与界面一致的跨源身份去重 JSON 歌曲数组，保留原始对象字段（at/addedAt 等）。 */
+    private fun compactSongs(raw: String): String {
+        if (raw.isBlank()) return raw
+        return runCatching {
+            val arr = JSONArray(raw)
+            val out = JSONArray()
+            val kept = ArrayList<Song>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val s = Song()
+                s.id = o.optLong("id", 0)
+                s.source = o.optString("source", "netease")
+                s.sid = o.optString("sid", "")
+                s.name = o.optString("name", "")
+                s.artist = o.optString("artist", "")
+                s.localPath = o.optString("path", o.optString("local", ""))
+                if (kept.any { SongKey.same(it, s) }) continue
+                kept.add(s)
+                out.put(o)
+            }
+            out.toString()
+        }.getOrDefault(raw)
     }
 
     fun apply(context: Context, owner: String, snapshot: JSONObject) {
