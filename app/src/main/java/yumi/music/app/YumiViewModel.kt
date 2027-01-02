@@ -461,7 +461,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun cloudPollDelayMs(): Long =
-        if (System.currentTimeMillis() < cloudBurstUntil) 8_000L else 25_000L
+        if (System.currentTimeMillis() < cloudBurstUntil) 4_000L else 10_000L
 
     private fun warnCloudSessionInvalid(manual: Boolean) {
         val now = System.currentTimeMillis()
@@ -572,7 +572,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                 else "云端同步完成",
             )
             // 上次云端写入失败（如头像上传时存储节点不可用）或云端快照落后时，拉到新入口后自动补推。
-            if (needPushProfile || needPushLibrary) scheduleCloudSync(600L)
+            if (needPushProfile || needPushLibrary) scheduleCloudSync(250L)
             return true
         } finally {
             cloudOpMutex.unlock()
@@ -689,7 +689,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
      * 本机改动后延迟合并推送：收藏、歌单、导入歌单、回收站全部走同一套云快照。
      * 推送前 CloudAccount.push 会先与云端并集，不会覆盖另一台设备的新改动。
      */
-    private fun scheduleCloudSync(delayMs: Long = 700L) {
+    private fun scheduleCloudSync(delayMs: Long = 400L) {
         val acct = _account.value
         if (!acct.loggedIn || acct.id.isBlank()) return
         if (cloudSessionPwd.isBlank()) {
