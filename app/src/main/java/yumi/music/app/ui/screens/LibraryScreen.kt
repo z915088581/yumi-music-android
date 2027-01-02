@@ -943,7 +943,7 @@ private fun ProfileCard(
         if (account.loggedIn) {
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "云端双向同步 · 自动拉取云端改动并上传本机改动",
+                text = "默认自动同步 · 自动拉取最新云端数据并上传本机改动",
                 style = MaterialTheme.typography.labelSmall,
                 color = c.textFaint,
                 modifier = Modifier.fillMaxWidth(),

@@ -290,6 +290,10 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         player.start()
         refreshHome(initial = true)
         refreshLibrary()
+        // v444：云同步默认自动——应用启动即启动自动拉取循环并立刻拉一次最新云端数据，
+        // 不再依赖用户点击「立即同步」或等待 Activity 生命周期回调。
+        cloudBurstUntil = System.currentTimeMillis() + 60_000L
+        ensureCloudAutoLoop()
         pullCloudIfPossible()
         viewModelScope.launch {
             player.state
@@ -422,15 +426,19 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- 云端多端同步 ----------------
 
-    /** Activity 在前台/后台时通知 ViewModel，自动双向同步只在前台运行。 */
+    /** Activity 在前台/后台时通知 ViewModel；自动同步默认常开，后台降为低频拉取。 */
     fun setAppForeground(visible: Boolean) {
+        val wasForeground = appInForeground
         appInForeground = visible
         if (visible) {
-            ensureCloudAutoLoop()
-        } else {
-            cloudAutoJob?.cancel()
-            cloudAutoJob = null
+            cloudBurstUntil = System.currentTimeMillis() + 60_000L
+            if (!wasForeground) {
+                // 后台循环可能正睡在 30 秒间隔里：回到前台立即重启为 2 秒高频轮询。
+                cloudAutoJob?.cancel()
+                cloudAutoJob = null
+            }
         }
+        ensureCloudAutoLoop()
     }
 
     /** 回到前台或进入「我的」时立刻拉一次云端，并短时提高自动拉取频率。 */
@@ -449,7 +457,6 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         cloudAutoJob = viewModelScope.launch {
             while (isActive) {
                 delay(cloudPollDelayMs())
-                if (!appInForeground) continue
                 if (!_account.value.loggedIn || _account.value.id.isBlank()) continue
                 if (cloudSessionPwd.isBlank()) {
                     warnCloudSessionInvalid(false)
@@ -461,8 +468,10 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun cloudPollDelayMs(): Long =
-        if (System.currentTimeMillis() < cloudBurstUntil) 2_000L else 6_000L
+    private fun cloudPollDelayMs(): Long {
+        if (!appInForeground) return 30_000L
+        return if (System.currentTimeMillis() < cloudBurstUntil) 2_000L else 6_000L
+    }
 
     private fun warnCloudSessionInvalid(manual: Boolean) {
         val now = System.currentTimeMillis()
