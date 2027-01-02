@@ -188,6 +188,8 @@ public class CloudAccount {
     }
 
     /** 只保存“有账号”的 root；账号被清空的坏状态永远不能覆盖好备份。 */
+    private static volatile String lastSavedBackupRaw = null;
+
     private static void saveLocalBackup(JSONObject root) {
         Context ctx = guardContext;
         if (ctx == null || !hasAccounts(root)) return;
@@ -195,6 +197,9 @@ public class CloudAccount {
         // 旧版本错误把 items/name/updated 写进账号桶，导致 root 接近免费桶上限、同步 PUT 失败。
         stripAccountExtras(root);
         String raw = root.toString();
+        // v443：轮询每 2 秒都会走到这里；内容没变时不再同步 commit + 写文件，避免无谓 I/O 拖慢拉取。
+        if (raw.equals(lastSavedBackupRaw)) return;
+        lastSavedBackupRaw = raw;
         try {
             SharedPreferences sp = ctx.getSharedPreferences(GUARD_PREFS, Context.MODE_PRIVATE);
             sp.edit().putString(GUARD_KEY_LAST_ROOT, raw).commit();
@@ -254,31 +259,33 @@ public class CloudAccount {
             // v442：只有云端账号表疑似被截断（少于 3 个且本机备份明显更多）时才从本机好备份回填。
             // 不能无条件把本机备份里所有缺失账号都补回去：本机备份可能保留着早已从云端删除的历史账号，
             // 其中大账号会把整份 root 撑到分片阈值以上，导致每次同步都被迫多帖上传并失败。
-            JSONObject backup = loadLocalBackup();
-            if (hasAccounts(backup)) {
-                JSONObject dst = root.optJSONObject("accounts");
-                JSONObject src = backup.optJSONObject("accounts");
-                int dstCount = dst == null ? 0 : dst.length();
-                int srcCount = src == null ? 0 : src.length();
-                int restored = 0;
-                if (dst != null && src != null && dstCount > 0 && dstCount < 3 && srcCount > dstCount) {
-                    Iterator<String> keys = src.keys();
-                    while (keys.hasNext()) {
-                        String k = keys.next();
-                        if (!dst.has(k)) {
-                            dst.put(k, src.opt(k));
-                            restored++;
+            JSONObject dst = root.optJSONObject("accounts");
+            int dstCount = dst == null ? 0 : dst.length();
+            // 正常云端账号表直接以云端为准；只有少到疑似被截断（<3 个）才解析本机备份回填，
+            // 避免每次拉取/推送都读取并解析 120KB 本机备份，也避免复活已删除的历史账号。
+            if (dstCount < 3) {
+                JSONObject backup = loadLocalBackup();
+                if (hasAccounts(backup)) {
+                    JSONObject src = backup.optJSONObject("accounts");
+                    int srcCount = src == null ? 0 : src.length();
+                    int restored = 0;
+                    if (dst != null && src != null && srcCount > dstCount) {
+                        Iterator<String> keys = src.keys();
+                        while (keys.hasNext()) {
+                            String k = keys.next();
+                            if (!dst.has(k)) {
+                                dst.put(k, src.opt(k));
+                                restored++;
+                            }
                         }
                     }
+                    if (restored > 0) {
+                        root.put("accounts", dst);
+                        YLog.log("cloud guard: 写回前补回 " + restored + " 个丢失账号");
+                    }
+                    mergeMissing(root, backup, "phones");
+                    mergeMissing(root, backup, "deviceCodes");
                 }
-                if (restored > 0) {
-                    root.put("accounts", dst);
-                    YLog.log("cloud guard: 写回前补回 " + restored + " 个丢失账号");
-                }
-                // phones/deviceCodes 即使存在也要逐键补回，防止“新表只剩当前设备”
-                // 把旧手机的绑定挤掉。账号桶不再保存主题目录 items（v428 独立到 daebeac）。
-                mergeMissing(root, backup, "phones");
-                mergeMissing(root, backup, "deviceCodes");
             }
             stripAccountExtras(root);
             return root;
@@ -825,7 +832,6 @@ public class CloudAccount {
                     return Long.compare(b.ts, a.ts);
                 }
             });
-            int keptOtherValid = 0;
             boolean keepIsChunk = false;
             long keepTs = -1L;
             for (MiyoCleanGroup g : list) {
@@ -839,10 +845,8 @@ public class CloudAccount {
                 if (g.complete && !g.invalid) {
                     // 另一台设备并发写入且比本次更新：保留它的整组快照，避免清理时把刚写入的新数据删掉。
                     if (g.ts > keepTs) continue;
-                    if (!g.isChunk && !keepIsChunk && keptOtherValid < 1) {
-                        keptOtherValid++;
-                        continue;
-                    }
+                    // v443：不再额外保留一份旧整帖，失败回退交给本机备份；云端只留最新一份，
+                    // feed 从两份备份约 440KB 降到单份约 230KB，所有设备每次轮询都更快。
                 } else if (!g.invalid && !g.complete && now - g.ts < 10L * 60L * 1000L) {
                     // 另一台设备可能正在分批上传，先给 10 分钟宽限。
                     continue;
@@ -996,15 +1000,18 @@ public class CloudAccount {
     private static JSONObject prepareRoot(JSONObject root, Exception httpError) throws Exception {
         if (root == null) throw httpError != null ? httpError : new Exception("cloud read failed");
         if (hasAccounts(root)) {
-            // v387：先用“上一次好备份”补齐缺失账号再落新备份。
-            // 顺序不能反：如果云端被改成“只剩一个账号”，先 saveLocalBackup(root)
-            // 会把本机完整备份覆盖成残缺版本，用户原账号就真的找不回来了。
-            try {
-                root = guardRootForWrite(root);
-            } catch (Throwable t) {
-                YLog.log("cloud guard read merge skipped: " + t.getClass().getSimpleName());
-            }
+            // v387：只有在账号表疑似被截断（<3 个）时才先回填再落备份；
+            // 正常轮询直接以云端为准，避免每次都解析本机备份并重复写盘。
             stripAccountExtras(root);
+            int count = accounts(root).length();
+            if (count < 3) {
+                try {
+                    root = guardRootForWrite(root);
+                } catch (Throwable t) {
+                    YLog.log("cloud guard read merge skipped: " + t.getClass().getSimpleName());
+                }
+                stripAccountExtras(root);
+            }
             saveLocalBackup(root);
             return root;
         }
@@ -1079,6 +1086,18 @@ public class CloudAccount {
 
     private static void writeRoot(JSONObject root) throws Exception {
         writeRoot(root, null, true);
+    }
+
+    /**
+     * v443：push 的快速写回路径。push 开头已经读过完整云端快照并与本机并集，
+     * 这里不再重复拉一次整份 feed（约 1.3 秒）做二次合并，直接把刚封好的 root 写入。
+     * 极少数两台设备同一瞬间推送的覆盖由前台每 2~6 秒自动拉取、发现云端落后自动补推修复。
+     */
+    private static void writeRootFast(JSONObject root) throws Exception {
+        JSONObject safe = guardRootForWrite(root);
+        if (!MIYO_WRITE_URL.startsWith("http")) throw new Exception("cloud write endpoint missing");
+        writeViaMiyo(safe);
+        saveLocalBackup(safe);
     }
 
     private static void writeRoot(JSONObject root, String protectUid, boolean force) throws Exception {
@@ -2692,9 +2711,8 @@ public class CloudAccount {
                 a.put("updated", now);
                 all.put(key(uid), a);
                 root.put("accounts", all);
-                // 最后一次重试即使仍有并发更新也继续写入，保证本机刚封好的并集不丢；
-                // 前两次冲突则抛出后回到循环顶部，重新读取最新云端并重新与本地并集。
-                writeRoot(root, uid, attempt == maxAttempts - 1);
+                // 单次读取 + 单次写回：省掉写前第二次整份 feed 拉取，本机改动更快出现在云端。
+                writeRootFast(root);
                 r.status = OK;
                 r.id = uid;
                 r.account = data;

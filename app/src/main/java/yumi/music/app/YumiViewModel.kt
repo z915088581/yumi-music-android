@@ -253,6 +253,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     private var cloudAutoJob: Job? = null
     private var cloudPullJob: Job? = null
     private var cloudAvatarJob: Job? = null
+    private var pendingManualSync = false
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
@@ -461,7 +462,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun cloudPollDelayMs(): Long =
-        if (System.currentTimeMillis() < cloudBurstUntil) 4_000L else 10_000L
+        if (System.currentTimeMillis() < cloudBurstUntil) 2_000L else 6_000L
 
     private fun warnCloudSessionInvalid(manual: Boolean) {
         val now = System.currentTimeMillis()
@@ -486,10 +487,24 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         }
         cloudBurstUntil = System.currentTimeMillis() + 60_000L
         if (cloudPullJob?.isActive == true || cloudOpMutex.isLocked) {
-            _messages.tryEmit("正在同步，请稍候…")
+            // 当前有拉取或推送在进行：不丢弃这次点击，当前操作结束后立刻再完整同步一次。
+            pendingManualSync = true
+            _messages.tryEmit("正在同步，当前完成后立即刷新…")
             return
         }
         cloudPullJob = viewModelScope.launch { performCloudPull(manual = true) }
+    }
+
+    private fun drainPendingManualSync() {
+        if (!pendingManualSync) return
+        pendingManualSync = false
+        val acct = _account.value
+        if (!acct.loggedIn || acct.id.isBlank() || cloudSessionPwd.isBlank()) return
+        cloudBurstUntil = System.currentTimeMillis() + 60_000L
+        viewModelScope.launch {
+            delay(80L)
+            cloudPullJob = viewModelScope.launch { performCloudPull(manual = true, waitForLock = true) }
+        }
     }
 
     private fun pullCloudIfPossible() {
@@ -509,7 +524,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         cloudPullJob = viewModelScope.launch { performCloudPull(manual = false) }
     }
 
-    private suspend fun performCloudPull(manual: Boolean): Boolean {
+    private suspend fun performCloudPull(manual: Boolean, waitForLock: Boolean = false): Boolean {
         val acct = _account.value
         val id = acct.id
         if (!acct.loggedIn || id.isBlank()) return false
@@ -518,7 +533,9 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             warnCloudSessionInvalid(manual)
             return false
         }
-        if (!cloudOpMutex.tryLock()) {
+        if (waitForLock) {
+            cloudOpMutex.lock()
+        } else if (!cloudOpMutex.tryLock()) {
             if (manual) _messages.tryEmit("正在同步，请稍候…")
             return false
         }
@@ -572,10 +589,11 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                 else "云端同步完成",
             )
             // 上次云端写入失败（如头像上传时存储节点不可用）或云端快照落后时，拉到新入口后自动补推。
-            if (needPushProfile || needPushLibrary) scheduleCloudSync(250L)
+            if (needPushProfile || needPushLibrary) scheduleCloudSync(150L)
             return true
         } finally {
             cloudOpMutex.unlock()
+            drainPendingManualSync()
         }
     }
 
@@ -689,7 +707,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
      * 本机改动后延迟合并推送：收藏、歌单、导入歌单、回收站全部走同一套云快照。
      * 推送前 CloudAccount.push 会先与云端并集，不会覆盖另一台设备的新改动。
      */
-    private fun scheduleCloudSync(delayMs: Long = 400L) {
+    private fun scheduleCloudSync(delayMs: Long = 250L) {
         val acct = _account.value
         if (!acct.loggedIn || acct.id.isBlank()) return
         if (cloudSessionPwd.isBlank()) {
@@ -744,6 +762,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                     _messages.tryEmit(msg)
                 }
             }
+            drainPendingManualSync()
         }
     }
 
