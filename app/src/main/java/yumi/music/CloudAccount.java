@@ -1943,13 +1943,29 @@ public class CloudAccount {
         for (String name : list) {
             JSONArray arr = new JSONArray();
             HashSet<String> ids = new HashSet<String>();
-            JSONArray la = local.optJSONArray(name);
-            JSONArray ra = remote.optJSONArray(name);
+            // 兼容 2.10.61~2.10.86 旧版快照里被二次编码成字符串的 plData 歌曲数组。
+            JSONArray la = playlistSongArray(local, name);
+            JSONArray ra = playlistSongArray(remote, name);
             appendSongs(arr, ids, la);
             appendSongs(arr, ids, ra);
             try { out.put(name, arr); } catch (Exception e) { }
         }
         return out;
+    }
+
+    /** 读取歌单歌曲数组；兼容旧版把数组写成 JSON 字符串的快照。 */
+    private static JSONArray playlistSongArray(JSONObject root, String name) {
+        if (root == null || name == null) return null;
+        JSONArray direct = root.optJSONArray(name);
+        if (direct != null) return direct;
+        Object raw = root.opt(name);
+        if (raw instanceof String) {
+            String s = ((String) raw).trim();
+            if (s.startsWith("[")) {
+                try { return new JSONArray(s); } catch (Throwable ignored) { }
+            }
+        }
+        return null;
     }
 
     private static void appendSongs(JSONArray out, HashSet<String> ids, JSONArray src) {
@@ -2545,8 +2561,8 @@ public class CloudAccount {
             JSONObject ad = parseObject(a.optString("plData", "{}"));
             JSONObject bd = parseObject(b.optString("plData", "{}"));
             for (String n : an) {
-                JSONArray aa = ad.optJSONArray(n);
-                JSONArray ba = bd.optJSONArray(n);
+                JSONArray aa = playlistSongArray(ad, n);
+                JSONArray ba = playlistSongArray(bd, n);
                 String ak = sortedKeysOf(aa == null ? "[]" : aa.toString());
                 String bk = sortedKeysOf(ba == null ? "[]" : ba.toString());
                 if (!ak.equals(bk)) return false;

@@ -479,7 +479,8 @@ public class Api {
             if (oldPl == null) oldPl = oldRoot.optJSONObject("playlist");
             if (oldPl != null) {
                 expected = oldPl.optInt("trackCount", -1);
-                List<Song> oldList = parseSongs(oldPl.optJSONArray("tracks"));
+                // 旧接口的 tracks 可能被截成 60 首，但 trackIds 仍是全量：统一按 trackIds 补齐。
+                List<Song> oldList = parsePlaylistDetailSongs(oldBody);
                 if (!oldList.isEmpty()) best = oldList;
             }
         } catch (Exception e) { /* 继续尝试新版 */ }
@@ -539,7 +540,10 @@ public class Api {
                 String body = weapiPost(paths[i], payload, 20000);
                 List<Song> got = parsePlaylistDetailSongs(body);
                 if (got.size() > best.size()) best = got;
-                if (expected > 0 ? best.size() >= expected : best.size() > 60) break;
+                boolean looksFull = expected > 0
+                        ? (best.size() >= expected && !(expected == 60 && best.size() == 60))
+                        : best.size() > 60;
+                if (looksFull) break;
             } catch (Exception ignored) { /* 尝试下一条 weapi 路径 */ }
         }
         return best;

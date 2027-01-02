@@ -21,7 +21,9 @@ internal object ScopedLibraryData {
         val covers = JSONObject()
         for (name in playlists.names()) {
             val raw = data.getString("songs_$name", "").orEmpty()
-            if (raw.isNotEmpty()) runCatching { songs.put(name, compactSongs(raw)) }
+            // 必须放 JSONArray 而不是 JSON 字符串：否则 plData 会把数组二次编码成字符串，
+            // 合并时读不到曲目，云端旧快照或 60 首旧列表会把刚导入的整张歌单覆盖回去。
+            if (raw.isNotEmpty()) runCatching { songs.put(name, JSONArray(compactSongs(raw))) }
             val cover = playlists.coverOf(name)
             if (!cover.isNullOrEmpty()) covers.put(name, cover)
         }
