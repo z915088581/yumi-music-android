@@ -1281,7 +1281,10 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------- 首页 ----------------
 
     fun refreshHome(initial: Boolean = false) {
-        if (_home.value.loading || _home.value.refreshing) return
+        // 初始状态 loading=true，首次加载必须放行；只有真正进行中的刷新才跳过。
+        if (initial) {
+            if (_home.value.refreshing) return
+        } else if (_home.value.loading || _home.value.refreshing) return
         val current = _home.value
         lastHomeRefreshAt = System.currentTimeMillis()
         _home.value = if (initial) current.copy(loading = true, error = null)
