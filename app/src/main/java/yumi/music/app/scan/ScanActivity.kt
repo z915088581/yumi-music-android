@@ -29,6 +29,7 @@ import yumi.music.app.design.themeAccentById
 class ScanActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        LanNetworkBinder.attach(applicationContext)
         enableEdgeToEdge()
         setContent {
             val ctx = LocalContext.current

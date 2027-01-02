@@ -29,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,7 +47,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import yumi.music.CloudSession
 import yumi.music.app.design.AmbientBackdrop
 import yumi.music.app.design.liquidClickable
 import yumi.music.app.design.yumiColors
@@ -66,7 +64,6 @@ internal fun AccountBridgeScreen(
     val scope = rememberCoroutineScope()
 
     val activeId = remember { runCatching { LibraryScope.active(context) }.getOrDefault("") }
-    val savedPwd = remember { runCatching { CloudSession.load(context) }.getOrDefault("") }
     val savedNick = remember {
         if (activeId.isBlank()) "" else runCatching {
             context.getSharedPreferences("yumi_account", Context.MODE_PRIVATE)
@@ -76,16 +73,11 @@ internal fun AccountBridgeScreen(
 
     val action = target.action
     val relayMode = target.hasRelay
-    val appContext = LocalContext.current.applicationContext
 
-    LaunchedEffect(relayMode, appContext) {
-        if (relayMode) {
-            withContext(Dispatchers.IO) { ScanProtocol.warmRelay(appContext) }
-        }
-    }
     var u by remember(target) { mutableStateOf(if (action == "login") activeId else "") }
     var n by remember(target) { mutableStateOf("") }
-    var p by remember(target) { mutableStateOf(if (action == "login") savedPwd else "") }
+    // 安全：不自动填入已保存密码，避免扫到伪造车机登录码时被一键带走凭据。
+    var p by remember(target) { mutableStateOf("") }
     var p2 by remember(target) { mutableStateOf("") }
     var d by remember(target) { mutableStateOf(target.deviceCode) }
     var showPwd by remember { mutableStateOf(false) }
@@ -142,7 +134,7 @@ internal fun AccountBridgeScreen(
         scope.launch {
             val res = withContext(Dispatchers.IO) {
                 if (relayMode) {
-                    ScanProtocol.submitAccountRelay(appContext, target.relayId, target.relaySecret, params)
+                    ScanProtocol.submitAccountRelay(target.relayId, target.relaySecret, params)
                 } else {
                     ScanProtocol.submitAccount(target.baseUrl, params)
                 }
@@ -164,7 +156,7 @@ internal fun AccountBridgeScreen(
             Spacer(Modifier.height(10.dp))
             ScanTopBar(
                 title = title,
-                subtitle = if (relayMode) "YUMI 云中继授权 · 跨网络可用" else "YUMI 账号中心 · ${hostLabel(target.baseUrl)}",
+                subtitle = if (relayMode) "YUMI 云中继授权 · 目标 ${hostLabel(target.baseUrl)}" else "YUMI 账号中心 · ${hostLabel(target.baseUrl)}",
                 onBack = onBack,
                 onClose = onClose,
             )
@@ -254,7 +246,7 @@ internal fun AccountBridgeScreen(
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
-                        if (action == "login" && activeId.isNotBlank() && savedPwd.isNotBlank()) {
+                        if (action == "login" && activeId.isNotBlank()) {
                             Spacer(Modifier.height(10.dp))
                             Row(
                                 Modifier
@@ -273,7 +265,7 @@ internal fun AccountBridgeScreen(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = "已读取本机账号 ${savedNick.ifBlank { activeId }}（ID $activeId）的登录信息，确认后会同步登录车机。",
+                                    text = "已读取本机账号 ${savedNick.ifBlank { activeId }}（ID $activeId），请手动输入密码确认后同步登录车机。",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = c.textDim,
                                 )

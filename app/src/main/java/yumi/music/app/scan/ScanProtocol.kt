@@ -1,14 +1,15 @@
 package yumi.music.app.scan
 
-import android.content.Context
 import android.net.Uri
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.Socket
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -105,9 +106,16 @@ object ScanProtocol {
 
         // 1) 账号中心扫码桥：/account?act=login|register|recover[&d=...]
         val path = uri.path.orEmpty()
-        if (path == "/account" || path.startsWith("/account/")) {
+        val isAccountPath = path == "/account" || path.startsWith("/account/") ||
+            path.endsWith("/account.html") || path.endsWith("/account/index.html")
+        if (isAccountPath) {
             if (path.endsWith("/submit")) {
                 return Result.failure(IllegalArgumentException("请扫描车机上的账号二维码，而不是提交地址"))
+            }
+            if (!LanNetworkBinder.isLanHost(host)) {
+                return Result.failure(IllegalArgumentException(
+                    "只支持同一 Wi-Fi / 热点下的车机账号二维码（当前地址：$host）",
+                ))
             }
             val action = when (uri.getQueryParameter("act")) {
                 "register" -> "register"
@@ -129,7 +137,7 @@ object ScanProtocol {
         var lastCode = 0
         for (candidate in candidates) {
             try {
-                val res = httpRequest(candidate, "GET", null, 4500, followRedirects = true)
+                val res = httpRequest(candidate, "GET", null, 3200, followRedirects = true)
                 lastCode = res.code
                 if (res.code !in 200..299) continue
                 val body = res.body
@@ -156,6 +164,8 @@ object ScanProtocol {
                 }
             } catch (t: Throwable) {
                 lastError = t
+                // 所有候选地址共用同一 host:port；连接失败后换路径也不会成功，直接结束等待。
+                break
             }
         }
 
@@ -218,7 +228,12 @@ object ScanProtocol {
         timeoutMs: Int = 4500,
         followRedirects: Boolean = false,
     ): HttpResult {
-        val conn = (URL(url).openConnection() as HttpURLConnection)
+        val parsed = URL(url)
+        if (parsed.protocol.equals("http", ignoreCase = true) && LanNetworkBinder.isLanHost(parsed.host)) {
+            val viaLan = httpViaLanSocket(parsed, method, form, timeoutMs, followRedirects)
+            if (viaLan != null) return viaLan
+        }
+        val conn = (parsed.openConnection() as HttpURLConnection)
         try {
             conn.requestMethod = method
             conn.connectTimeout = timeoutMs
@@ -242,6 +257,125 @@ object ScanProtocol {
         } finally {
             conn.disconnect()
         }
+    }
+
+    /** 局域网 HTTP：通过绑定到 Wi-Fi/有线的 Socket 发请求，不污染同进程的云端中继网络。 */
+    private fun httpViaLanSocket(
+        startUrl: URL,
+        method: String,
+        form: String?,
+        timeoutMs: Int,
+        followRedirects: Boolean,
+    ): HttpResult? {
+        var current = startUrl
+        var curMethod = method
+        var curForm = form
+        var hops = 0
+        while (hops <= 4) {
+            val socket: Socket = LanNetworkBinder.openSocket(current, timeoutMs) ?: return null
+            try {
+                val hostHeader = if (current.port > 0 && current.port != 80) {
+                    "${current.host}:${current.port}"
+                } else {
+                    current.host
+                }
+                val requestPath = current.file.ifBlank { "/" }
+                val bodyBytes = if (curMethod == "POST") (curForm ?: "").toByteArray(Charsets.UTF_8) else null
+                val head = StringBuilder()
+                head.append(curMethod).append(' ').append(requestPath).append(" HTTP/1.1\r\n")
+                head.append("Host: ").append(hostHeader).append("\r\n")
+                head.append("User-Agent: ").append(UA).append("\r\n")
+                head.append("Accept: text/html,application/json,text/plain,*/*\r\n")
+                head.append("Connection: close\r\n")
+                if (bodyBytes != null) {
+                    head.append("Content-Type: application/x-www-form-urlencoded; charset=UTF-8\r\n")
+                    head.append("Content-Length: ").append(bodyBytes.size).append("\r\n")
+                }
+                head.append("\r\n")
+                val out = socket.getOutputStream()
+                out.write(head.toString().toByteArray(Charsets.UTF_8))
+                if (bodyBytes != null) out.write(bodyBytes)
+                out.flush()
+
+                val input = BufferedInputStream(socket.getInputStream())
+                val statusLine = readHttpLine(input)
+                val parts = statusLine.split(" ", limit = 3)
+                val code = parts.getOrNull(1)?.toIntOrNull()
+                    ?: throw IOException("局域网设备返回异常响应")
+                val headers = HashMap<String, String>()
+                while (true) {
+                    val line = readHttpLine(input)
+                    if (line.isEmpty()) break
+                    val idx = line.indexOf(':')
+                    if (idx > 0) {
+                        headers[line.substring(0, idx).trim().lowercase()] =
+                            line.substring(idx + 1).trim()
+                    }
+                }
+                if (followRedirects && code in 300..399 && hops < 4) {
+                    val loc = headers["location"].orEmpty()
+                    if (loc.isNotEmpty()) {
+                        current = URL(current, loc)
+                        curMethod = "GET"
+                        curForm = null
+                        hops++
+                        continue
+                    }
+                }
+                val body = readSocketBody(input, headers, 160 * 1024)
+                return HttpResult(code, body)
+            } finally {
+                runCatching { socket.close() }
+            }
+        }
+        return null
+    }
+
+    private fun readHttpLine(input: InputStream): String {
+        val sb = StringBuilder()
+        while (sb.length < 8192) {
+            val b = input.read()
+            if (b == -1) break
+            if (b == '\n'.code) break
+            if (b != '\r'.code) sb.append(b.toChar())
+        }
+        return sb.toString()
+    }
+
+    private fun readSocketBody(
+        input: InputStream,
+        headers: Map<String, String>,
+        limit: Int,
+    ): String {
+        val out = ByteArrayOutputStream()
+        val chunked = headers["transfer-encoding"].orEmpty().lowercase().contains("chunked")
+        if (chunked) {
+            val buf = ByteArray(8192)
+            while (out.size() < limit) {
+                val line = readHttpLine(input)
+                val size = line.substringBefore(';').trim().toIntOrNull(16) ?: break
+                if (size <= 0) break
+                var remain = size
+                while (remain > 0 && out.size() < limit) {
+                    val n = input.read(buf, 0, minOf(buf.size, remain, limit - out.size()))
+                    if (n <= 0) break
+                    out.write(buf, 0, n)
+                    remain -= n
+                }
+                if (remain > 0 || out.size() >= limit) break
+                readHttpLine(input)
+            }
+        } else {
+            val length = headers["content-length"]?.toLongOrNull()
+            val buf = ByteArray(8192)
+            val cap = if (length != null && length > 0) minOf(limit.toLong(), length).toInt() else limit
+            while (out.size() < cap) {
+                val n = input.read(buf, 0, minOf(buf.size, cap - out.size()))
+                if (n <= 0) break
+                out.write(buf, 0, n)
+            }
+        }
+        return out.toString("UTF-8")
     }
 
     private fun readLimited(input: InputStream, limit: Int): String {
@@ -395,78 +529,11 @@ object ScanProtocol {
 
     // ---------------- 跨网络云端中继 ----------------
 
-    private const val RELAY_BASE = "https://yumi-cloud.pages.dev"
-    private const val RELAY_USER = "yumi_qr_relay"
-    private const val RELAY_PASS = "YumiQrRelay#2026-9f4c2a7b"
-    private const val RELAY_PREFS = "yumi_scan_relay"
-    private const val RELAY_TIMEOUT_LOGIN = 30000
-    private const val RELAY_TIMEOUT_PUT = 42000
-    private const val RELAY_TOKEN_TTL = 30L * 24 * 3600 * 1000
-
-    private val relayTokenLock = Any()
-    @Volatile private var relayToken = ""
-    @Volatile private var relayTokenAt = 0L
-
-    private fun loadCachedRelayToken(context: Context) {
-        val prefs = context.applicationContext.getSharedPreferences(RELAY_PREFS, Context.MODE_PRIVATE)
-        val tk = prefs.getString("token", "").orEmpty()
-        val at = prefs.getLong("at", 0L)
-        val now = System.currentTimeMillis()
-        if (tk.isNotEmpty() && at > 0L && now - at in 0 until RELAY_TOKEN_TTL) {
-            relayToken = tk
-            relayTokenAt = at
-        }
-    }
-
-    private fun relayToken(context: Context, force: Boolean): String {
-        val ctx = context.applicationContext
-        if (relayToken.isEmpty()) loadCachedRelayToken(ctx)
-        val now = System.currentTimeMillis()
-        if (!force && relayToken.isNotEmpty() && now - relayTokenAt in 0 until RELAY_TOKEN_TTL) {
-            return relayToken
-        }
-        synchronized(relayTokenLock) {
-            if (relayToken.isEmpty()) loadCachedRelayToken(ctx)
-            val cur = System.currentTimeMillis()
-            if (!force && relayToken.isNotEmpty() && cur - relayTokenAt in 0 until RELAY_TOKEN_TTL) {
-                return relayToken
-            }
-            val payload = JSONObject().put("username", RELAY_USER).put("password", RELAY_PASS).toString()
-            val res = httpRaw(RELAY_BASE + "/api/auth/login", "POST", payload, emptyMap(), RELAY_TIMEOUT_LOGIN)
-            if (res.code !in 200..299) throw IOException("云端中继登录失败（HTTP ${res.code}）")
-            val obj = JSONObject(res.body)
-            if (!obj.optBoolean("ok")) {
-                throw IOException(obj.optString("error", "云端授权服务暂不可用"))
-            }
-            val token = obj.optString("token")
-            if (token.isBlank()) throw IOException("云端授权令牌为空")
-            relayToken = token
-            relayTokenAt = cur
-            ctx.getSharedPreferences(RELAY_PREFS, Context.MODE_PRIVATE).edit()
-                .putString("token", token)
-                .putLong("at", cur)
-                .apply()
-            return token
-        }
-    }
-
-    /** 扫码页打开后立即预热云端中继登录，用户点提交时通常只需要一次上传。 */
-    fun warmRelay(context: Context) {
-        try {
-            relayToken(context, force = false)
-        } catch (_: Throwable) {
-            // 预热失败不打扰用户，真正提交时会再试一次并给出明确提示
-        }
-    }
-
-    private fun relayPut(path: String, json: String, token: String): HttpResult {
-        val encoded = URLEncoder.encode(path, "UTF-8")
-        val headers = mapOf(
-            "Authorization" to "Bearer $token",
-            "X-Total-Size" to json.toByteArray(Charsets.UTF_8).size.toString(),
-        )
-        return httpRaw(RELAY_BASE + "/api/drive/file?path=" + encoded, "PUT", json, headers, RELAY_TIMEOUT_PUT)
-    }
+    /**
+     * 新版中继走 YUMI 反馈回复通道（replyTo = qr_<sid>）：无需登录令牌，车机按同一 replyTo
+     * 读取加密回复并解密。旧 yumi-cloud 文件中继已下线，旧令牌/凭据代码全部移除。
+     */
+    private const val QR_RELAY_ENDPOINT = "https://splayer-music.pages.dev/api/yumi/feedback"
 
     private fun httpRaw(
         url: String,
@@ -519,7 +586,6 @@ object ScanProtocol {
     }
 
     fun submitAccountRelay(
-        context: Context,
         relayId: String,
         relaySecret: String,
         params: Map<String, String>,
@@ -533,33 +599,39 @@ object ScanProtocol {
                 if (k == "act" || v.isNotBlank()) payload.put(k, v)
             }
             val cipherText = encryptRelay(relaySecret, payload.toString())
-            val envelope = JSONObject()
-                .put("v", 1)
-                .put("sid", relayId)
-                .put("data", cipherText)
-                .put("ts", System.currentTimeMillis() / 1000L)
+            val replyTo = "qr_$relayId"
+            val body = JSONObject()
+                .put("replyTo", replyTo)
+                .put("text", cipherText)
+                .put("nick", "YUMI QR")
+                .put("ver", yumi.music.BuildConfig.VERSION_NAME)
                 .toString()
-            val filePath = "qr/$relayId.json"
-            var res = relayPut(filePath, envelope, relayToken(context, force = false))
-            if (res.code == 401) res = relayPut(filePath, envelope, relayToken(context, force = true))
+            var res = httpRaw(QR_RELAY_ENDPOINT, "POST", body, emptyMap(), 25000)
+            // 仅在服务端明确 5xx/429 时重试一次；超时不盲目重发，避免车机重复收到同一授权。
+            if (res.code >= 500 || res.code == 429) {
+                Thread.sleep(400L)
+                res = httpRaw(QR_RELAY_ENDPOINT, "POST", body, emptyMap(), 25000)
+            }
             if (res.code !in 200..299) {
-                return AccountSubmitResult(
-                    false,
-                    "云端中继返回 HTTP ${res.code}，云端可能繁忙，请稍后再次点击提交",
-                )
+                return AccountSubmitResult(false, "加密中继返回 HTTP ${res.code}，请稍后再次点击提交")
             }
+            // 站点接口未部署时可能回落到首页 HTML 并同样返回 200，必须确认业务 ok:true。
             val obj = runCatching { JSONObject(res.body) }.getOrNull()
-            if (obj != null && obj.has("ok") && !obj.optBoolean("ok")) {
-                return AccountSubmitResult(false, obj.optString("error", "云端授权失败，请重试"))
+            if (obj == null || !obj.optBoolean("ok", false)) {
+                return AccountSubmitResult(false, "中继服务未确认接收，授权可能没有发出，请稍后重试")
             }
-            AccountSubmitResult(true, "授权已通过 YUMI 云加密发送，车机将在几秒内自动登录并同步账号。")
+            val echoed = obj.optString("replyTo", "")
+            if (echoed.isNotEmpty() && echoed != replyTo) {
+                return AccountSubmitResult(false, "中继回执不匹配，请返回车机刷新二维码后重新扫描")
+            }
+            AccountSubmitResult(true, "授权已加密发送，车机将在几秒内自动登录并同步账号。")
         } catch (t: Throwable) {
             val msg = when {
-                t is java.net.SocketTimeoutException -> "云端中继响应超时，请确认手机网络畅通后再次点击提交"
-                t.message?.contains("timeout", ignoreCase = true) == true -> "云端中继响应超时，请确认手机网络畅通后再次点击提交"
+                t is java.net.SocketTimeoutException -> "中继响应超时，请确认手机网络畅通后再次点击提交"
+                t.message?.contains("timeout", ignoreCase = true) == true -> "中继响应超时，请确认手机网络畅通后再次点击提交"
                 else -> t.message ?: "请检查手机网络连接"
             }
-            AccountSubmitResult(false, "云端授权失败：$msg")
+            AccountSubmitResult(false, "授权发送失败：$msg")
         }
     }
 
