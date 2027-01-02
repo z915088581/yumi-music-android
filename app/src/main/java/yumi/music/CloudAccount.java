@@ -251,14 +251,17 @@ public class CloudAccount {
     private static JSONObject guardRootForWrite(JSONObject root) throws Exception {
         stripAccountExtras(root);
         if (hasAccounts(root)) {
-            // 即使不是空表，也要防止“新表只剩一个账号”把旧账号挤掉：
-            // 以本机最近一次好备份为底，把缺失的账号/手机号映射/设备码补回去。
+            // v442：只有云端账号表疑似被截断（少于 3 个且本机备份明显更多）时才从本机好备份回填。
+            // 不能无条件把本机备份里所有缺失账号都补回去：本机备份可能保留着早已从云端删除的历史账号，
+            // 其中大账号会把整份 root 撑到分片阈值以上，导致每次同步都被迫多帖上传并失败。
             JSONObject backup = loadLocalBackup();
             if (hasAccounts(backup)) {
                 JSONObject dst = root.optJSONObject("accounts");
                 JSONObject src = backup.optJSONObject("accounts");
+                int dstCount = dst == null ? 0 : dst.length();
+                int srcCount = src == null ? 0 : src.length();
                 int restored = 0;
-                if (dst != null && src != null) {
+                if (dst != null && src != null && dstCount > 0 && dstCount < 3 && srcCount > dstCount) {
                     Iterator<String> keys = src.keys();
                     while (keys.hasNext()) {
                         String k = keys.next();
@@ -461,8 +464,8 @@ public class CloudAccount {
 
     /** MIYO 服务端会把超过 1,200,000 字符的 image 截断，截断后的备份帖无法解码。 */
     private static final int MIYO_IMAGE_SAFE_MAX = 1150000;
-    /** 单个分片最多放 60 万个 root-base64 字符；二次编码后约 1.07M 字符，低于 MIYO 安全线。 */
-    private static final int MIYO_CHUNK_DATA_MAX = 600000;
+    /** 单个分片最多放 35 万个 root-base64 字符；二次编码后约 62 万字符，移动网络上传更稳。 */
+    private static final int MIYO_CHUNK_DATA_MAX = 350000;
     private static final int MIYO_CHUNK_MAX_COUNT = 4096;
 
     private static boolean isMiyoChunkEnvelope(JSONObject env) {
@@ -541,23 +544,51 @@ public class CloudAccount {
                 throw new Exception("miyo backup too large: " + payload.length());
             }
             String hash = sha256Hex(payload);
-            for (int idx = 0; idx < total; idx++) {
-                int from = idx * MIYO_CHUNK_DATA_MAX;
-                int to = Math.min(payload.length(), from + MIYO_CHUNK_DATA_MAX);
-                JSONObject env = new JSONObject();
-                env.put("__yumi_chunk", 1);
-                env.put("gid", gid);
-                env.put("i", idx);
-                env.put("n", total);
-                env.put("len", payload.length());
-                env.put("h", hash);
-                env.put("d", payload.substring(from, to));
-                String data = miyoEnvelopeImage(env);
-                if (data.length() > MIYO_IMAGE_SAFE_MAX) {
-                    throw new Exception("miyo chunk too large: " + data.length());
+            try {
+                for (int idx = 0; idx < total; idx++) {
+                    int from = idx * MIYO_CHUNK_DATA_MAX;
+                    int to = Math.min(payload.length(), from + MIYO_CHUNK_DATA_MAX);
+                    JSONObject env = new JSONObject();
+                    env.put("__yumi_chunk", 1);
+                    env.put("gid", gid);
+                    env.put("i", idx);
+                    env.put("n", total);
+                    env.put("len", payload.length());
+                    env.put("h", hash);
+                    env.put("d", payload.substring(from, to));
+                    String data = miyoEnvelopeImage(env);
+                    if (data.length() > MIYO_IMAGE_SAFE_MAX) {
+                        throw new Exception("miyo chunk too large: " + data.length());
+                    }
+                    String id = "";
+                    Exception lastErr = null;
+                    for (int attempt = 0; attempt < 2; attempt++) {
+                        try {
+                            id = postMiyoImage(data, "系统云备份，请勿删除 · " + (idx + 1) + "/" + total, true);
+                            if (id != null && id.length() > 0) { lastErr = null; break; }
+                            lastErr = new Exception("miyo chunk empty response");
+                        } catch (Exception e) {
+                            lastErr = e;
+                            // 服务端明确判定截断时重试无意义，直接失败。
+                            if (e.getMessage() != null && e.getMessage().startsWith("miyo backup truncated")) break;
+                        }
+                        try { Thread.sleep(700L); } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                    }
+                    if (id == null || id.length() == 0) {
+                        throw lastErr != null ? lastErr : new Exception("miyo chunk upload failed: " + idx);
+                    }
+                    newIds.add(id);
                 }
-                String id = postMiyoImage(data, "系统云备份，请勿删除 · " + (idx + 1) + "/" + total, true);
-                if (id != null && id.length() > 0) newIds.add(id);
+                if (newIds.size() != total) {
+                    throw new Exception("miyo chunk incomplete: " + newIds.size() + "/" + total);
+                }
+            } catch (Exception uploadErr) {
+                // 上传中途失败：删掉本次已经发出的残片，避免它们留在 1.6MB 的云端 feed 里拖慢所有设备同步。
+                for (String partialId : newIds) deleteOldMiyoPost(partialId);
+                throw uploadErr;
             }
         }
         if (gid.length() > 0) {
@@ -1158,7 +1189,7 @@ public class CloudAccount {
         return out;
     }
 
-    private static final int SEAL_ZIP_THRESHOLD = 360000;
+    private static final int SEAL_ZIP_THRESHOLD = 60000;
 
     private static byte[] gzipBytes(byte[] raw) throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
