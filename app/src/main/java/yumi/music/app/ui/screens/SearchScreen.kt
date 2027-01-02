@@ -53,6 +53,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -88,6 +89,7 @@ import yumi.music.app.ui.components.Label
 import yumi.music.app.ui.components.RoundIconButton
 import yumi.music.app.ui.components.SongRow
 import yumi.music.app.ui.components.YumiPill
+import yumi.music.app.scan.ScanActivity
 import yumi.music.app.ui.components.CoverArt
 import yumi.music.app.ui.components.MiyoMyStatusCard
 import yumi.music.app.ui.components.MiyoOnlineUserRow
@@ -281,6 +283,30 @@ fun SearchScreen(
                         size = 28.dp,
                         tint = c.textDim,
                         onClick = { onQueryChange("") },
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Box(
+                    Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(c.accent.copy(alpha = 0.10f))
+                        .border(1.dp, c.accent.copy(alpha = 0.24f), CircleShape)
+                        .liquidClickable(
+                            onClick = {
+                                context.startActivity(Intent(context, ScanActivity::class.java))
+                            },
+                            pressedScale = 0.88f,
+                            glow = 0.10f,
+                            radius = 16.dp,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.QrCodeScanner,
+                        contentDescription = "扫一扫",
+                        tint = c.accent,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }

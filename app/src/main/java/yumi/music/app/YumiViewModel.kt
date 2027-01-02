@@ -249,6 +249,8 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     private var lastCloudPwdWarnAt = 0L
     private var lastCloudPullRequestAt = 0L
     private var cloudBurstUntil = 0L
+    private var homeAutoRefreshJob: Job? = null
+    private var lastHomeRefreshAt = 0L
     @Volatile private var appInForeground = false
     private var cloudAutoJob: Job? = null
     private var cloudPullJob: Job? = null
@@ -289,6 +291,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         _showGuide.value = prefs.getString("guide_seen", "") != appVersionName()
         player.start()
         refreshHome(initial = true)
+        ensureHomeAutoRefresh()
         refreshLibrary()
         // v444：云同步默认自动——应用启动即启动自动拉取循环并立刻拉一次最新云端数据，
         // 不再依赖用户点击「立即同步」或等待 Activity 生命周期回调。
@@ -318,6 +321,10 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectTab(next: Tab) {
         _tab.value = next
+        if (next == Tab.Listen) {
+            val stale = System.currentTimeMillis() - lastHomeRefreshAt >= HOME_REFRESH_INTERVAL_MS
+            if (stale && !_home.value.loading && !_home.value.refreshing) refreshHome()
+        }
         if (next == Tab.Library) {
             refreshLibrary()
             if (!_account.value.busy) _account.value = readAccountState().copy(message = _account.value.message)
@@ -1274,7 +1281,9 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------- 首页 ----------------
 
     fun refreshHome(initial: Boolean = false) {
+        if (_home.value.loading || _home.value.refreshing) return
         val current = _home.value
+        lastHomeRefreshAt = System.currentTimeMillis()
         _home.value = if (initial) current.copy(loading = true, error = null)
         else current.copy(refreshing = true, error = null)
         viewModelScope.launch {
@@ -1294,6 +1303,21 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                     recent = repository.recentSongs(),
                     error = "网络没有回应，稍后再试一次",
                 )
+            }
+        }
+    }
+
+    /** 聆听页每 5 分钟自动拉取最新热歌与热门歌单，不再只加载一次。 */
+    private fun ensureHomeAutoRefresh() {
+        if (homeAutoRefreshJob?.isActive == true) return
+        homeAutoRefreshJob = viewModelScope.launch {
+            while (isActive) {
+                delay(60_000L)
+                if (!appInForeground) continue
+                if (_tab.value != Tab.Listen) continue
+                if (System.currentTimeMillis() - lastHomeRefreshAt < HOME_REFRESH_INTERVAL_MS) continue
+                if (_home.value.loading || _home.value.refreshing) continue
+                refreshHome()
             }
         }
     }
@@ -1743,3 +1767,5 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         super.onCleared()
     }
 }
+
+private const val HOME_REFRESH_INTERVAL_MS = 5 * 60 * 1000L

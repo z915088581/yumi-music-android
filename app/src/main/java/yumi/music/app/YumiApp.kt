@@ -376,6 +376,7 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                                         glassStyle = glassStyle,
                                         wide = wide,
                                         bottomPadding = contentBottom + overlap,
+                                        trashOpen = showTrash,
                                         locateTick = locateSignal,
                                         locateEnabled = detail == null && !showPlayer && !showTrash,
                                         onLocateMiss = { vm.showMessage("当前列表没有正在播放的歌曲") },
@@ -621,6 +622,7 @@ private fun AppContent(
     glassStyle: yumi.music.app.design.GlassStyle,
     wide: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
+    trashOpen: Boolean = false,
     locateTick: Int,
     locateEnabled: Boolean,
     onLocateMiss: () -> Unit,
@@ -675,6 +677,7 @@ private fun AppContent(
             importState = importState,
             wide = wide,
             bottomPadding = bottomPadding,
+            trashOpen = trashOpen,
             locateTick = locateTick,
             locateEnabled = locateEnabled,
             onLocateMiss = onLocateMiss,
@@ -698,7 +701,6 @@ private fun AppContent(
             onDownloadSongs = vm::downloadSongs,
             onOpenSettings = onOpenSettings,
             onOpenTrash = vm::openTrash,
-            onSyncCloud = vm::forceCloudSync,
             onOpenMiyo = {
                 vm.noteGuideAction("miyo")
                 runCatching {

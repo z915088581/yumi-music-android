@@ -135,6 +135,7 @@ fun MineScreen(
     importState: yumi.music.app.ImportPlaylistUiState,
     wide: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
+    trashOpen: Boolean = false,
     locateTick: Int = 0,
     locateEnabled: Boolean = true,
     onLocateMiss: () -> Unit = {},
@@ -159,7 +160,6 @@ fun MineScreen(
     onOpenSettings: () -> Unit = {},
     onOpenTrash: () -> Unit = {},
     onOpenMiyo: () -> Unit = {},
-    onSyncCloud: () -> Unit = {},
     onFavoritesSort: (Int) -> Unit = {},
     onFavoriteMove: (Int, Int) -> Unit = { _, _ -> },
     onRemoveFavorites: (List<Song>) -> Unit = {},
@@ -265,38 +265,10 @@ fun MineScreen(
                     )
                 }
                 Spacer(Modifier.width(10.dp))
-                MiyoGlassPill(onClick = onOpenMiyo)
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.fillMaxWidth().revealOnEnter(index = 1, initialScale = 0.98f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                QuickActionPill(
-                    text = "扫一扫",
-                    icon = Icons.Rounded.QrCodeScanner,
-                    accent = true,
-                    modifier = Modifier.weight(1.2f),
-                    onClick = {
-                        pageContext.startActivity(Intent(pageContext, ScanActivity::class.java))
-                    },
-                )
-                QuickActionPill(
-                    text = if (state.trashCount > 0) "回收站 ${state.trashCount}" else "回收站",
-                    icon = Icons.Rounded.DeleteOutline,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenTrash,
-                )
-                QuickActionPill(
-                    text = "设置",
-                    icon = Icons.Rounded.Settings,
-                    modifier = Modifier.weight(0.82f),
-                    onClick = onOpenSettings,
-                )
+                SettingsGlassButton(onClick = onOpenSettings)
             }
             Spacer(Modifier.height(16.dp))
-            Box(Modifier.revealOnEnter(index = 2, initialScale = 0.98f)) {
+            Box(Modifier.revealOnEnter(index = 1, initialScale = 0.98f)) {
                 ProfileCard(
                     account = account,
                     onLogin = {
@@ -312,15 +284,17 @@ fun MineScreen(
                         onClearAccountMessage()
                         showProfile = true
                     },
-                    onSyncCloud = onSyncCloud,
+                    onOpenMiyo = onOpenMiyo,
                 )
             }
             Spacer(Modifier.height(16.dp))
             Segmented(
-                labels = listOf("收藏", "歌单", "最近", "下载"),
-                selected = section,
-                onSelect = { section = it },
-                modifier = Modifier.revealOnEnter(index = 3, initialScale = 0.98f),
+                labels = listOf("收藏", "歌单", "最近", "下载", "回收站"),
+                selected = if (trashOpen) 4 else section,
+                onSelect = { index ->
+                    if (index == 4) onOpenTrash() else section = index
+                },
+                modifier = Modifier.revealOnEnter(index = 2, initialScale = 0.98f),
             )
             Spacer(Modifier.height(10.dp))
         }
@@ -808,7 +782,7 @@ private fun ProfileCard(
     onRegister: () -> Unit,
     onLogout: () -> Unit,
     onEdit: () -> Unit,
-    onSyncCloud: () -> Unit = {},
+    onOpenMiyo: () -> Unit = {},
 ) {
     val c = yumiColors
     Box(
@@ -928,7 +902,7 @@ private fun ProfileCard(
             Spacer(Modifier.width(10.dp))
             if (account.loggedIn) {
                 Column(horizontalAlignment = Alignment.End) {
-                    AccountPill("立即同步", filled = false, onClick = onSyncCloud)
+                    MiyoGlassPill(onClick = onOpenMiyo)
                     Spacer(Modifier.height(6.dp))
                     AccountPill("退出", filled = false, onClick = onLogout)
                 }
@@ -950,6 +924,32 @@ private fun ProfileCard(
             )
         }
         }
+    }
+}
+
+@Composable
+private fun SettingsGlassButton(onClick: () -> Unit) {
+    val c = yumiColors
+    Box(
+        Modifier
+            .size(42.dp)
+            .clip(CircleShape)
+            .glassClickable(
+                onClick = onClick,
+                radius = 24.dp,
+                strength = 1.16f,
+                pressedScale = 0.90f,
+            )
+            .border(1.dp, c.hairline, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        LiquidSheen(Modifier.matchParentSize(), 24.dp, 0.9f)
+        Icon(
+            imageVector = Icons.Rounded.Settings,
+            contentDescription = "设置",
+            tint = c.text,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
