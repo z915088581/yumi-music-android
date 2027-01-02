@@ -754,6 +754,8 @@ app/src/main/java/yumi/music/
 云账号零知识加密快照、跨音源收藏/歌单/最近播放合并、多设备并发冲突重试与自动同步调度策略单独开源在：
 
 - [z915088581/yumi-music-sync](https://github.com/z915088581/yumi-music-sync)
+  - **YUMI MUSIC 高质版**同步核心位于 `yumi.music.sync` 模块，协议见 `docs/PROTOCOL.md`；
+  - 同仓库另维护 **YUMI 短剧**独立同步模块 `yumi.drama.sync`（4.4.29 逻辑），协议见 `docs/PROTOCOL-DRAMA.md`；两套快照格式、接口与调度策略完全独立，不互通。
 
 ## License
 
