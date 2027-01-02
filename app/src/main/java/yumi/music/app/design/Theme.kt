@@ -271,8 +271,8 @@ fun YumiTheme(
         if (darkTheme) {
             YumiPalette(
                 background = Ink,
-                surface = Color(0x1FFFFFFF),
-                raised = Color(0x33FFFFFF),
+                surface = Color(0x14FFFFFF),
+                raised = Color(0x24FFFFFF),
                 text = Cream,
                 textDim = Color(0xC7AFA79B),
                 textFaint = Color(0x8A8A8177),
@@ -280,14 +280,15 @@ fun YumiTheme(
                 accentInk = Color(0xFF15180A),
                 ember = Ember,
                 sage = Sage,
-                hairline = Color(0x40FFFFFF),
+                hairline = Color(0x5CFFFFFF),
                 isDark = true,
             )
         } else {
             YumiPalette(
                 background = Paper,
-                surface = Color(0xABFFFFFF),
-                raised = Color(0xD9FFFFFF),
+                // 全软件通透：面板底色只留薄薄一层，由液体玻璃折射/模糊和环境光承担质感。
+                surface = Color(0x2EFFFFFF),
+                raised = Color(0x47FFFFFF),
                 text = PaperInk,
                 textDim = PaperDim,
                 textFaint = Color(0xFF8C8175),
@@ -295,7 +296,7 @@ fun YumiTheme(
                 accentInk = PaperRaised,
                 ember = Color(0xFFB4441F),
                 sage = Color(0xFF2F5C4E),
-                hairline = Color(0x8CFFFFFF),
+                hairline = Color(0xB8FFFFFF),
                 isDark = false,
             )
         }
@@ -335,13 +336,32 @@ fun YumiTheme(
         basePalette.copy(accent = accent.color, accentInk = accent.ink)
     } else basePalette
 
+    // 玻璃模式下 Material 组件也沿用透明色板，避免默认的实色白底把通透页面切成一块块实心板。
+    val baseScheme = if (darkTheme) DarkScheme else LightScheme
+    val scheme = if (glass) {
+        baseScheme.copy(
+            background = palette.background,
+            onBackground = palette.text,
+            surface = palette.surface,
+            onSurface = palette.text,
+            surfaceVariant = palette.raised,
+            onSurfaceVariant = palette.textDim,
+            surfaceContainer = palette.surface,
+            surfaceContainerHigh = palette.raised,
+            surfaceContainerHighest = palette.raised,
+            outline = palette.textFaint.copy(alpha = 0.6f),
+            outlineVariant = palette.hairline,
+            surfaceTint = Color.Transparent,
+        )
+    } else baseScheme
+
     androidx.compose.runtime.CompositionLocalProvider(
         LocalYumiPalette provides palette,
         LocalGlassEnabled provides glass,
         LocalGlassStyle provides glassStyle,
     ) {
         MaterialTheme(
-            colorScheme = if (darkTheme) DarkScheme else LightScheme,
+            colorScheme = scheme,
             typography = YumiTypography,
             shapes = YumiShapes,
             content = content,

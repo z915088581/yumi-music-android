@@ -509,7 +509,8 @@ internal fun ScannerScreen(
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 14.dp)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(c.surface.copy(alpha = 0.8f))
+                    // 相机预览不是可采样背景：这里保留一层半透明雾面保证文字在取景画面上可读。
+                    .background(if (c.isDark) Color(0xFF141210).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.78f))
                     .yumiPanel(24.dp, strength = 0.95f, solid = c.surface.copy(alpha = 0.8f))
                     .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(24.dp))
                     .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -560,7 +561,7 @@ internal fun ScannerScreen(
                 Column(
                     Modifier
                         .clip(RoundedCornerShape(24.dp))
-                        .background(c.surface.copy(alpha = 0.94f))
+                        .background(if (c.isDark) Color(0xFF141210).copy(alpha = 0.82f) else Color.White.copy(alpha = 0.84f))
                         .padding(horizontal = 26.dp, vertical = 22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {

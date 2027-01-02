@@ -126,8 +126,7 @@ fun SettingsScreen(
     Box(
         Modifier
             .fillMaxSize()
-            .then(modifier)
-            .background(c.background),
+            .then(modifier),
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),

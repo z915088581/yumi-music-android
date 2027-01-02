@@ -88,8 +88,8 @@ fun AmbientBackdrop(
                         } else {
                             Brush.verticalGradient(
                                 listOf(
-                                    Color.White.copy(alpha = 0.34f),
-                                    Color.White.copy(alpha = 0.62f),
+                                    Color.White.copy(alpha = 0.20f),
+                                    Color.White.copy(alpha = 0.46f),
                                 ),
                             )
                         },
@@ -138,8 +138,8 @@ fun AmbientBackdrop(
                         // 玻璃模式：更大、更饱和、位置更靠中间的几团环境光
                         val glassTop = Brush.radialGradient(
                             colors = listOf(
-                                seedColor.copy(alpha = if (c.isDark) 0.52f else 0.55f),
-                                seedColor.copy(alpha = 0.14f),
+                                seedColor.copy(alpha = if (c.isDark) 0.56f else 0.62f),
+                                seedColor.copy(alpha = 0.16f),
                                 Color.Transparent,
                             ),
                             center = Offset(size.width * 0.78f, size.height * 0.08f),
@@ -147,7 +147,7 @@ fun AmbientBackdrop(
                         )
                         val glassBottom = Brush.radialGradient(
                             colors = listOf(
-                                c.ember.copy(alpha = if (c.isDark) 0.44f else 0.40f),
+                                c.ember.copy(alpha = if (c.isDark) 0.46f else 0.48f),
                                 Color.Transparent,
                             ),
                             center = Offset(size.width * 0.12f, size.height * 0.92f),
@@ -155,17 +155,27 @@ fun AmbientBackdrop(
                         )
                         val glassMid = Brush.radialGradient(
                             colors = listOf(
-                                c.accent.copy(alpha = if (c.isDark) 0.23f else 0.26f),
+                                c.accent.copy(alpha = if (c.isDark) 0.26f else 0.32f),
                                 Color.Transparent,
                             ),
                             center = Offset(size.width * 0.28f, size.height * 0.42f),
                             radius = size.minDimension * 0.75f,
+                        )
+                        // 天空蓝冷光：让浅色玻璃边缘有清凉的空气感，和暖色余烬光形成玻璃色散对比。
+                        val glassCool = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFF7FD0FF).copy(alpha = if (c.isDark) 0.16f else 0.24f),
+                                Color.Transparent,
+                            ),
+                            center = Offset(size.width * 0.12f, size.height * 0.16f),
+                            radius = size.minDimension * 0.9f,
                         )
 
                         val grain = grainPoints(size.width.toInt(), size.height.toInt())
                         onDrawBehind {
                             if (glass) {
                                 if (glow) {
+                                    drawRect(glassCool)
                                     drawRect(glassTop)
                                     drawRect(glassBottom)
                                     drawRect(glassMid)

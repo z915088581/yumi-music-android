@@ -298,13 +298,13 @@ fun PlayerScreen(
                         },
                         onDrawSurface = {
                             // 磨砂的关键是这层奶白雾面：只模糊不加白，看上去仍是一张虚化照片
-                            drawRect(Color.White.copy(alpha = if (c.isDark) 0.16f else 0.30f))
+                            drawRect(Color.White.copy(alpha = if (c.isDark) 0.12f else 0.20f))
                             drawRect(
                                 Brush.verticalGradient(
                                     listOf(
-                                        c.background.copy(alpha = 0.16f),
-                                        c.background.copy(alpha = 0.38f),
-                                        c.background.copy(alpha = 0.72f),
+                                        c.background.copy(alpha = 0.08f),
+                                        c.background.copy(alpha = 0.24f),
+                                        c.background.copy(alpha = 0.54f),
                                     ),
                                 ),
                             )
@@ -321,7 +321,14 @@ fun PlayerScreen(
                         },
                     )
                 } else {
-                    Modifier.background(c.background)
+                    Modifier.background(
+                        Brush.verticalGradient(
+                            listOf(
+                                pageTint.copy(alpha = 0.78f),
+                                c.background.copy(alpha = 0.92f),
+                            ),
+                        ),
+                    )
                 },
             ),
     ) {
@@ -626,13 +633,12 @@ private fun FullLyricsOverlay(
     Box(
         Modifier
             .fillMaxSize()
-            .background(c.background)
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        tint.copy(alpha = if (c.isDark) 0.24f else 0.16f),
-                        c.background.copy(alpha = 0.98f),
-                        c.background,
+                        tint.copy(alpha = if (c.isDark) 0.20f else 0.14f),
+                        c.background.copy(alpha = 0.42f),
+                        c.background.copy(alpha = 0.66f),
                     ),
                 ),
             )

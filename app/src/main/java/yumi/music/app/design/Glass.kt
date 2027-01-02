@@ -94,8 +94,8 @@ private fun DrawScope.drawLiquidGlass(
 
     // 1) 底：只留一层几乎看不见的薄雾。
     //    真正让它像玻璃的是背后被 blur/lens 处理过的封面，不是这层白色。
-    val topFill = if (dark) (if (clear) 0.010f else 0.040f) else (if (clear) 0.06f else 0.16f)
-    val bottomFill = if (dark) (if (clear) 0.004f else 0.016f) else (if (clear) 0.025f else 0.07f)
+    val topFill = if (dark) (if (clear) 0.010f else 0.035f) else (if (clear) 0.045f else 0.14f)
+    val bottomFill = if (dark) (if (clear) 0.004f else 0.014f) else (if (clear) 0.018f else 0.06f)
     drawRoundRect(
         brush = Brush.linearGradient(
             colors = listOf(
@@ -183,9 +183,9 @@ private fun DrawScope.drawLiquidGlass(
     drawRoundRect(
         brush = Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = (if (dark) 0.55f else 0.78f) * strength),
-                Color.White.copy(alpha = (if (dark) 0.08f else 0.22f) * strength),
-                Color.White.copy(alpha = (if (dark) 0.18f else 0.42f) * strength),
+                Color.White.copy(alpha = (if (dark) 0.58f else 0.86f) * strength),
+                Color.White.copy(alpha = (if (dark) 0.10f else 0.26f) * strength),
+                Color.White.copy(alpha = (if (dark) 0.22f else 0.50f) * strength),
             ),
             start = Offset(0f, 0f),
             end = Offset(w, h),
@@ -284,8 +284,16 @@ fun Modifier.liquidGlass(
                     },
                 )
             } else {
-                // 无模糊层时加深底色，保证浮在列表上的歌词和按钮仍然可读。
-                Modifier.background((if (dark) InkRaised else PaperRaised).copy(alpha = 0.90f))
+                // 无背景采样层（旧系统 / 独立窗口）时使用半透明玻璃雾面，而不是退回 90% 实色白块。
+                Modifier.background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (dark) 0.22f else 0.52f),
+                            Color.White.copy(alpha = if (dark) 0.12f else 0.32f),
+                        ),
+                    ),
+                    RoundedCornerShape(radius),
+                )
             },
         )
         .drawWithCache {
@@ -344,7 +352,7 @@ fun Modifier.glassSheetSurface(
     return this
         .liquidGlass(c.isDark, radius, 1.1f, ambient)
         .background(
-            if (c.isDark) c.surface.copy(alpha = 0.46f) else Color.White.copy(alpha = 0.58f),
+            if (c.isDark) c.surface.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.30f),
         )
 }
 

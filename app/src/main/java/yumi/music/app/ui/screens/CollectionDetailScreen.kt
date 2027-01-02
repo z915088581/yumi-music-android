@@ -132,11 +132,11 @@ fun CollectionDetailScreen(
     var selected by remember(detail.localPlaylist) { mutableStateOf<Set<String>>(emptySet()) }
     var pickSongs by remember { mutableStateOf<List<Song>?>(null) }
     fun songKey(s: Song): String = "${s.source}-${s.sid}-${s.id}"
-    Box(Modifier.fillMaxSize().background(c.background)) {
+    // 根容器保持透明，直接露出全局氛围玻璃背景；歌单封面只在上层做轻雾，不再用实色纸底盖住。
+    Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
                 .matchParentSize()
-                .background(c.background)
                 .yumiBackdrop(detailBackdrop),
         ) {
         if (detail.cover.isNotBlank()) {
@@ -152,7 +152,7 @@ fun CollectionDetailScreen(
                     .graphicsLayer {
                         scaleX = 1.15f
                         scaleY = 1.15f
-                        alpha = if (c.isDark) 0.74f else 0.62f
+                        alpha = if (c.isDark) 0.72f else 0.56f
                     }
                     .blur(48.dp),
             )
@@ -161,9 +161,9 @@ fun CollectionDetailScreen(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0f to c.background.copy(alpha = 0.18f),
-                            0.4f to c.background.copy(alpha = 0.50f),
-                            1f to c.background.copy(alpha = 0.86f),
+                            0f to c.background.copy(alpha = 0.06f),
+                            0.4f to c.background.copy(alpha = 0.28f),
+                            1f to c.background.copy(alpha = 0.62f),
                         ),
                     )
                     .grainOverlay(0.035f),
