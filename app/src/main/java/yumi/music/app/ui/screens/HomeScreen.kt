@@ -382,6 +382,18 @@ fun HomeScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = c.textFaint,
                 )
+                if (home.updatedAt > 0L) {
+                    Spacer(Modifier.height(2.dp))
+                    val time = remember(home.updatedAt) {
+                        java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+                            .format(java.util.Date(home.updatedAt))
+                    }
+                    Text(
+                        text = "每 5 分钟自动刷新 · 最近更新 $time",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.textFaint,
+                    )
+                }
             }
         }
     }

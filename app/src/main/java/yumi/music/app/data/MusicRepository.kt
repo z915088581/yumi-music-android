@@ -2,6 +2,8 @@ package yumi.music.app.data
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import yumi.music.Api
 import yumi.music.MusicService
@@ -17,6 +19,7 @@ import yumi.music.store.SkinStore
 import yumi.music.store.TrashStore
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.random.Random
 
 /**
  * 前端 ↔ 后端唯一入口。
@@ -59,9 +62,34 @@ class MusicRepository(context: Context) {
     // ---------------- 首页 / 发现 ----------------
 
     suspend fun loadHome(limit: Int = 12): HomeFeed = withContext(Dispatchers.IO) {
-        val songs = runCatching { Api.getToplistSongs() }.getOrDefault(emptyList())
-        val lists = runCatching { Api.getHotPlaylists(limit) }.getOrDefault(emptyList())
-        HomeFeed(playlists = lists, songs = songs)
+        // 聆听页不再固定热歌榜 + 同一批热门歌单：按 5 分钟时间片轮换官方榜单与分类歌单，
+        // 每次刷新都会重新拉网络并重新组合，避免看起来像写死的静态内容。
+        val slot = System.currentTimeMillis() / 300_000L
+        val chartIds = longArrayOf(3778678L, 19723756L, 3779629L, 2884035L)
+        val chartId = chartIds[(slot % chartIds.size).toInt()]
+        val categories = arrayOf(
+            "华语", "流行", "摇滚", "民谣", "电子", "说唱",
+            "轻音乐", "影视原声", "爵士", "古典", "乡村", "R&B",
+        )
+        val catA = categories[(slot % categories.size).toInt()]
+        val catB = categories[((slot + 5) % categories.size).toInt()]
+        coroutineScope {
+            val songsJob = async {
+                runCatching { Api.getPlaylistDetail(chartId) }
+                    .getOrElse { runCatching { Api.getToplistSongs() }.getOrDefault(emptyList()) }
+            }
+            val catAJob = async { runCatching { Api.getPlaylistByCat(catA, limit) }.getOrDefault(emptyList()) }
+            val catBJob = async { runCatching { Api.getPlaylistByCat(catB, limit) }.getOrDefault(emptyList()) }
+            val hotJob = async { runCatching { Api.getHotPlaylists(limit * 2) }.getOrDefault(emptyList()) }
+            val songs = songsJob.await()
+            val merged = LinkedHashMap<Long, CatalogItem>()
+            (catAJob.await() + catBJob.await() + hotJob.await()).forEach { item ->
+                if (item.id != 0L) merged.putIfAbsent(item.id, item)
+            }
+            val seed = (slot and 0x7fffffffL).toInt()
+            val lists = merged.values.toList().shuffled(Random(seed)).take(limit)
+            HomeFeed(playlists = lists, songs = songs)
+        }
     }
 
     suspend fun loadPlaylistSongs(id: Long): List<Song> = withContext(Dispatchers.IO) {

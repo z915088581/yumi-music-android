@@ -69,6 +69,7 @@ data class HomeUiState(
     val feed: HomeFeed = HomeFeed(),
     val recent: List<Song> = emptyList(),
     val error: String? = null,
+    val updatedAt: Long = 0L,
 )
 
 data class SearchUiState(
@@ -1298,6 +1299,7 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                     feed = it,
                     recent = repository.recentSongs(),
                     error = null,
+                    updatedAt = System.currentTimeMillis(),
                 )
             }.onFailure {
                 _home.value = _home.value.copy(
