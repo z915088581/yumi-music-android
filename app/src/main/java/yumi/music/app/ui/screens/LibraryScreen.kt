@@ -101,11 +101,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import yumi.music.CloudAccount
 import yumi.music.app.AccountUiState
 import yumi.music.app.DownloadUiState
 import yumi.music.app.LibraryUiState
+import yumi.music.app.TrashUiState
 import yumi.music.app.data.PlaylistInfo
+import yumi.music.app.data.TrashPlaylistInfo
+import yumi.music.app.data.TrashSongInfo
 import yumi.music.app.design.LiquidSheen
 import yumi.music.app.design.glassClickable
 import yumi.music.app.design.liquidClickable
@@ -122,6 +126,9 @@ import yumi.music.app.ui.components.YumiPill
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.launch
 import yumi.music.model.Song
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import yumi.music.app.design.YumiDialog
 import yumi.music.app.design.revealOnEnter
 import yumi.music.app.design.shimmer
@@ -135,7 +142,7 @@ fun MineScreen(
     importState: yumi.music.app.ImportPlaylistUiState,
     wide: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
-    trashOpen: Boolean = false,
+    trashState: TrashUiState = TrashUiState(),
     locateTick: Int = 0,
     locateEnabled: Boolean = true,
     onLocateMiss: () -> Unit = {},
@@ -159,6 +166,10 @@ fun MineScreen(
     onDownloadSongs: (List<Song>) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenTrash: () -> Unit = {},
+    onRestoreTrashPlaylist: (String) -> Unit = {},
+    onRestoreTrashSong: (String) -> Unit = {},
+    onPurgeTrash: (String) -> Unit = {},
+    onEmptyTrash: () -> Unit = {},
     onOpenMiyo: () -> Unit = {},
     onFavoritesSort: (Int) -> Unit = {},
     onFavoriteMove: (Int, Int) -> Unit = { _, _ -> },
@@ -182,11 +193,18 @@ fun MineScreen(
     var favReorder by remember { mutableStateOf(false) }
     var favSelected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pickSongs by remember { mutableStateOf<List<Song>?>(null) }
+    var trashFilter by remember { mutableStateOf(0) } // 0 全部 / 1 歌单 / 2 歌曲
+    var pendingTrashPurge by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var confirmEmptyTrash by remember { mutableStateOf(false) }
     fun favKey(song: Song): String = "${song.source}-${song.sid}-${song.id}"
     LaunchedEffect(section) {
         favManage = false
         favReorder = false
         favSelected = emptySet()
+        if (section == 4) {
+            trashFilter = 0
+            onOpenTrash()
+        }
     }
 
     val activeSongs = when (section) {
@@ -200,6 +218,17 @@ fun MineScreen(
         3 -> 4 + if (downloads.progress.values.any { it in 0f..0.999f }) 1 else 0
         else -> 0
     }
+    val trashTotal = trashState.playlists.size + trashState.songs.size
+    val trashSongGroups = remember(trashState.songs) {
+        val grouped = LinkedHashMap<String, MutableList<TrashSongInfo>>()
+        trashState.songs.forEach { item ->
+            val key = item.playlist.ifBlank { "未归类" }
+            grouped.getOrPut(key) { mutableListOf() }.add(item)
+        }
+        grouped.map { (name, songs) -> name to songs }
+    }
+    val trashShowPlaylists = trashFilter == 0 || trashFilter == 1
+    val trashShowSongs = trashFilter == 0 || trashFilter == 2
     val activeCurrent = player.song?.let { cur ->
         activeSongs.indexOfFirst { it.id == cur.id }
     } ?: -1
@@ -290,10 +319,8 @@ fun MineScreen(
             Spacer(Modifier.height(16.dp))
             Segmented(
                 labels = listOf("收藏", "歌单", "最近", "下载", "回收站"),
-                selected = if (trashOpen) 4 else section,
-                onSelect = { index ->
-                    if (index == 4) onOpenTrash() else section = index
-                },
+                selected = section,
+                onSelect = { section = it },
                 modifier = Modifier.revealOnEnter(index = 2, initialScale = 0.98f),
             )
             Spacer(Modifier.height(10.dp))
@@ -629,6 +656,148 @@ fun MineScreen(
                     }
                 }
             }
+            4 -> {
+                if (trashState.isEmpty) {
+                    item {
+                        EmptyState(
+                            title = "回收站是空的",
+                            subtitle = "删除的歌单或从歌单移除的歌曲会先来到这里，可随时找回",
+                            modifier = Modifier.revealOnEnter(index = 1, initialScale = 0.98f, key = section),
+                        )
+                    }
+                } else {
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().revealOnEnter(index = 1, initialScale = 0.98f, key = section),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "已删除 · $trashTotal 项",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = c.textDim,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(c.ember.copy(alpha = 0.10f))
+                                    .border(1.dp, c.ember.copy(alpha = 0.36f), RoundedCornerShape(50))
+                                    .liquidClickable(
+                                        onClick = { confirmEmptyTrash = true },
+                                        pressedScale = 0.93f,
+                                        glow = 0.06f,
+                                        radius = 50.dp,
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                            ) {
+                                Text("清空回收站", style = MaterialTheme.typography.labelMedium, color = c.ember)
+                            }
+                        }
+                    }
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 2.dp).horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SortPill("全部 $trashTotal", trashFilter == 0) { trashFilter = 0 }
+                            SortPill("歌单 ${trashState.playlists.size}", trashFilter == 1) { trashFilter = 1 }
+                            SortPill("歌曲 ${trashState.songs.size}", trashFilter == 2) { trashFilter = 2 }
+                        }
+                    }
+                    if (trashFilter == 1 && trashState.playlists.isEmpty()) {
+                        item {
+                            EmptyState(
+                                title = "没有已删除歌单",
+                                subtitle = "删除整张歌单后会出现在这里",
+                                modifier = Modifier.revealOnEnter(index = 2, initialScale = 0.98f, key = section),
+                            )
+                        }
+                    }
+                    if (trashFilter == 2 && trashState.songs.isEmpty()) {
+                        item {
+                            EmptyState(
+                                title = "没有已删除歌曲",
+                                subtitle = "从歌单移除的歌曲会按原歌单分类出现在这里",
+                                modifier = Modifier.revealOnEnter(index = 2, initialScale = 0.98f, key = section),
+                            )
+                        }
+                    }
+                    if (trashShowPlaylists && trashState.playlists.isNotEmpty()) {
+                        item {
+                            Text(
+                                "已删除歌单 · ${trashState.playlists.size} 张",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = c.textDim,
+                                modifier = Modifier.padding(top = 4.dp)
+                                    .revealOnEnter(index = 2, offsetY = 8.dp, key = section),
+                            )
+                        }
+                        val trashColumns = if (wide) 4 else 2
+                        itemsIndexed(trashState.playlists.chunked(trashColumns)) { rowIndex, row ->
+                            Row(
+                                Modifier.fillMaxWidth().animateItem().revealOnEnter(
+                                    index = rowIndex + 1,
+                                    offsetY = 12.dp,
+                                    initialScale = 0.98f,
+                                    key = section,
+                                ),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                row.forEach { item ->
+                                    TrashPlaylistTile(
+                                        item = item,
+                                        modifier = Modifier.weight(1f),
+                                        onRestore = { onRestoreTrashPlaylist(item.id) },
+                                        onPurge = {
+                                            pendingTrashPurge = item.id to
+                                                "歌单「${item.name.ifBlank { "未命名歌单" }}」"
+                                        },
+                                    )
+                                }
+                                repeat(trashColumns - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                    if (trashShowSongs && trashState.songs.isNotEmpty()) {
+                        trashSongGroups.forEachIndexed { groupIndex, (playlistName, songs) ->
+                            item(key = "trash-group-$playlistName") {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(top = 6.dp, start = 4.dp, end = 4.dp)
+                                        .revealOnEnter(index = groupIndex + 1, offsetY = 8.dp, key = section),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        "原歌单 · $playlistName",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = c.textDim,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("${songs.size} 首", style = MaterialTheme.typography.labelSmall, color = c.textFaint)
+                                }
+                            }
+                            itemsIndexed(songs, key = { _, it -> "trash-${it.id}" }) { index, item ->
+                                TrashInlineSongRow(
+                                    item = item,
+                                    modifier = Modifier.animateItem().revealOnEnter(
+                                        index = index.coerceAtMost(8),
+                                        offsetY = 10.dp,
+                                        key = section,
+                                    ),
+                                    onRestore = { onRestoreTrashSong(item.id) },
+                                    onPurge = {
+                                        pendingTrashPurge = item.id to
+                                            "歌曲「${item.song.name.ifBlank { "未知曲目" }}」"
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             else -> {
                 if (state.recent.isEmpty()) {
                     item {
@@ -759,6 +928,31 @@ fun MineScreen(
             onPick = { name ->
                 onAddSongsToPlaylist(name, songs)
                 pickSongs = null
+            },
+        )
+    }
+
+    pendingTrashPurge?.let { (id, label) ->
+        TrashConfirmDialog(
+            title = "彻底删除？",
+            body = "$label 将被永久删除，无法找回。",
+            confirm = "彻底删除",
+            onDismiss = { pendingTrashPurge = null },
+            onConfirm = {
+                pendingTrashPurge = null
+                onPurgeTrash(id)
+            },
+        )
+    }
+    if (confirmEmptyTrash) {
+        TrashConfirmDialog(
+            title = "清空回收站？",
+            body = "回收站里的所有已删除歌单和歌曲都会被永久删除，无法找回。",
+            confirm = "清空",
+            onDismiss = { confirmEmptyTrash = false },
+            onConfirm = {
+                confirmEmptyTrash = false
+                onEmptyTrash()
             },
         )
     }
@@ -2241,6 +2435,190 @@ private fun sizeText(bytes: Long): String {
     else String.format(java.util.Locale.US, "%.2f GB", mb / 1024f)
 }
 
+
+@Composable
+private fun TrashPlaylistTile(
+    item: TrashPlaylistInfo,
+    onRestore: () -> Unit,
+    onPurge: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = yumiColors
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(22.dp))
+            .liquidClickable(
+                onClick = onRestore,
+                pressedScale = 0.97f,
+                glow = 0.06f,
+                radius = 22.dp,
+            ),
+    ) {
+        Box {
+            CoverArt(
+                url = item.cover,
+                seed = item.name,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f),
+                shape = RoundedCornerShape(22.dp),
+                showNote = true,
+            )
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.34f))
+                    .liquidClickable(onClick = onRestore, pressedScale = 0.90f, glow = 0.08f, radius = 50.dp)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text("找回", style = MaterialTheme.typography.labelSmall, color = Color.White)
+            }
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.34f))
+                    .liquidClickable(onClick = onPurge, pressedScale = 0.90f, glow = 0.08f, radius = 50.dp)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text("删除", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFB4A2))
+            }
+        }
+        Spacer(Modifier.height(9.dp))
+        Text(
+            text = item.name.ifBlank { "未命名歌单" },
+            style = MaterialTheme.typography.titleSmall,
+            color = c.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = "歌单 · ${item.count} 首 · ${trashTimeText(item.deletedAt)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = c.textFaint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun TrashInlineSongRow(
+    item: TrashSongInfo,
+    onRestore: () -> Unit,
+    onPurge: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = yumiColors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CoverArt(
+            url = item.song.picUrl,
+            seed = item.song.name + item.song.artist,
+            modifier = Modifier.size(46.dp),
+            shape = RoundedCornerShape(12.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = item.song.name.ifBlank { "未知曲目" },
+                style = MaterialTheme.typography.titleSmall,
+                color = c.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "歌曲 · ${item.song.artist.ifBlank { "未知歌手" }} · ${trashTimeText(item.deletedAt)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.textDim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        TrashRowAction("找回", c.accent, onRestore)
+        Spacer(Modifier.width(2.dp))
+        TrashRowAction("删除", c.ember, onPurge)
+    }
+}
+
+@Composable
+private fun TrashRowAction(label: String, tint: Color, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .liquidClickable(onClick = onClick, pressedScale = 0.92f, glow = 0.07f, radius = 10.dp)
+            .padding(horizontal = 7.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = tint, maxLines = 1)
+    }
+}
+
+@Composable
+private fun TrashConfirmDialog(
+    title: String,
+    body: String,
+    confirm: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val c = yumiColors
+    YumiDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            Modifier
+                .padding(horizontal = 26.dp)
+                .fillMaxWidth()
+                .yumiPanel(24.dp, solid = c.surface)
+                .border(1.dp, c.hairline, RoundedCornerShape(24.dp))
+                .padding(20.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, color = c.text)
+            Spacer(Modifier.height(8.dp))
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = c.textDim)
+            Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(13.dp))
+                        .border(1.dp, c.hairline, RoundedCornerShape(13.dp))
+                        .liquidClickable(onClick = onDismiss, pressedScale = 0.95f, glow = 0.05f, radius = 13.dp)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    Text("取消", style = MaterialTheme.typography.labelLarge, color = c.textDim)
+                }
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(c.ember)
+                        .liquidClickable(onClick = onConfirm, pressedScale = 0.95f, glow = 0.10f, radius = 13.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Text(confirm, style = MaterialTheme.typography.labelLarge, color = Color(0xFF2A0D05))
+                }
+            }
+        }
+    }
+}
+
+private fun trashTimeText(at: Long): String {
+    if (at <= 0) return ""
+    return runCatching {
+        SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(at))
+    }.getOrDefault("")
+}
 
 @Composable
 internal fun SortPill(text: String, active: Boolean, onClick: () -> Unit) {

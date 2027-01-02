@@ -33,6 +33,7 @@ import yumi.music.CloudAvatar
 import yumi.music.CloudSession
 import yumi.music.EffectPresets
 import yumi.music.LatestRequest
+import yumi.music.YLog
 import yumi.music.MiyoDirectory
 import yumi.music.MiyoSocialStore
 import yumi.music.PlaylistImporter
@@ -250,6 +251,13 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
     private var lastCloudPwdWarnAt = 0L
     private var lastCloudPullRequestAt = 0L
     private var cloudBurstUntil = 0L
+    /** 本机有尚未成功上传的改动：失败后由自动循环按退避重试，不依赖用户再次操作。 */
+    private var cloudDirtyNeedsPush = false
+    private var cloudPushRetryAt = 0L
+    private var cloudPushBackoffMs = 2500L
+    private var cloudPullFailCount = 0
+    private var cloudPullBackoffUntil = 0L
+    private var nextCloudPollAt = 0L
     private var homeAutoRefreshJob: Job? = null
     private var lastHomeRefreshAt = 0L
     @Volatile private var appInForeground = false
@@ -368,7 +376,8 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openTrash() {
         refreshTrash()
-        _showTrash.value = true
+        // 回收站改为「我的」页内联标签，不再跳转整页/覆盖层
+        _showTrash.value = false
         // 打开回收站先拉一次云端快照并合并，保证另一台设备的删除/找回记录能看到
         cloudBurstUntil = System.currentTimeMillis() + 30_000L
         pullCloudIfPossible()
@@ -464,13 +473,22 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         if (cloudAutoJob?.isActive == true) return
         cloudAutoJob = viewModelScope.launch {
             while (isActive) {
-                delay(cloudPollDelayMs())
+                delay(1_000L)
                 if (!_account.value.loggedIn || _account.value.id.isBlank()) continue
                 if (cloudSessionPwd.isBlank()) {
                     warnCloudSessionInvalid(false)
                     continue
                 }
-                if (cloudOpMutex.isLocked) continue
+                val now = System.currentTimeMillis()
+                // 本机改动上传失败后自动退避重试，即使云端拉取也在失败（弱网/限流）也能补推。
+                if (cloudDirtyNeedsPush && now >= cloudPushRetryAt &&
+                    cloudSyncJob?.isActive != true && !cloudOpMutex.isLocked) {
+                    scheduleCloudSync(0L)
+                    continue
+                }
+                if (cloudOpMutex.isLocked || now < nextCloudPollAt) continue
+                val interval = maxOf(cloudPollDelayMs(), cloudPullBackoffUntil - now)
+                nextCloudPollAt = now + interval.coerceAtLeast(1_000L)
                 performCloudPull(manual = false)
             }
         }
@@ -566,6 +584,10 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             if (!_account.value.loggedIn || _account.value.id != id) return false
             if (result == null || !result.isOk || result.account == null) {
                 val now = System.currentTimeMillis()
+                cloudPullFailCount++
+                val shift = (cloudPullFailCount - 1).coerceIn(0, 4)
+                val backoff = minOf(30_000L, 2_000L shl shift)
+                cloudPullBackoffUntil = now + backoff
                 if (manual || (result != null && now - lastCloudPullWarnAt > 20_000L)) {
                     lastCloudPullWarnAt = now
                     val msg = when (result?.status) {
@@ -577,6 +599,8 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 return false
             }
+            cloudPullFailCount = 0
+            cloudPullBackoffUntil = 0L
             val generation = libraryGeneration
             val local = withContext(Dispatchers.IO) { ScopedLibraryData.read(ctx, id) }
             val merged = withContext(Dispatchers.IO) {
@@ -734,6 +758,8 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
         val id = acct.id
         val pwd = cloudSessionPwd
         val generation = libraryGeneration
+        cloudDirtyNeedsPush = true
+        cloudPushRetryAt = System.currentTimeMillis() + maxOf(delayMs, 1_500L)
         cloudSyncJob?.cancel()
         cloudSyncJob = viewModelScope.launch {
             delay(delayMs)
@@ -759,6 +785,9 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (generation != libraryGeneration) return@launch
             if (result != null && result.isOk && result.account != null) {
+                cloudDirtyNeedsPush = false
+                cloudPushRetryAt = 0L
+                cloudPushBackoffMs = 2500L
                 if (_account.value.loggedIn && _account.value.id == id) {
                     withContext(Dispatchers.IO) { ScopedLibraryData.apply(ctx, id, result.account) }
                     refreshLibrary()
@@ -767,9 +796,13 @@ class YumiViewModel(app: Application) : AndroidViewModel(app) {
                         _account.value = readAccountState().copy(message = _account.value.message)
                     }
                 }
-            } else if (result != null) {
+            } else {
                 val now = System.currentTimeMillis()
-                if (now - lastCloudSyncWarnAt > 20000L) {
+                cloudPushRetryAt = now + cloudPushBackoffMs
+                cloudPushBackoffMs = minOf(30_000L, cloudPushBackoffMs * 2)
+                if (result == null) {
+                    YLog.log("cloud push exception, retry in " + (cloudPushRetryAt - now) + "ms")
+                } else if (now - lastCloudSyncWarnAt > 20000L) {
                     lastCloudSyncWarnAt = now
                     val msg = when (result.status) {
                         CloudAccount.BAD_PASSWORD -> "云同步失败：账号密码校验未通过，请重新登录"

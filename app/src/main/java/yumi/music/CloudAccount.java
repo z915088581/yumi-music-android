@@ -69,6 +69,8 @@ public class CloudAccount {
     public static final String MIYO_DELETE_URL = CLOUD_ACCOUNT_BASE + "/api/yumi/miyo/post/delete";
     public static final String MIYO_UID = "yumi_cloud";
     public static final String MIYO_IMAGE_PREFIX = "data:image/svg+xml;base64,";
+    /** 最近一次拉取 feed 时看到的云备份帖数量：>1 说明其它设备留下的旧帖还在，写完后顺手清掉。 */
+    private static volatile int lastMiyoFeedBackupCount = 0;
     private static final String GUARD_KEY_MIYO_POST = "miyo_post_id";
 
     /**
@@ -328,6 +330,7 @@ public class CloudAccount {
         // 不能只挑“整帖时间最新”或“某个账号 updated 最大”的整份 root；改为逐账号取全部备份帖里
         // updated 最新的条目，再合并 phones/deviceCodes，避免另一台设备用旧快照遮住某个账号的新数据。
         JSONObject mergedAccounts = new JSONObject();
+        int backupPostCount = 0;
         List<JSONObject> roots = new ArrayList<JSONObject>();
         List<MiyoDecodedRoot> decoded = new ArrayList<MiyoDecodedRoot>();
         Map<String, MiyoChunkGroup> chunkGroups = new LinkedHashMap<String, MiyoChunkGroup>();
@@ -339,6 +342,7 @@ public class CloudAccount {
             if (post == null || !MIYO_UID.equals(post.optString("uid", ""))) continue;
             String image = post.optString("image", "");
             if (!image.startsWith(MIYO_IMAGE_PREFIX)) continue;
+            backupPostCount++;
             JSONObject envelope = decodeMiyoEnvelope(post);
             if (envelope == null) {
                 last = new Exception("miyo root bad json");
@@ -385,6 +389,7 @@ public class CloudAccount {
         if (mergedAccounts.length() == 0) {
             throw last != null ? last : new Exception("miyo 云备份帖不存在");
         }
+        lastMiyoFeedBackupCount = backupPostCount;
         JSONObject out;
         try {
             out = newestShell == null ? new JSONObject() : new JSONObject(newestShell.toString());
@@ -606,7 +611,7 @@ public class CloudAccount {
             }
         }
         // 升级后首次成功上传扫一遍旧帖；大快照分片上传后立即清理旧分组，避免每次轮询都下载多组大分片。
-        if (chunked || !miyoSwept() || miyoCleanupDue()) {
+        if (chunked || lastMiyoFeedBackupCount > 1 || !miyoSwept() || miyoCleanupDue()) {
             if (gid.length() > 0) deleteOldMiyoPosts(gid);
             markMiyoSwept();
             markMiyoCleanup();

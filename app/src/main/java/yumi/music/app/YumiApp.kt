@@ -147,7 +147,6 @@ import yumi.music.app.ui.screens.MineScreen
 import yumi.music.app.ui.screens.PlayerScreen
 import yumi.music.app.ui.screens.SearchScreen
 import yumi.music.app.ui.screens.StudioScreen
-import yumi.music.app.ui.screens.TrashScreen
 import yumi.music.ShareUtil
 import yumi.music.model.Song
 import yumi.music.app.design.rememberLegacyDock
@@ -204,7 +203,6 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
     }
 
     BackHandler(enabled = showGuide) { vm.finishGuide() }
-    BackHandler(enabled = showTrash) { vm.closeTrash() }
     BackHandler(enabled = showDockPicker) { vm.closeDockPicker() }
     BackHandler(enabled = showPlayer) { vm.closePlayer() }
     BackHandler(enabled = !showPlayer && detail != null) { vm.closeDetail() }
@@ -376,7 +374,6 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                                         glassStyle = glassStyle,
                                         wide = wide,
                                         bottomPadding = contentBottom + overlap,
-                                        trashOpen = showTrash,
                                         locateTick = locateSignal,
                                         locateEnabled = detail == null && !showPlayer && !showTrash,
                                         onLocateMiss = { vm.showMessage("当前列表没有正在播放的歌曲") },
@@ -473,24 +470,6 @@ internal fun YumiApp(vm: YumiViewModel, layout: WindowLayout) {
                     locateEnabled = showPlayer && !showTrash,
                 )
                 }
-            }
-
-            AnimatedVisibility(
-                visible = showTrash,
-                enter = slideInHorizontally(tween(180, easing = FastOutSlowInEasing)) { it / 6 } +
-                    fadeIn(tween(120)),
-                exit = slideOutHorizontally(tween(140, easing = FastOutLinearInEasing)) { it / 8 } +
-                    fadeOut(tween(90)),
-            ) {
-                TrashScreen(
-                    state = trashState,
-                    wide = wide,
-                    onBack = vm::closeTrash,
-                    onRestorePlaylist = vm::restoreTrashPlaylist,
-                    onRestoreSong = vm::restoreTrashSong,
-                    onPurge = vm::purgeTrashItem,
-                    onEmpty = vm::emptyTrash,
-                )
             }
 
             // 歌曲定位按钮：搜索页、播放页和歌词页不显示；长按 1.5 秒打开底栏样式选择。
@@ -622,7 +601,6 @@ private fun AppContent(
     glassStyle: yumi.music.app.design.GlassStyle,
     wide: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
-    trashOpen: Boolean = false,
     locateTick: Int,
     locateEnabled: Boolean,
     onLocateMiss: () -> Unit,
@@ -631,6 +609,7 @@ private fun AppContent(
 ) {
     val context = LocalContext.current
     val themeAccent by vm.themeAccent.collectAsStateWithLifecycle()
+    val trashState by vm.trash.collectAsStateWithLifecycle()
     when (tab) {
         Tab.Listen -> HomeScreen(
             home = home,
@@ -677,7 +656,7 @@ private fun AppContent(
             importState = importState,
             wide = wide,
             bottomPadding = bottomPadding,
-            trashOpen = trashOpen,
+            trashState = trashState,
             locateTick = locateTick,
             locateEnabled = locateEnabled,
             onLocateMiss = onLocateMiss,
@@ -701,6 +680,10 @@ private fun AppContent(
             onDownloadSongs = vm::downloadSongs,
             onOpenSettings = onOpenSettings,
             onOpenTrash = vm::openTrash,
+            onRestoreTrashPlaylist = vm::restoreTrashPlaylist,
+            onRestoreTrashSong = vm::restoreTrashSong,
+            onPurgeTrash = vm::purgeTrashItem,
+            onEmptyTrash = vm::emptyTrash,
             onOpenMiyo = {
                 vm.noteGuideAction("miyo")
                 runCatching {
